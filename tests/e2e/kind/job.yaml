@@ -27,6 +27,13 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           resources:
             limits:
               memory: 2Gi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
