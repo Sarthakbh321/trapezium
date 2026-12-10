@@ -154,6 +154,9 @@ pub struct ShellThread {
 impl ShellThread {
     /// Start the thread (and its async runtime). The session itself starts on the first run.
     ///
+    /// Returns once the thread is running: a thread's start-up makes syscalls (naming it, its
+    /// signal stack) that a locked-down process doesn't allow, so the lockdown must come after.
+    ///
     /// # Errors
     ///
     /// If the thread or the runtime can't be created.
@@ -162,10 +165,17 @@ impl ShellThread {
             .enable_time()
             .build()?;
         let (requests, incoming) = mpsc::channel::<Request>();
+        let (started, running) = mpsc::sync_channel::<()>(1);
         let thread = std::thread::Builder::new()
             .name("trapezium-shell".into())
             .stack_size(STACK_BYTES)
-            .spawn(move || serve_requests(&runtime, &incoming))?;
+            .spawn(move || {
+                let _ = started.send(());
+                serve_requests(&runtime, &incoming);
+            })?;
+        running
+            .recv()
+            .map_err(|_| std::io::Error::other("the shell thread didn't start"))?;
         Ok(Self {
             requests: Some(requests),
             thread: Some(thread),
