@@ -72,8 +72,10 @@ explicit args > env file > preset > defaults.
 
 ## Power-user extension points
 
-- `policy.on_network(request) -> allow | deny | rewrite`, `policy.on_mount`, `policy.on_install(pkg)`:
-  callbacks for human-in-the-loop approval.
+- Hooks (`network`, `install`, `exec`, `mount`, writes outside the workspace) return `Allow` /
+  `Deny` / `Rewrite`, e.g. for human-in-the-loop approval or secret injection. They can only narrow
+  what the config allows, and fail closed. Plus an observe-only event stream. See
+  [ADR 0008](/docs/decisions/0008-policy-hooks-and-events).
 - `fs.backend = custom`: implement the VFS interface in Python or TS, e.g. to back it with S3 or a DB.
 - Custom shell builtins and custom guest ops (with mandatory policy declaration).
 - `snapshot()` / `restore()` of the whole sandbox (VFS plus installed packages) for fork, branch and resume.

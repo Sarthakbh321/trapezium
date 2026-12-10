@@ -1,0 +1,92 @@
+---
+title: "0008: Policy in three layers: config ceiling, narrowing hooks, observe-only events"
+description: How embedders customise what a sandbox may do without weakening the defaults or slowing the hot path.
+---
+
+**Status:** Proposed · 2026-12-10
+
+## Context
+
+Embedders want their own policy: human approval for risky actions, secrets injected into allowed
+requests, app-specific rules, logging and billing. Three approaches were considered:
+
+- Pure callbacks, where the core asks the embedder about everything.
+- Pure configuration.
+- A layered model.
+
+## Decision
+
+Policy has three layers, plus providers. All of them are enforced in the Rust core
+(`crates/core/src/policy`), not in the bindings.
+
+1. **Declarative policy is the ceiling.** Plain config such as `network.allow`, `fs.max_bytes`,
+   `packages.registries` or `limits.*` is checked first, in Rust, for every action. It's serialisable,
+   identical from Python and Node, and fails closed. Most embedders never go beyond it.
+
+2. **Decision hooks narrow within the ceiling.** An embedder registers a function per *coarse* event
+   kind. It receives an immutable, typed request and returns a typed decision:
+   - `Allow`, optionally with host-side additions such as headers;
+   - `Deny(reason)`;
+   - `Rewrite(...)` (a narrower request, e.g. a different path inside an allowed mount, or added headers).
+
+   ```python
+   async def on_network(req: NetworkRequest) -> Decision:
+       if req.host == "api.github.com" and req.method == "GET":
+           return Allow(headers={"Authorization": token})  # the guest never sees the token
+       return await ask_human(req)
+
+   Sandbox(network={"mode": "allowlist", "allow": ["*.github.com:443"]},
+           hooks={"network": on_network})
+   ```
+
+3. **Events are observe-only.** A stream of everything that happens (`file.write`, `process.exit`,
+   `network.request`, `install.done`, `limit.hit`, …) for logging, tracing, UIs and billing. Events
+   are delivered through a bounded buffer. A slow consumer gets dropped events (counted in a
+   `events.dropped` event), never a stalled sandbox. Events can't change outcomes.
+
+**Providers** replace a capability rather than judging it. Examples:
+- a custom fetch implementation (e.g. through the embedder's proxy);
+- a custom VFS backend;
+- custom shell builtins and guest tools.
+
+Providers must declare which policy hooks still apply to them. They never bypass the ceiling.
+
+Policy engines such as OPA/Rego or Cedar plug in as hook implementations (a later, optional
+package). The core doesn't depend on any of them.
+
+### Rules for hooks
+
+| Rule | Detail |
+|---|---|
+| **Narrow, never widen** | A hook sees only requests the config already permits. `Rewrite` must stay inside the ceiling (the core re-checks it). Widening needs explicit config: `network.mode = "hook"` sends every request to the hook, with private and metadata ranges still blocked unless allowed in config |
+| **Fail closed** | A hook that throws, returns an invalid value or exceeds `hooks.timeout_s` (default 30 s) results in `Deny`. The reason is recorded |
+| **Coarse events only** | Network requests, installs, exec/spawn of guest commands, mounts, writes outside the workspace, limits hit. Never per-file reads or stats: those stay in Rust. Calling into Python (GIL) or the Node event loop per file op would make `import pandas` crawl |
+| **Matchers up front** | Each hook can declare a matcher (e.g. `{"host": "*.github.com"}`, `{"path": "/workspace/out/**"}`). The core calls back only on matches |
+| **Async-capable** | The guest's op stays pending while the hook awaits (human approval can take minutes). Other sandboxes and the guest's other ops keep running. The sandbox timeout still applies |
+| **No re-entrancy** | Calling the same sandbox from inside its hook raises an error, because that would deadlock or recurse |
+| **Immutable in, typed out** | Requests are frozen value objects. Decisions are a closed set of types, validated by the core |
+| **Audited** | Every decision (who decided: config, which hook or default) goes to the audit log, so any outcome can be explained later |
+| **Same semantics in both bindings** | Hook behaviour (ordering, timeouts, exceptions → deny) is defined in the core and covered by the conformance suite |
+
+## Alternatives
+
+- **Pure callbacks:** every operation pays a cross-language round trip, and security depends on each
+  embedder writing a correct policy, so the defaults protect no one. Python and Node would also
+  diverge on exceptions and async. Rejected.
+- **Configuration only:** can't do human approval, secret injection or app-specific rules, which are
+  the main reasons agent builders want hooks. Rejected as the only layer.
+- **A built-in policy language (Rego/Cedar) as the API:** auditable and portable, but unfamiliar for
+  most users and a heavy dependency. Supported as a hook implementation instead.
+- **Hooks that can widen by default:** a buggy hook could open holes the config forbids. Widening
+  is explicit opt-in config only.
+
+## Consequences
+
+- `crates/core/src/policy` holds the ceiling check, hook dispatch, timeouts and audit. It's
+  security-critical: 100% branch coverage, mutation gate, fuzzed decision handling.
+- The IPC protocol carries "pending decision" states, so guest ops can wait on async hooks.
+- The bindings expose hooks idiomatically (sync or async functions in Python, async in Node). Request
+  and decision types are generated from the core schema like the config types.
+- Some ideas don't fit as hooks: per-read policy, for example, needs a provider (custom VFS
+  backend) instead. That is deliberate.
+- Implementation lands in Phase 2 with the network and install policy.

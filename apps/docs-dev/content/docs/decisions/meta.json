@@ -8,6 +8,7 @@
     "0004-deno-core-own-ops",
     "0005-docs-stack",
     "0006-deterministic-testing",
-    "0007-test-fixtures-and-fuzzing"
+    "0007-test-fixtures-and-fuzzing",
+    "0008-policy-hooks-and-events"
   ]
 }
