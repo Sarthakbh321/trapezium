@@ -15,7 +15,7 @@ the nightly toolchain pinned in `rust-toolchain.toml`; the main workspace stays 
 
 ```sh
 pnpm fuzz resolve_config                       # 60 s, random seed (FUZZ_SECONDS to change)
-FUZZ_RUNS=1000000 pnpm fuzz resolve_config     # fixed seed and run count: what the PR gate runs
+FUZZ_RUNS=1000000 pnpm fuzz resolve_config     # fixed seed and run count: deterministic
 ```
 
 | Target           | Checks                                                                                                       |
@@ -26,7 +26,7 @@ FUZZ_RUNS=1000000 pnpm fuzz resolve_config     # fixed seed and run count: what 
 | Where                             | How                                                         | Deterministic       |
 | --------------------------------- | ----------------------------------------------------------- | ------------------- |
 | `cargo test` (every PR)           | Replays seeds, regressions and conformance inputs on stable | yes                 |
-| CI `fuzz` job (every PR)          | 1M runs, `-seed=1`, starting from the committed seeds       | yes                 |
+| Locally, before merging           | 1M runs, `-seed=1`, starting from the committed seeds       | yes                 |
 | Locally, before touching a parser | `pnpm fuzz <target>` with a time budget and random seed     | no (finds new bugs) |
 
 The stable test `crates/testkit/tests/fuzz_replay.rs` replays every seed, regression and

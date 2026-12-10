@@ -17,12 +17,8 @@ env:
 
 jobs:
   check:
-    name: Bindings, lint, types, tests, docs (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: Bindings, lint, types, tests, docs
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,12 +36,8 @@ jobs:
       - run: pnpm check
 
   rust:
-    name: Rust (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: Rust
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,12 +108,8 @@ jobs:
         run: sudo dmesg | grep -E 'type=1326' || true
 
   size:
-    name: Size (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: Size
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,37 +152,6 @@ jobs:
           name: coverage
           path: target/coverage/
           if-no-files-found: ignore
-
-  fuzz:
-    # Fixed seed and run count, starting from the committed seeds only: deterministic, so it can gate.
-    name: Fuzz (${{ matrix.target }}, 1M runs, fixed seed)
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [resolve_config, host_calls]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # fuzz/rust-toolchain.toml pins the nightly; rustup installs it on first use there.
-      - run: rustup show active-toolchain || rustup toolchain install
-        working-directory: fuzz
-      # No guard here: the fuzz workspace doesn't build v8.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: fuzz
-      - run: cargo install cargo-fuzz --version 0.13.2 --locked
-        working-directory: fuzz
-      - run: scripts/fuzz.sh "$TARGET"
-        env:
-          TARGET: ${{ matrix.target }}
-          FUZZ_RUNS: "1000000"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: fuzz-crash-${{ matrix.target }}
-          path: fuzz/artifacts/
 
   supply-chain:
     name: Supply chain (secrets, advisories, licenses, workflows)

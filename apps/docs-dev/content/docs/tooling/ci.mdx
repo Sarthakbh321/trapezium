@@ -14,17 +14,21 @@ target for later phases.
 
 | Job | Runs on | Command |
 |---|---|---|
-| **check** | Linux, macOS | `pnpm check`: native build, biome, tsc, vitest, ruff, pyright, pytest, both docs builds |
-| **rust** | Linux, macOS | fmt, clippy `-D warnings`, fetch pinned Pyodide, `cargo test` (includes the fixture registry, fuzz replay and Pyodide engine tests), `cargo xtask gen --check` |
+| **check** | Linux | `pnpm check`: native build, biome, tsc, vitest, ruff, pyright, pytest, both docs builds |
+| **rust** | Linux | fmt, clippy `-D warnings`, fetch pinned Pyodide, `cargo test` (includes the fixture registry, fuzz replay and Pyodide engine tests), `cargo xtask gen --check` |
 | **lockdown** | Linux | Builds the worker and lockdown tests on the runner, then runs them in `ubuntu:24.04` under Docker's default seccomp profile as an unprivileged user (escape tests + Pyodide/pandas in a locked-down worker). Prints seccomp kills from `dmesg` on failure |
 | **kind** | Linux | `scripts/kind-lockdown.sh`: the same tests in a kind cluster, in a namespace enforcing the `restricted` Pod Security Standard (checked by a rejected privileged pod), as non-root with no capabilities and a read-only root |
-| **size** | Linux, macOS | Release worker + Pyodide core: `scripts/measure-size.sh` writes installed and compressed sizes to the job summary and fails above 60 MB compressed |
+| **size** | Linux | Release worker + Pyodide core: `scripts/measure-size.sh` writes installed and compressed sizes to the job summary and fails above 60 MB compressed |
 | **coverage** | Linux | `pnpm coverage`: cargo-llvm-cov, vitest v8, coverage.py. Each fails below 90% lines. Pyodide (with pandas) is fetched first, so the Python paths are measured. Reports are uploaded as an artifact. Code that runs after lockdown (`crates/lockdown-linux`, the worker binary) can't write coverage profiles, so it's excluded here and verified by the escape tests and the **lockdown** job |
-| **fuzz** | Linux | `FUZZ_RUNS=1000000 scripts/fuzz.sh <target>`: fixed seed and run count, so it is deterministic. Crashes are uploaded |
 | **supply-chain** | Linux | `pnpm security`: gitleaks (full history), pnpm audit, cargo-deny, pip-audit, actionlint (workflow syntax), zizmor (workflow security) |
 
 Tool binaries are pinned: actions by SHA, cargo-deny by version, gitleaks and actionlint by version and SHA-256,
 and pip-audit and zizmor through `uv.lock`. There is no scheduled workflow yet.
+
+macOS and fuzzing run locally for now, to keep CI cheap: macOS runners cost far more than Linux
+ones, and the fixed-run fuzz job took close to an hour. Before a change to the worker, the engine
+or a parser, run `pnpm check:rust` on a Mac and `FUZZ_RUNS=1000000 pnpm fuzz <target>` for the
+targets it touches. `cargo test` still replays every fuzz seed and regression in CI.
 
 ## Target workflows
 
