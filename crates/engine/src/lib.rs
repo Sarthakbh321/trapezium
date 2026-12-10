@@ -9,7 +9,11 @@ mod ops;
 
 use std::rc::Rc;
 
-use deno_core::{JsRuntime, PollEventLoopOptions, RuntimeOptions, serde_v8, v8};
+use std::borrow::Cow;
+
+use deno_core::{
+    Extension, ExtensionFileSource, JsRuntime, PollEventLoopOptions, RuntimeOptions, serde_v8, v8,
+};
 
 pub use trapezium_core::assets::{AssetSource, Assets};
 
@@ -43,6 +47,16 @@ impl std::fmt::Debug for Engine {
     }
 }
 
+const BOOTSTRAP_SPECIFIER: &str = "ext:trapezium/bootstrap.js";
+
+/// The bootstrap, compiled into the binary. deno_core's `esm = [...]` records extension files by
+/// absolute path and reads them from disk at startup (unless a snapshot is used), which breaks once
+/// the worker runs anywhere but the build machine.
+static BOOTSTRAP: [ExtensionFileSource; 1] = [ExtensionFileSource::new(
+    BOOTSTRAP_SPECIFIER,
+    deno_core::ascii_str_include!("../js/bootstrap.js"),
+)];
+
 deno_core::extension!(
     trapezium,
     ops = [
@@ -52,8 +66,7 @@ deno_core::extension!(
         ops::op_trz_random_fill,
         ops::op_trz_write,
     ],
-    esm_entry_point = "ext:trapezium/bootstrap.js",
-    esm = [dir "js", "bootstrap.js"],
+    esm_entry_point = BOOTSTRAP_SPECIFIER,
     options = { assets: SharedAssets },
     state = |state, options| {
         state.put(options.assets);
@@ -76,7 +89,10 @@ impl Engine {
         let _guard = tokio.enter();
         let runtime = JsRuntime::new(RuntimeOptions {
             module_loader: Some(Rc::new(loader::AssetLoader::new(Rc::clone(&assets)))),
-            extensions: vec![trapezium::init(assets)],
+            extensions: vec![Extension {
+                esm_files: Cow::Borrowed(&BOOTSTRAP),
+                ..trapezium::init(assets)
+            }],
             ..Default::default()
         });
         Ok(Self { runtime, tokio })

@@ -40,10 +40,10 @@ description: Phases, each gated by the tests that prove its requirements.
 | `crates/ipc` (framed, versioned protocol), `crates/worker`, host side in `trapezium_core::worker` | Done |
 | Linux lockdown (`crates/lockdown-linux`): pdeathsig, rlimits, `no_new_privs`, Landlock, seccomp allowlist | Done. Escape tests (open, socket, spawn, new thread, kill) |
 | Pyodide + pandas in a locked-down worker, assets over IPC | Done in default Docker (arm64 locally, x86_64 in CI; Landlock `full` on the CI kernel) |
-| kind `restricted` (CI job: Pod Security Admission enforced, non-root, no capabilities, read-only root) | Added, pending first CI run |
+| kind `restricted` (CI job: Pod Security Admission enforced, non-root, no capabilities, read-only root) | Added. First run found the worker read its bootstrap JS from disk (fixed) |
 | Real Lambda | Not started (needs an AWS account) |
 | Node API core, `npm install` into the VFS, TS run | Not started |
-| Size measurement (`pnpm size`, CI gate at 60 MB compressed) | Done: base 23.6 MB compressed, 60.7 MB installed (macOS arm64) |
+| Size measurement (`pnpm size`, CI gate at 60 MB compressed) | Done: base 25.8 / 23.6 MB compressed, 67.7 / 60.7 MB installed (Linux x86_64 / macOS arm64) |
 
 ## Workload corpus
 

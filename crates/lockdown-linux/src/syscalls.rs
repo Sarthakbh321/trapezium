@@ -37,6 +37,10 @@ pub const ALLOWED: &[i64] = &[
     SYS_madvise,
     SYS_mremap,
     SYS_brk,
+    // Memory protection keys: V8 write-protects JIT code with them on CPUs that support PKU.
+    SYS_pkey_alloc,
+    SYS_pkey_free,
+    SYS_pkey_mprotect,
     // Threads that already exist: V8's platform workers park and wake on futexes.
     SYS_futex,
     SYS_sched_yield,

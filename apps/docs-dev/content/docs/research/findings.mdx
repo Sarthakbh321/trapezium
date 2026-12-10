@@ -66,7 +66,9 @@ seccomp profile, unprivileged.
 | Pyodide boot + `import pandas` need ~35 syscalls after lockdown, no file opens and no new threads | **Confirmed** | Allowlist in `crates/lockdown-linux/src/syscalls.rs`. V8's platform threads are created before lockdown |
 | libc opens files lazily: `/etc/localtime` / zoneinfo (first local-time format) and `/proc/sys/vm/overcommit_memory` (malloc, first arena shrink) | **Confirmed** | The worker formats a date before lockdown. `open*` return `EACCES` instead of killing, so libc's probes degrade gracefully |
 | Seccomp kills are visible in the kernel audit log (`type=1326`, syscall number) | **Confirmed** | How the allowlist was derived. CI prints them on failure |
-| x86_64 allowlist | **Unverified** | CI `lockdown` job (Ubuntu, default Docker) |
+| x86_64 allowlist | **Confirmed** (CI) | Same list. Landlock `full` on the Ubuntu runner kernel |
+| V8 uses memory protection keys (`pkey_*`) for JIT code, only on CPUs with PKU | **Confirmed** (CI, flaky by runner CPU) | `pkey_alloc` / `pkey_mprotect` / `pkey_free` allowed. Not visible on arm64 |
+| deno_core 0.414 reads `esm = [...]` extension files from their absolute build path at startup (no snapshot) | **Confirmed** (kind job) | The bootstrap is compiled in with `ascii_str_include!`. The worker binary needs no files at runtime |
 | `PR_SET_PDEATHSIG` fires when the *thread* that spawned the worker exits | Known Linux behaviour | Bindings must spawn workers from a long-lived thread |
 
 ## Startup measurements
@@ -87,15 +89,15 @@ pool) is its own phase (4b). The spike only records the numbers.
 
 Base = release worker binary (V8 + engine) + Pyodide core assets (wasm, JS, stdlib, lock file),
 measured by `pnpm size` (`scripts/measure-size.sh`). Compressed = deflate -9, close to a wheel or
-npm tarball download. 2026-12-10, macOS arm64:
+npm tarball download. 2026-12-10, CI `size` job:
 
-| Piece | Installed | Compressed |
-|---|---|---|
-| Worker binary | 47.1 MB | 17.2 MB |
-| Pyodide core | 13.5 MB | 6.3 MB |
-| **Base** | **60.7 MB** | **23.6 MB** |
+| Piece | Linux x86_64 installed | compressed | macOS arm64 installed | compressed |
+|---|---|---|---|---|
+| Worker binary | 54.1 MB | 19.5 MB | 47.1 MB | 17.2 MB |
+| Pyodide core | 13.5 MB | 6.3 MB | 13.5 MB | 6.3 MB |
+| **Base** | **67.7 MB** | **25.8 MB** | **60.7 MB** | **23.6 MB** |
 
-The download is well inside the 60 MB budget. Installed size is right at it. No size work yet:
+The download is well inside the 60 MB budget. Installed size is at or above it. No size work yet:
 candidates for later are V8 build flags, ICU (no ICU data is loaded today, so guest `Intl` is
 limited; the workload corpus will show whether that matters) and splitting Pyodide's stdlib. CI
 (`size` job) reports Linux x86_64 and macOS on every push and fails above 60 MB compressed.
@@ -106,4 +108,4 @@ limited; the workload corpus will show whether that matters) and splitting Pyodi
 2. ~~Engine-level snapshot restores a pandas-ready interpreter in < 300 ms.~~ Moved to phase 4b. The spike records [measurements](#startup-measurements) only.
 3. A worker with the seccomp allowlist + Landlock runs JS and Python in default Docker (✅ arm64 and x86_64), kind `restricted` (CI job `kind`) and a real Lambda function.
 4. `npm install zod lodash date-fns` into the VFS, and running a TS file that imports them works.
-5. ✅ Measured per-platform package size ≤ 60 MB base: 23.6 MB compressed (60.7 MB installed) on macOS arm64. Linux in CI ([above](#package-size)).
+5. ✅ Measured per-platform package size ≤ 60 MB base: 25.8 MB compressed on Linux x86_64, 23.6 MB on macOS arm64 (67.7 / 60.7 MB installed, [above](#package-size)).
