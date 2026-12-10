@@ -1,4 +1,4 @@
-"""trapezium: a secure, in-memory sandbox for AI agents.
+"""trapezium: an embeddable sandbox for AI agents. No containers, VMs or services.
 
 Pre-release: only configuration resolution is implemented so far. ``Sandbox`` arrives with the
 engine (see the roadmap in the developer docs).

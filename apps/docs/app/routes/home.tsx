@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { site } from "@/lib/site";
 
 export const meta = () => [
-  { title: "trapezium — a secure in-memory sandbox for AI agents" },
+  { title: "trapezium — an embeddable sandbox for AI agents" },
   {
     name: "description",
     content:
@@ -23,8 +23,9 @@ export default function Home() {
           A secure sandbox for your agents. Just import it.
         </h1>
         <p className="max-w-xl text-balance text-fd-muted-foreground text-lg">
-          Files, a shell, and Python and JavaScript/TypeScript with numpy, pandas and npm packages,
-          isolated in memory inside your own app. Secure by default, configurable when you need it.
+          Files, a shell, and Python and JavaScript/TypeScript with numpy, pandas and npm packages.
+          A library you import, not infrastructure you run. Secure by default, configurable when you
+          need it.
         </p>
         <div className="flex gap-3">
           <Link

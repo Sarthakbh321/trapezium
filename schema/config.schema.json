@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "const": "engine",
-          "description": "V8 + Pyodide over the in-memory filesystem. Works everywhere.",
+          "description": "V8 + Pyodide over the virtual filesystem. Works everywhere.",
           "type": "string"
         },
         {

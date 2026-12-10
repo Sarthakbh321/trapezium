@@ -363,7 +363,7 @@ pub enum IsolationLevel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Backend {
-    /// V8 + Pyodide over the in-memory filesystem. Works everywhere.
+    /// V8 + Pyodide over the virtual filesystem. Works everywhere.
     Engine,
     /// Real binaries in OS namespaces. Only where the host allows it.
     Native,

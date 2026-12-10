@@ -11,6 +11,7 @@ description: Phases, each gated by the tests that prove its requirements.
 | **3. macOS** | Seatbelt lockdown, macOS wheels and packages, macOS escape suite | Gates green on macOS |
 | **4. Windows + edge** | AppContainer lockdown. `in-process` mode for edge runtimes | Gates green on Windows |
 | **5. Hardening → 1.0** | OSS-Fuzz, mutation gates, deploy canaries, red-team loop, external security audit, `native` backend (opt-in) | Audit findings closed |
+| **6. Large files (after 1.0)** | Opt-in disk-backed filesystem storage (`fs.backend = "disk"` / `"auto"`). See [below](#later-disk-backed-filesystem) | Security requirements below proven by tests. Escape suite green with spilling on |
 
 ## Phase 0 status
 
@@ -26,3 +27,33 @@ description: Phases, each gated by the tests that prove its requirements.
 | Coverage gates (Rust, Node, Python ≥ 90% lines) | Done |
 | Fuzzing: `resolve_config` target, stable replay test, deterministic PR job | Done |
 | Supply-chain CI job (gitleaks, cargo-deny, pnpm audit, pip-audit, zizmor) | Done |
+
+## Later: disk-backed filesystem
+
+**Why:** the filesystem is in memory only. File sizes are bounded by RAM and `fs.max_bytes` (1 GiB),
+and every file costs RAM in every concurrent sandbox. Until this ships, large inputs go through
+read-only mounts, which use no sandbox RAM.
+
+**Plan:** an opt-in `disk` backend, plus an `auto` backend that keeps small files in memory and spills
+large ones. `memory` stays the default: it has the smallest attack surface and works on read-only
+and serverless hosts. Revisit the default only with measured RAM numbers from real workloads.
+
+**Security requirements** (all must have tests before this ships):
+
+- The worker gets no new access. Only the host-side core does disk I/O, through ops as today.
+- Guest paths never become host paths. The tree stays in memory and the disk holds only opaque
+  blocks. Guest names and symlinks never reach the host filesystem.
+- No data is left behind. A private `0700` directory (`mkdtemp`). Files are unlinked on open
+  (`O_TMPFILE` where available), so a crash leaves nothing.
+- Blocks are encrypted with authenticated encryption, using a key per sandbox held only in memory.
+  Leftovers are unreadable, tampering is detected, and a block handed to the wrong sandbox fails to
+  decrypt.
+- No disk denial of service: the quota is checked before every write, a free-space reserve is
+  kept, and blocks are packed into few files so the host's inodes aren't used up.
+- Temp-folder safety: `O_EXCL` / `O_NOFOLLOW`, handles only (never reopen by path), and no `mmap`.
+- If the temp folder isn't writable or is full, the result is a clean quota error, never a crash.
+- The block store counts as security-critical code: it is fuzzed and needs 100% branch coverage.
+
+**Groundwork that costs little now:** build the phase 2 VFS on chunked storage, and include range and
+streaming reads in the public API from the start. Then a disk store can be added without breaking
+changes.

@@ -6,7 +6,7 @@ build-backend = "maturin"
 
 [project]
 name = "trapezium"
-description = "A secure, in-memory sandbox for AI agents: files, shell, Python and JS/TS with real packages."
+description = "An embeddable sandbox for AI agents: files, shell, Python and JS/TS with real packages. No containers, VMs or services."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"

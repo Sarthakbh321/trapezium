@@ -1,7 +1,8 @@
 # trapezium
 
-An open-source, in-memory sandbox library for AI agents: a filesystem, a shell, and Python +
-JavaScript/TypeScript execution with real packages, used from Python or Node. It must **just work**
+An open-source, embeddable sandbox for AI agents: a virtual filesystem (in-memory by default), a
+built-in shell, and Python + JavaScript/TypeScript execution with real packages, imported from Python
+or Node. No containers, VMs or services. It must **just work**
 (no system setup, deploys anywhere) and **security is never traded away**.
 
 ## Read first, keep current

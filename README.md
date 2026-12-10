@@ -1,8 +1,9 @@
 # trapezium
 
-An open-source sandbox for AI agents: an in-memory filesystem, a shell, and Python + JavaScript/TypeScript
-execution with real packages (numpy, pandas, npm libraries). It runs inside your app, and you use it
-from Python or Node. You don't need a VM, a container daemon, a paid service or any system setup.
+An open-source, embeddable sandbox for AI agents: a virtual filesystem (in-memory by default), a
+built-in shell, and Python + JavaScript/TypeScript execution with real packages (numpy, pandas, npm
+libraries). It's a library you import from Python or Node, not infrastructure you run: no containers,
+VMs, paid services or system setup.
 
 ```python
 from trapezium import Sandbox

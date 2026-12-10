@@ -1,3 +1,3 @@
 # trapezium (Python)
 
-A secure, in-memory sandbox for AI agents. See the [project README](https://github.com/Sarthakbh321/trapezium).
+An embeddable sandbox for AI agents: files, shell, Python and JS/TS with real packages. No containers, VMs or services. See the [project README](https://github.com/Sarthakbh321/trapezium).

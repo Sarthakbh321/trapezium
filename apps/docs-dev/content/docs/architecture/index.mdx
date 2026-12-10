@@ -1,6 +1,6 @@
 ---
 title: Architecture overview
-description: A Rust core with thin Python/Node bindings, and a locked-down worker process running V8 and Pyodide over an in-memory filesystem.
+description: A Rust core with thin Python/Node bindings, and a locked-down worker process running V8 and Pyodide over a virtual filesystem.
 ---
 
 <Callout type="info" title="Status">Design. Nothing here is implemented yet. Open questions are tracked in [Research findings](/docs/research/findings).</Callout>
@@ -12,7 +12,7 @@ flowchart TB
   subgraph Host["Developer's process (Python or Node)"]
     B["Binding: PyO3 / napi-rs"] --> C
     subgraph C["trapezium core (Rust)"]
-      VFS["In-memory VFS"]
+      VFS["Virtual filesystem (in-memory by default)"]
       SH["Shell interpreter + builtins"]
       PKG["Package installer (npm, PyPI, Pyodide)"]
       POL["Policy engine: config, limits, network, audit"]
@@ -28,7 +28,7 @@ flowchart TB
 
 **The rule that makes the security work:** the worker owns *no* resources. Every file read, network
 request and "process spawn" a guest makes becomes an op. The op is sent over IPC to the core, checked
-against policy, and served from the in-memory VFS or the host-side network or installer. So the worker
+against policy, and served from the VFS or the host-side network or installer. So the worker
 needs only a tiny syscall set, which we enforce with an OS filter that needs no privileges.
 
 ## Components
@@ -37,7 +37,7 @@ needs only a tiny syscall set, which we enforce with an OS filter that needs no 
 |---|---|---|
 | **Bindings** (`bindings/python`, `bindings/node`) | Idiomatic API (sync and async in Python, async in Node). No logic | Generated types from one schema. Parity enforced by the conformance suite |
 | **Core** | Sandbox lifecycle, worker pool, policy, audit events | Single source of truth for behaviour |
-| **VFS** | POSIX-like in-memory filesystem: inodes, symlinks, permissions, quotas | Optional overlay over a host dir (read-only by default). Export/import as tar |
+| **VFS** | POSIX-like virtual filesystem, in memory by default: inodes, symlinks, permissions, quotas | Optional overlay over a host dir (read-only by default). Export/import as tar |
 | **Shell** | Bash-compatible parser and interpreter: pipes, redirects, globbing, env, `&&`/`||`, subshells | Builtins: coreutils-style tools implemented in Rust. `python`, `node`, `npx`, `pip`, `npm` route to guests and the installer |
 | **Package installer** | Resolves and fetches npm tarballs, PyPI wheels and Pyodide packages into the VFS | Runs on the host, never runs install scripts, verifies hashes, uses a content-addressed cache |
 | **Engine** | V8 via `deno_core`, our own ops, the Node API layer over the VFS, the Pyodide host | We don't use `deno_runtime`/`ext/node` wholesale, because they call the real OS ([ADR 0004](/docs/decisions/0004-deno-core-own-ops)) |
