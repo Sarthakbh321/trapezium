@@ -1,4 +1,4 @@
-//! ES module loader over [`Assets`]. Only `file:///…` specifiers that name an asset load; there is no
+//! ES module loader over the engine's [`AssetSource`](crate::AssetSource). Only `file:///…` specifiers that name an asset load; there is no
 //! network, no `node:` and no host filesystem.
 
 use deno_core::{
@@ -7,14 +7,14 @@ use deno_core::{
 };
 use deno_error::JsErrorBox;
 
-use crate::Assets;
+use crate::SharedAssets;
 
 pub(crate) struct AssetLoader {
-    assets: Assets,
+    assets: SharedAssets,
 }
 
 impl AssetLoader {
-    pub(crate) fn new(assets: Assets) -> Self {
+    pub(crate) fn new(assets: SharedAssets) -> Self {
         Self { assets }
     }
 }
@@ -41,7 +41,7 @@ impl ModuleLoader for AssetLoader {
         _options: ModuleLoadOptions,
     ) -> ModuleLoadResponse {
         let found = (specifier.scheme() == "file")
-            .then(|| self.assets.get(specifier.path()))
+            .then(|| self.assets.read(specifier.path()))
             .flatten();
         let result = match found {
             Some(bytes) => Ok(ModuleSource::new(

@@ -16,6 +16,7 @@ target for later phases.
 |---|---|---|
 | **check** | Linux, macOS | `pnpm check`: native build, biome, tsc, vitest, ruff, pyright, pytest, both docs builds |
 | **rust** | Linux, macOS | fmt, clippy `-D warnings`, fetch pinned Pyodide, `cargo test` (includes the fixture registry, fuzz replay and Pyodide engine tests), `cargo xtask gen --check` |
+| **lockdown** | Linux | Builds the worker and lockdown tests on the runner, then runs them in `ubuntu:24.04` under Docker's default seccomp profile as an unprivileged user (escape tests + Pyodide/pandas in a locked-down worker). Prints seccomp kills from `dmesg` on failure |
 | **coverage** | Linux | `pnpm coverage`: cargo-llvm-cov, vitest v8, coverage.py. Each fails below 90% lines. Reports are uploaded as an artifact |
 | **fuzz** | Linux | `FUZZ_RUNS=1000000 scripts/fuzz.sh <target>`: fixed seed and run count, so it is deterministic. Crashes are uploaded |
 | **supply-chain** | Linux | `pnpm security`: gitleaks (full history), pnpm audit, cargo-deny, pip-audit, zizmor |

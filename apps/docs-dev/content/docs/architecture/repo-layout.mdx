@@ -39,6 +39,10 @@ description: One monorepo with a Rust core, Python and Node bindings, test suite
   <Folder name="scripts">
     <File name="fuzz.sh — run a fuzz target (time budget or fixed seed + run count)" />
     <File name="fetch-pyodide.mjs — pinned Pyodide + packages into target/pyodide/ (hash-verified)" />
+    <File name="linux.sh — run any command in a Linux container (default seccomp), e.g. from macOS" />
+  </Folder>
+  <Folder name="docker">
+    <File name="linux-dev.Dockerfile — the image linux.sh uses (pinned rust image + strace)" />
   </Folder>
   <Folder name="benches" />
   <Folder name="schema"><File name="config.schema.json (generated, committed, drift-checked)" /></Folder>

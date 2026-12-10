@@ -1,0 +1,23 @@
+[package]
+name = "trapezium-worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror = "2.0.21"
+trapezium-engine = { version = "0.0.0", path = "../engine" }
+trapezium-ipc = { version = "0.0.0", path = "../ipc" }
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+trapezium-lockdown-linux = { version = "0.0.0", path = "../lockdown-linux" }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+trapezium-core = { path = "../core" }

@@ -3,7 +3,9 @@
 use deno_core::{OpState, op2};
 use deno_error::JsErrorBox;
 
-use crate::Assets;
+use std::sync::Arc;
+
+use crate::SharedAssets;
 
 /// What the guest wrote to stdout and stderr.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -12,11 +14,10 @@ pub struct Output {
     pub stderr: String,
 }
 
-fn asset<'a>(state: &'a OpState, path: &str) -> Result<&'a [u8], JsErrorBox> {
+fn asset(state: &OpState, path: &str) -> Result<Arc<[u8]>, JsErrorBox> {
     state
-        .borrow::<Assets>()
-        .get(path)
-        .map(|b| &b[..])
+        .borrow::<SharedAssets>()
+        .read(path)
         .ok_or_else(|| JsErrorBox::generic(format!("no such asset: {path}")))
 }
 
@@ -26,7 +27,7 @@ pub(crate) fn op_trz_asset_read(
     state: &mut OpState,
     #[string] path: &str,
 ) -> Result<Vec<u8>, JsErrorBox> {
-    asset(state, path).map(<[u8]>::to_vec)
+    asset(state, path).map(|b| b.to_vec())
 }
 
 #[op2]

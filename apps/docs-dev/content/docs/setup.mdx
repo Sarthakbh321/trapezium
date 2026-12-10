@@ -39,6 +39,14 @@ missing, and CI always runs them:
 pnpm pyodide:fetch pandas   # → target/pyodide/314.0.8/ (sha512/sha256 verified)
 ```
 
+The worker lockdown is Linux code. On macOS, run it in a container (Docker's default seccomp
+profile, like a real deployment). It builds without debug info so V8 links even in Docker Desktop's
+default 1 GB VM (more memory and CPUs make it faster):
+
+```sh
+pnpm linux cargo test -p trapezium-worker -p trapezium-lockdown-linux
+```
+
 Extra tools, installed once:
 
 | Tool | For | Install |

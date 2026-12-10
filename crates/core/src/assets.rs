@@ -4,6 +4,19 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
+/// Something that serves engine assets by path. The engine calls this for every asset read and
+/// module load: in-process from [`Assets`], or over IPC from inside a locked-down worker.
+pub trait AssetSource {
+    /// The bytes of `path`, or `None` if there is no such asset.
+    fn read(&self, path: &str) -> Option<Arc<[u8]>>;
+}
+
+impl AssetSource for Assets {
+    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
+        self.get(path).cloned()
+    }
+}
+
 /// Read-only files the engine may read, keyed by absolute virtual path (`/assets/pyodide/...`).
 ///
 /// The host fills this before the engine starts. Guests can read assets but never write them, and no
@@ -16,6 +29,7 @@ pub struct Assets {
 
 impl Assets {
     /// An empty store whose working directory is `/`.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             files: Arc::default(),
@@ -37,6 +51,10 @@ impl Assets {
 
     /// Add every regular file directly inside `dir` under the virtual directory `prefix`.
     /// Runs on the host before the engine starts.
+    ///
+    /// # Errors
+    ///
+    /// Any error reading `dir` or its files.
     pub fn insert_dir(&mut self, prefix: &str, dir: &Path) -> std::io::Result<()> {
         let prefix = prefix.trim_end_matches('/');
         for entry in std::fs::read_dir(dir)? {

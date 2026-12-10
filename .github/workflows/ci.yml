@@ -57,6 +57,36 @@ jobs:
           TRZ_PYODIDE_DIR: ${{ github.workspace }}/target/pyodide/314.0.8
       - run: cargo xtask gen --check
 
+  lockdown:
+    name: Worker lockdown (default Docker)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: node scripts/fetch-pyodide.mjs pandas
+      # Build on the runner, run inside a container with Docker's default seccomp profile, as an
+      # unprivileged user: the environment the worker lockdown must work in (ADR 0003).
+      - name: Build test binaries
+        run: |
+          cargo test --locked -p trapezium-worker -p trapezium-lockdown-linux --no-run --message-format=json \
+            | jq -r 'select(.profile.test == true and .executable != null) | .executable' > target/test-binaries.txt
+          cat target/test-binaries.txt
+      - name: Run in default Docker
+        run: |
+          while read -r bin; do
+            docker run --rm --user 1000:1000 \
+              -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" -w "$GITHUB_WORKSPACE" \
+              -e TRZ_PYODIDE_DIR="$GITHUB_WORKSPACE/target/pyodide/314.0.8" \
+              ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 \
+              "$bin" --nocapture
+          done < target/test-binaries.txt
+      - name: Seccomp kills (on failure)
+        if: failure()
+        run: sudo dmesg | grep -E 'type=1326' || true
+
   coverage:
     name: Coverage (gates)
     runs-on: ubuntu-latest

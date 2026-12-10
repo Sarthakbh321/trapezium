@@ -1,0 +1,65 @@
+//! The syscall allowlist for a locked-down worker, after the engine has started.
+//!
+//! Derived by tracing real workloads (JS, Pyodide boot, `import pandas`) under `strace -f` and
+//! reading seccomp kills from the kernel audit log. There is deliberately no `socket`, `connect`,
+//! `execve`, `clone`, `fork`, `ptrace`, `mount` or `kill`. Every addition needs a reason in a comment.
+//!
+//! Two outcomes besides "allowed":
+//! - [`FAIL`]: the call fails with an errno. For libc's lazy file probes (e.g. malloc reads
+//!   `/proc/sys/vm/overcommit_memory` the first time an arena shrinks), which handle failure.
+//! - anything else: the process is killed (`SIGSYS`).
+
+use libc::*;
+
+/// Syscalls that fail with the given errno instead of running. No file can be opened.
+pub const FAIL: &[(i64, i32)] = &[
+    #[cfg(target_arch = "x86_64")]
+    (SYS_open, EACCES),
+    (SYS_openat, EACCES),
+    (SYS_openat2, EACCES),
+    // `clone3` passes its flags through a pointer that seccomp can't inspect. ENOSYS makes libc fall
+    // back to `clone`, which the allowlist doesn't include, so new threads and processes are fatal.
+    (SYS_clone3, ENOSYS),
+];
+
+/// Syscall numbers the worker may make. Anything not here or in [`FAIL`] kills the process.
+pub const ALLOWED: &[i64] = &[
+    // The IPC channel (stdin/stdout) and stderr.
+    SYS_read,
+    SYS_write,
+    SYS_readv,
+    SYS_writev,
+    SYS_close,
+    // Memory: V8 heap, WebAssembly memories, JIT code pages.
+    SYS_mmap,
+    SYS_munmap,
+    SYS_mprotect,
+    SYS_madvise,
+    SYS_mremap,
+    SYS_brk,
+    // Threads that already exist: V8's platform workers park and wake on futexes.
+    SYS_futex,
+    SYS_sched_yield,
+    SYS_gettid,
+    SYS_getpid,
+    // Thread start/exit bookkeeping in glibc (own thread only): restartable sequences and the
+    // robust-futex list. Needed if a thread created before lockdown is still starting up.
+    SYS_rseq,
+    SYS_set_robust_list,
+    // Read-only scheduling queries (V8 sizes its thread pool and checks thread priorities).
+    SYS_sched_getaffinity,
+    SYS_sched_getparam,
+    SYS_sched_getscheduler,
+    // Time and randomness (`performance.now`, `crypto.getRandomValues`).
+    SYS_clock_gettime,
+    SYS_clock_getres,
+    SYS_clock_nanosleep,
+    SYS_getrandom,
+    // Signals delivered to us (V8 uses SIGSEGV handlers for WebAssembly bounds checks).
+    SYS_rt_sigreturn,
+    SYS_rt_sigprocmask,
+    SYS_sigaltstack,
+    // Exit.
+    SYS_exit,
+    SYS_exit_group,
+];

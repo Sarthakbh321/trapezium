@@ -1,0 +1,166 @@
+//! Linux worker lockdown: parent-death signal, rlimits, `no_new_privs`, Landlock (best effort) and a
+//! seccomp-bpf syscall allowlist. It needs no privileges and works under Docker's default seccomp
+//! profile. See ADR 0003.
+//!
+//! Called once, after the engine has started (V8 has created its threads) and before any guest code
+//! runs. Every step is irreversible. On other platforms this crate is empty.
+
+#![cfg(target_os = "linux")]
+
+mod syscalls;
+
+use std::collections::BTreeMap;
+
+use landlock::{
+    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, RestrictSelfAttr, Ruleset,
+    RulesetAttr, RulesetStatus, Scope,
+};
+use rustix::process::{
+    Resource, Rlimit, Signal, getppid, set_parent_process_death_signal, setrlimit,
+};
+use seccompiler::{BpfProgram, SeccompAction, SeccompFilter, SeccompRule, TargetArch};
+use trapezium_ipc::LockdownReport;
+
+pub use syscalls::{ALLOWED, FAIL};
+
+/// The newest Landlock ABI we know how to use. Older kernels get the best they support.
+const LANDLOCK_ABI: ABI = ABI::V6;
+
+/// Apply the lockdown to the calling process (all threads). Irreversible.
+///
+/// Never panics: each failed step is reported as `false` in the returned report, and the host
+/// refuses to run guest code if the report doesn't meet `isolation.minimum`.
+#[must_use]
+pub fn apply() -> LockdownReport {
+    let parent_death = parent_death();
+    let rlimits = rlimits();
+    let nnp = rustix::thread::set_no_new_privs(true).is_ok();
+    let landlock = landlock();
+    // The syscall filter goes last: the steps above need syscalls it denies.
+    let syscall_filter = nnp && seccomp().is_ok();
+    LockdownReport {
+        platform: "linux".into(),
+        no_new_privs: nnp,
+        syscall_filter,
+        landlock: landlock.into(),
+        rlimits,
+        parent_death,
+    }
+}
+
+/// Die with the parent. If the parent is already gone (we were re-parented), exit now.
+fn parent_death() -> bool {
+    let before = getppid();
+    if set_parent_process_death_signal(Some(Signal::KILL)).is_err() {
+        return false;
+    }
+    if getppid() != before {
+        std::process::exit(1);
+    }
+    true
+}
+
+/// No core dumps (they'd write guest memory to disk), no file writes, few descriptors.
+fn rlimits() -> bool {
+    let zero = Rlimit {
+        current: Some(0),
+        maximum: Some(0),
+    };
+    let fds = Rlimit {
+        current: Some(64),
+        maximum: Some(64),
+    };
+    setrlimit(Resource::Core, zero).is_ok()
+        && setrlimit(Resource::Fsize, zero).is_ok()
+        && setrlimit(Resource::Nofile, fds).is_ok()
+}
+
+/// Deny all filesystem and network access, abstract unix sockets and signals to other processes.
+/// No rules are added, so nothing is allowed.
+fn landlock() -> &'static str {
+    let status = Ruleset::default()
+        .set_compatibility(CompatLevel::BestEffort)
+        .handle_access(AccessFs::from_all(LANDLOCK_ABI))
+        .and_then(|r| r.handle_access(AccessNet::from_all(LANDLOCK_ABI)))
+        .and_then(|r| r.scope(Scope::from_all(LANDLOCK_ABI)))
+        .and_then(|r| r.create())
+        // Cover V8's existing threads too (ABI v8+). Older kernels restrict only this thread; the
+        // seccomp filter below still covers every thread.
+        .and_then(|r| r.all_threads(true))
+        .and_then(|r| r.restrict_self());
+    match status {
+        Ok(s) => match s.ruleset {
+            RulesetStatus::FullyEnforced => "full",
+            RulesetStatus::PartiallyEnforced => "partial",
+            RulesetStatus::NotEnforced => "unsupported",
+        },
+        Err(_) => "unsupported",
+    }
+}
+
+fn target_arch() -> Option<TargetArch> {
+    match std::env::consts::ARCH {
+        "x86_64" => Some(TargetArch::x86_64),
+        "aarch64" => Some(TargetArch::aarch64),
+        "riscv64" => Some(TargetArch::riscv64),
+        _ => None,
+    }
+}
+
+/// Build the allowlist filter: [`ALLOWED`] and [`FAIL`] syscalls pass this filter, anything else
+/// kills the process.
+///
+/// # Errors
+///
+/// If the architecture isn't supported or the filter can't be compiled.
+pub fn allowlist_filter() -> Result<BpfProgram, String> {
+    let arch = target_arch().ok_or("unsupported architecture")?;
+    let rules: BTreeMap<i64, Vec<SeccompRule>> = ALLOWED
+        .iter()
+        .copied()
+        .chain(FAIL.iter().map(|&(nr, _)| nr))
+        .map(|nr| (nr, Vec::new()))
+        .collect();
+    SeccompFilter::new(
+        rules,
+        SeccompAction::KillProcess,
+        SeccompAction::Allow,
+        arch,
+    )
+    .and_then(TryInto::try_into)
+    .map_err(|e| e.to_string())
+}
+
+/// One filter per errno in [`FAIL`]: matching syscalls fail with it, everything else passes.
+fn fail_filters() -> Result<Vec<BpfProgram>, String> {
+    let arch = target_arch().ok_or("unsupported architecture")?;
+    let mut by_errno: BTreeMap<i32, BTreeMap<i64, Vec<SeccompRule>>> = BTreeMap::new();
+    for &(nr, errno) in FAIL {
+        by_errno.entry(errno).or_default().insert(nr, Vec::new());
+    }
+    by_errno
+        .into_iter()
+        .map(|(errno, rules)| {
+            let errno = u32::try_from(errno).map_err(|e| e.to_string())?;
+            SeccompFilter::new(
+                rules,
+                SeccompAction::Allow,
+                SeccompAction::Errno(errno),
+                arch,
+            )
+            .and_then(TryInto::try_into)
+            .map_err(|e| e.to_string())
+        })
+        .collect()
+}
+
+fn seccomp() -> Result<(), String> {
+    let fail = fail_filters()?;
+    let allow = allowlist_filter()?;
+    // Stacked filters: the strictest result wins, so FAIL syscalls get their errno (stricter than
+    // the allowlist's "allow") and everything unlisted is killed (stricter than any errno).
+    for filter in &fail {
+        seccompiler::apply_filter_all_threads(filter).map_err(|e| e.to_string())?;
+    }
+    seccompiler::apply_filter_all_threads(&allow).map_err(|e| e.to_string())
+}

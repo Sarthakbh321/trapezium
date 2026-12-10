@@ -5,9 +5,11 @@
 
 #![forbid(unsafe_code)]
 
+pub mod assets;
 pub mod clock;
 pub mod config;
 pub mod envelope;
+pub mod worker;
 
 /// The library version, shared by every crate and package.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

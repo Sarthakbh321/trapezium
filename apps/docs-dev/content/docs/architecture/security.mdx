@@ -46,7 +46,7 @@ same way.
 
 | Platform | Mechanism | Notes |
 |---|---|---|
-| Linux | `PR_SET_NO_NEW_PRIVS` + **seccomp-bpf allowlist** (`SECCOMP_RET_KILL_PROCESS` on violation) + **Landlock** deny-all FS/net (ABI-probed, best-effort extra) + `RLIMIT_*` + `PR_SET_PDEATHSIG` | All allowed under Docker's default profile ([findings](/docs/research/findings#docker-default-seccomp-profile)). The allowlist is derived from Chromium's renderer baseline policy. File-opening syscalls (`open*`, `execve`, `socket`, `connect`) are denied after init |
+| Linux | `PR_SET_NO_NEW_PRIVS` + **seccomp-bpf allowlist** (`SECCOMP_RET_KILL_PROCESS` on violation) + **Landlock** deny-all FS/net (ABI-probed, best-effort extra) + `RLIMIT_*` + `PR_SET_PDEATHSIG` | All allowed under Docker's default profile ([findings](/docs/research/findings#docker-default-seccomp-profile)). The allowlist (`crates/lockdown-linux/src/syscalls.rs`, ~35 syscalls) is traced from real workloads, in the style of Chromium's renderer policy. After init: `open*` fail with `EACCES` (libc probes degrade gracefully, nothing opens). `socket`, `connect`, `execve`, `clone`, `kill` and anything unlisted kill the worker. No threads can be created after lockdown, so the engine starts first |
 | macOS | Seatbelt `(deny default)` profile applied via `sandbox_init` before the engine starts | Deprecated-but-stable API, also used by Chrome, Claude Code and Codex. Tested on each macOS release |
 | Windows | Restricted token + low integrity + job object (memory, CPU, no child processes) + AppContainer with no capabilities | Phase 4 |
 | Edge runtimes (no subprocess) | `isolation: "in-process"`. Layer 3 absent | Must be chosen explicitly. Reported in `sandbox.capabilities()` |

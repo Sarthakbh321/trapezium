@@ -21,6 +21,7 @@
     "coverage:py": "uv run --no-sync pytest --cov --cov-report=term-missing --cov-report=xml:target/coverage/python.xml",
     "fuzz": "scripts/fuzz.sh",
     "pyodide:fetch": "node scripts/fetch-pyodide.mjs",
+    "linux": "scripts/linux.sh",
     "lint": "biome check .",
     "format": "biome format --write . && cargo fmt --all && uv run --no-sync ruff format",
     "format:check": "biome format . && cargo fmt --all --check && uv run --no-sync ruff format --check",

@@ -1,10 +1,9 @@
 //! trapezium engine: a V8 isolate (via `deno_core`) with only our own ops.
 //!
 //! The engine never touches the host OS on behalf of a guest. Its assets (Pyodide, guest modules) come
-//! from an in-memory [`Assets`] store that the host fills, and guest output is captured into
+//! from an [`AssetSource`] the host provides, and guest output is captured into
 //! [`Output`]. See ADR 0004.
 
-mod assets;
 mod loader;
 mod ops;
 
@@ -12,7 +11,10 @@ use std::rc::Rc;
 
 use deno_core::{JsRuntime, PollEventLoopOptions, RuntimeOptions, serde_v8, v8};
 
-pub use assets::Assets;
+pub use trapezium_core::assets::{AssetSource, Assets};
+
+/// The asset source the engine's ops and module loader share.
+pub(crate) type SharedAssets = Rc<dyn AssetSource>;
 pub use ops::Output;
 
 /// Errors from running guest code.
@@ -52,7 +54,7 @@ deno_core::extension!(
     ],
     esm_entry_point = "ext:trapezium/bootstrap.js",
     esm = [dir "js", "bootstrap.js"],
-    options = { assets: Assets },
+    options = { assets: SharedAssets },
     state = |state, options| {
         state.put(options.assets);
         state.put(Output::default());
@@ -61,14 +63,19 @@ deno_core::extension!(
 
 impl Engine {
     /// Create an isolate whose asset reads and module loads are served from `assets`.
-    pub fn new(assets: Assets) -> Result<Self, EngineError> {
+    ///
+    /// # Errors
+    ///
+    /// If the host-side event loop can't start.
+    pub fn new(assets: impl AssetSource + 'static) -> Result<Self, EngineError> {
+        let assets: SharedAssets = Rc::new(assets);
         let tokio = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .build()?;
         // V8 posts delayed tasks (e.g. WebAssembly tier-up) through the tokio runtime it was created in.
         let _guard = tokio.enter();
         let runtime = JsRuntime::new(RuntimeOptions {
-            module_loader: Some(Rc::new(loader::AssetLoader::new(assets.clone()))),
+            module_loader: Some(Rc::new(loader::AssetLoader::new(Rc::clone(&assets)))),
             extensions: vec![trapezium::init(assets)],
             ..Default::default()
         });
@@ -77,15 +84,20 @@ impl Engine {
 
     /// Evaluate a classic script. If it returns a promise, drive the event loop until it settles.
     /// The settled value is returned as JSON (`null` for `undefined`).
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::Js`] if the script throws or its promise rejects, [`EngineError::Result`] if the
+    /// value can't be represented as JSON.
     pub fn eval(
         &mut self,
-        name: &'static str,
+        name: impl Into<String>,
         code: String,
     ) -> Result<serde_json::Value, EngineError> {
         let _guard = self.tokio.enter();
         let value = self
             .runtime
-            .execute_script(name, code)
+            .execute_script(Into::<String>::into(name), code)
             .map_err(|e| EngineError::Js(e.to_string()))?;
         let runtime = &mut self.runtime;
         let settled = self.tokio.block_on(async {

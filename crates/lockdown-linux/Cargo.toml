@@ -1,0 +1,26 @@
+[package]
+name = "trapezium-lockdown-linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+trapezium-ipc = { version = "0.0.0", path = "../ipc" }
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4.8"
+libc = "0.2.191"
+rustix = { version = "1.1.6", features = ["process", "thread"] }
+seccompiler = "0.5.0"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { version = "1.1.6", features = ["process"] }
+
+[dev-dependencies]
+serde_json = "1.0.157"
