@@ -50,6 +50,20 @@ fn sh(sb: &mut Sandbox, script: &str) -> RunResult {
     r
 }
 
+/// Nested scripts are parsed off the shell's own thread, on a thread started before the lockdown
+/// (a locked-down worker can't start one). Run more than once: the thread must stay.
+#[test]
+fn nested_scripts_run_in_the_locked_down_worker() {
+    let mut sb = sandbox(None, json!({}));
+    for _ in 0..2 {
+        let r = sh(
+            &mut sb,
+            "bash -c 'echo a' && sh -c 'echo b' && eval 'echo c' && echo 'echo d' > s.sh && source s.sh",
+        );
+        assert_eq!(r.stdout, "a\nb\nc\nd\n", "{}", r.stderr);
+    }
+}
+
 #[test]
 fn scripts_work_on_the_sandbox_files() {
     let mut sb = sandbox(None, json!({}));

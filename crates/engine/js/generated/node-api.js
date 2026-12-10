@@ -5098,9 +5098,9 @@ var init_util = __esm({
   }
 });
 
-// cjs-default:/Users/sarthakbharadwaj/Documents/Projects/trapezium/packages/node-api/src/util.js
+// cjs-default:./src/util.js
 var require_util2 = __commonJS({
-  "cjs-default:/Users/sarthakbharadwaj/Documents/Projects/trapezium/packages/node-api/src/util.js"(exports, module) {
+  "cjs-default:./src/util.js"(exports, module) {
     init_globals();
     module.exports = (init_util(), __toCommonJS(util_exports)).default;
   }
@@ -10021,9 +10021,9 @@ var require_validators = __commonJS({
   }
 });
 
-// cjs-default:/Users/sarthakbharadwaj/Documents/Projects/trapezium/packages/node-api/src/process.js
+// cjs-default:./src/process.js
 var require_process = __commonJS({
-  "cjs-default:/Users/sarthakbharadwaj/Documents/Projects/trapezium/packages/node-api/src/process.js"(exports, module) {
+  "cjs-default:./src/process.js"(exports, module) {
     init_globals();
     module.exports = (init_process(), __toCommonJS(process_exports)).default;
   }
@@ -17567,9 +17567,9 @@ var init_stream = __esm({
   }
 });
 
-// cjs-default:/Users/sarthakbharadwaj/Documents/Projects/trapezium/packages/node-api/src/stream.js
+// cjs-default:./src/stream.js
 var require_stream2 = __commonJS({
-  "cjs-default:/Users/sarthakbharadwaj/Documents/Projects/trapezium/packages/node-api/src/stream.js"(exports, module) {
+  "cjs-default:./src/stream.js"(exports, module) {
     init_globals();
     module.exports = (init_stream(), __toCommonJS(stream_exports)).default;
   }

@@ -185,9 +185,17 @@ impl ShellThread {
     ///
     /// If the thread or the runtime can't be created.
     pub fn spawn() -> std::io::Result<Self> {
+        // bashkit parses nested scripts (`bash -c`, `eval`, `source`) on tokio's blocking pool.
+        // A locked-down process can't start that pool's thread, so start its one thread now and
+        // keep it for good.
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
+            .max_blocking_threads(1)
+            .thread_keep_alive(std::time::Duration::MAX)
             .build()?;
+        runtime
+            .block_on(runtime.spawn_blocking(|| ()))
+            .map_err(|_| std::io::Error::other("the shell's blocking thread didn't start"))?;
         let (requests, incoming) = mpsc::channel::<Request>();
         let (started, running) = mpsc::sync_channel::<()>(1);
         let thread = std::thread::Builder::new()

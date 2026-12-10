@@ -52,8 +52,10 @@ const builtins = {
       if (target === undefined || target === args.importer) return undefined;
       // Vendored CommonJS code `require`s our ES module wrappers: hand it their default export,
       // as Node's built-ins would be, rather than the module namespace.
+      // The path is relative to this package so the bundle doesn't depend on where the
+      // repo is checked out.
       if (args.kind === "require-call" && target.startsWith(join(here, "src"))) {
-        return { path: target, namespace: "cjs-default" };
+        return { path: `./${relative(here, target)}`, namespace: "cjs-default" };
       }
       return { path: target };
     });
