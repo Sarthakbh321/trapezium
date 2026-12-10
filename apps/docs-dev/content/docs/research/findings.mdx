@@ -106,6 +106,6 @@ limited; the workload corpus will show whether that matters) and splitting Pyodi
 
 1. ✅ Pyodide 314 boots inside our deno_core host with only our ops, and `import pandas` works.
 2. ~~Engine-level snapshot restores a pandas-ready interpreter in < 300 ms.~~ Moved to phase 4b. The spike records [measurements](#startup-measurements) only.
-3. A worker with the seccomp allowlist + Landlock runs JS and Python in default Docker (✅ arm64 and x86_64), kind `restricted` (CI job `kind`) and a real Lambda function.
+3. A worker with the seccomp allowlist + Landlock runs JS and Python in default Docker (✅ arm64 and x86_64), kind `restricted` (✅ CI job `kind`) and a real Lambda function.
 4. `npm install zod lodash date-fns` into the VFS, and running a TS file that imports them works.
 5. ✅ Measured per-platform package size ≤ 60 MB base: 25.8 MB compressed on Linux x86_64, 23.6 MB on macOS arm64 (67.7 / 60.7 MB installed, [above](#package-size)).

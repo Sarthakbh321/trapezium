@@ -42,7 +42,7 @@ needs only a tiny syscall set, which we enforce with an OS filter that needs no 
 | **Package installer** | Resolves and fetches npm tarballs, PyPI wheels and Pyodide packages into the VFS | Runs on the host, never runs install scripts, verifies hashes, uses a content-addressed cache |
 | **Engine** | V8 via `deno_core`, our own ops, the Node API layer over the VFS, the Pyodide host | We don't use `deno_runtime`/`ext/node` wholesale, because they call the real OS ([ADR 0004](/docs/decisions/0004-deno-core-own-ops)) |
 | **Worker** | Spawned binary: applies OS lockdown, then runs the engine | One worker per sandbox (default). Pre-warmed pool for latency |
-| **OS lockdown** | Linux: seccomp-bpf allowlist + `no_new_privs` + Landlock (when available) + rlimits. macOS: Seatbelt deny-all. Windows: restricted token + job object + AppContainer | Needs no privileges. Verified working under Docker's default seccomp profile ([findings](/docs/research/findings)) |
+| **OS lockdown** | Linux: seccomp-bpf allowlist + `no_new_privs` + Landlock (when available) + rlimits. macOS: Seatbelt deny-all. Windows: restricted token + job object + AppContainer | Needs no privileges. Verified working under Docker's default seccomp profile and Kubernetes `restricted` Pod Security ([findings](/docs/research/findings)) |
 | **Native backend** (later, opt-in) | Real binaries in namespaces + tmpfs root | Only where user namespaces are allowed. Never selected automatically |
 
 ## Request flow: `sb.shell("cat data.csv | python analyze.py")`
