@@ -18,6 +18,4 @@ outputs:
     kind: pdf
     pages: 2
     text: ["Release notes 1.4", "Known issues: none"]
-# jsPDF's Node entry point is CommonJS, and agents import it by name.
-expect:
-  gap: [cjs-named-exports]
+expect: supported

@@ -20,6 +20,7 @@ serde_path_to_error = "0.1.20"
 swc_common = "28"
 swc_ecma_ast = "31.0.1"
 swc_ecma_parser = "48.1.1"
+swc_ecma_visit = "31.0.0"
 swc_ts_fast_strip = "61.0.0"
 thiserror = "2.0.21"
 trapezium-ipc = { version = "0.0.0", path = "../ipc" }

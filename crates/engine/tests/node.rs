@@ -586,3 +586,86 @@ fn packages_without_a_type_are_esm_by_syntax() {
     e.run_module("/workspace/main.mjs").unwrap();
     assert_eq!(e.take_output().stdout, "b.txt\n");
 }
+
+#[test]
+fn esm_imports_commonjs_names_like_node() {
+    let mut e = engine(&[
+        (
+            "/workspace/node_modules/sheet/package.json",
+            r#"{"name":"sheet","main":"sheet.js"}"#,
+        ),
+        // The patterns cjs-module-lexer finds: `exports.x =`, `module.exports = { … }`,
+        // `Object.defineProperty`, string names, and re-exports through `require`.
+        (
+            "/workspace/node_modules/sheet/sheet.js",
+            r#"
+var XLSX = {};
+XLSX.version = "1";
+exports.utils = { book_new: () => "book" };
+exports["with-dash"] = 2;
+Object.defineProperty(exports, "getter", { enumerable: true, get: function () { return 3; } });
+__exportStar(require("./more"), exports);
+function __exportStar(m, e) { for (var k in m) e[k] = m[k]; }
+exports.default = "ignored as a name";
+"#,
+        ),
+        (
+            "/workspace/node_modules/sheet/more.js",
+            "module.exports = { writeFile: () => 'written', ...require('./deep') };",
+        ),
+        (
+            "/workspace/node_modules/sheet/deep.js",
+            "exports.deep = 4;\nmodule.exports.cycle = require('./more').writeFile;",
+        ),
+        // `module.exports = require(...)` takes the target's names; a cycle ends.
+        (
+            "/workspace/node_modules/alias/package.json",
+            r#"{"name":"alias","main":"index.js"}"#,
+        ),
+        (
+            "/workspace/node_modules/alias/index.js",
+            "module.exports = require('sheet');",
+        ),
+        (
+            "/workspace/node_modules/loop/package.json",
+            r#"{"name":"loop","main":"a.js"}"#,
+        ),
+        (
+            "/workspace/node_modules/loop/a.js",
+            "exports.a = 1;\n__exportStar(require('./b'));\nfunction __exportStar(m) { Object.assign(exports, m); }",
+        ),
+        (
+            "/workspace/node_modules/loop/b.js",
+            "exports.b = 2;\n__exportStar(require('./a'));\nfunction __exportStar(m) { Object.assign(exports, m); }",
+        ),
+        // A name the analysis can't see is only on the default export.
+        (
+            "/workspace/node_modules/dynamic/package.json",
+            r#"{"name":"dynamic","main":"index.js"}"#,
+        ),
+        (
+            "/workspace/node_modules/dynamic/index.js",
+            "const name = 'hidden';\nexports[name] = 5;\nmodule.exports.seen = 6;",
+        ),
+        (
+            "/workspace/main.mjs",
+            r#"
+import sheet, { utils, getter, writeFile, deep, "with-dash" as dash } from "sheet";
+import * as ns from "sheet";
+import { utils as aliased } from "alias";
+import { a, b } from "loop";
+import dyn, * as dynNs from "dynamic";
+console.log(utils.book_new(), getter, writeFile(), deep, dash, sheet.default);
+console.log(Object.keys(ns).sort().join(","));
+console.log(aliased === utils, a, b, dyn.hidden, "hidden" in dynNs, dynNs.seen);
+"#,
+        ),
+    ]);
+    e.run_module("/workspace/main.mjs").unwrap();
+    assert_eq!(
+        e.take_output().stdout,
+        "book 3 written 4 2 ignored as a name\n\
+         cycle,deep,default,getter,module.exports,utils,with-dash,writeFile\n\
+         true 1 2 5 false 6\n"
+    );
+}

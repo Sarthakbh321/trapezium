@@ -122,6 +122,8 @@ fn serve_read(vfs: &Vfs, call: Call) -> Result<(Reply, Vec<u8>), CallError> {
         } => contained(|| resolve(vfs, &specifier, &referrer, mode))
             .map(|path| (Reply::Resolved { path }, Vec::new())),
         Call::LoadModule { path } => contained(|| load_module(vfs, &path)),
+        Call::CjsExports { path } => contained(|| cjs_exports(vfs, &path))
+            .map(|names| (Reply::CjsExports { names }, Vec::new())),
         Call::WriteFile { .. }
         | Call::Mkdir { .. }
         | Call::Unlink { .. }
@@ -332,6 +334,49 @@ fn has_module_syntax(source: &str) -> bool {
 }
 
 fn load_module(vfs: &Vfs, path: &str) -> Result<(Reply, Vec<u8>), CallError> {
+    let (format, code) = module_source(vfs, path)?;
+    Ok((Reply::Module { format }, code.into_bytes()))
+}
+
+/// At most this many modules are analysed for one [`Call::CjsExports`], re-exports included, so
+/// a guest can't make the host parse without end.
+const MAX_CJS_MODULES: usize = 256;
+
+/// The names the CommonJS module at `path` exports, its re-exports followed (Node's
+/// `cjsPreparseModuleExports`). A re-export that doesn't resolve, is built in or isn't CommonJS
+/// adds nothing, as in Node.
+fn cjs_exports(vfs: &Vfs, path: &str) -> Result<Vec<String>, CallError> {
+    let mut names = std::collections::BTreeSet::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut queue = vec![path.to_owned()];
+    while let Some(module) = queue.pop() {
+        if seen.len() >= MAX_CJS_MODULES || !seen.insert(module.clone()) {
+            continue;
+        }
+        let (format, code) = match module_source(vfs, &module) {
+            Ok(loaded) => loaded,
+            Err(e) if module == path => return Err(e),
+            Err(_) => continue,
+        };
+        if format != ModuleFormat::CommonJs {
+            continue;
+        }
+        let analysis = crate::cjs::analyze(&code);
+        names.extend(analysis.exports);
+        for specifier in analysis.reexports {
+            if let Ok(target) = resolve(vfs, &specifier, &module, ResolveMode::Require)
+                && !target.starts_with("node:")
+            {
+                queue.push(target);
+            }
+        }
+    }
+    names.remove("default");
+    Ok(names.into_iter().collect())
+}
+
+/// A module's JavaScript (types stripped) and its format.
+fn module_source(vfs: &Vfs, path: &str) -> Result<(ModuleFormat, String), CallError> {
     let bytes = vfs.read(path).map_err(|e| vfs_error(&e))?;
     let source = String::from_utf8(bytes.to_vec())
         .map_err(|_| CallError::new(ErrorCode::Module, format!("{path} isn't UTF-8")))?;
@@ -356,7 +401,7 @@ fn load_module(vfs: &Vfs, path: &str) -> Result<(Reply, Vec<u8>), CallError> {
             None => ModuleFormat::CommonJs,
         },
     };
-    Ok((Reply::Module { format }, code.into_bytes()))
+    Ok((format, code))
 }
 
 /// A `Write` sink that collects swc's diagnostics.
@@ -548,6 +593,48 @@ mod tests {
         assert_eq!(
             format("/w/node_modules/u/broken.js"),
             ModuleFormat::CommonJs
+        );
+    }
+
+    #[test]
+    fn finds_commonjs_export_names_following_reexports() {
+        let mut files = vec![
+            (
+                "/w/lib.cts",
+                "const x: number = 1;\nexports.typed = x;\nmodule.exports.b = require('./more');\n__exportStar(require('./esm.mjs'), exports);\n__exportStar(require('fs'), exports);\n__exportStar(require('./missing'), exports);\n__exportStar(require('./chain0'), exports);",
+            ),
+            ("/w/esm.mjs", "export const esm = 1;"),
+            ("/w/more.js", "exports.more = 1;"),
+        ];
+        // A chain longer than the cap is cut off: the host parses at most MAX_CJS_MODULES files.
+        let chain: Vec<(String, String)> = (0..MAX_CJS_MODULES + 10)
+            .map(|i| {
+                (
+                    format!("/w/chain{i}.js"),
+                    format!(
+                        "exports.c{i} = 1;\n__exportStar(require('./chain{}'));",
+                        i + 1
+                    ),
+                )
+            })
+            .collect();
+        files.extend(chain.iter().map(|(p, c)| (p.as_str(), c.as_str())));
+        let vfs = vfs_with(&files);
+        let names = cjs_exports(&vfs, "/w/lib.cts").unwrap();
+        assert!(
+            names.starts_with(&["b".to_owned(), "c0".to_owned()]),
+            "{names:?}"
+        );
+        assert!(names.contains(&"typed".to_owned()));
+        assert!(
+            !names.iter().any(|n| n == "more" || n == "esm"),
+            "{names:?}"
+        );
+        // lib.cts and esm.mjs count towards the cap, so the chain gets the rest.
+        assert_eq!(names.len(), 2 + MAX_CJS_MODULES - 2);
+        assert_eq!(
+            cjs_exports(&vfs, "/w/nope.js").unwrap_err().code,
+            ErrorCode::NotFound
         );
     }
 

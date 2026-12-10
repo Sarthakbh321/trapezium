@@ -87,7 +87,7 @@ See [ADR 0009](/docs/decisions/0009-host-side-modules-and-installs).
 | Emscripten keeps looked-up nodes in its own table and calls the backend's `rename(old, dir, name)` without updating paths | **Confirmed** | The Pyodide VFS mount computes paths from the node tree, as NODEFS does |
 | Pyodide's Python reports WASI errno numbers (`EACCES` = 2), not Linux ones | **Confirmed** | Compare errno by name in tests |
 | deno_core's `compileFunction` compiles a CommonJS wrapper with a proper script origin | **Confirmed** | `require` doesn't need `eval` or `new Function` |
-| ESM importing CommonJS gets `module.exports` as the default export only. Node also offers named exports (via cjs-module-lexer) | **Gap** | `import { x } from "cjs-pkg"` fails until a lexer lands (phase 2) |
+| ESM importing CommonJS gets `module.exports` as the default export only. Node also offers named exports (via cjs-module-lexer) | **Done** | The host finds the names as cjs-module-lexer does ([ADR 0017](/docs/decisions/0017-cjs-named-exports)) |
 | `require()` of an ES module isn't supported (Node 22+ supports it synchronously) | **Gap** | `ERR_REQUIRE_ESM`. Phase 2 |
 | No `URL`, streams, events or `crypto` module yet | **Gap** | The workload corpus ranks them: `stream`/`events`/`zlib` block SheetJS, ExcelJS and PptxGenJS; `module` blocks `createRequire` |
 

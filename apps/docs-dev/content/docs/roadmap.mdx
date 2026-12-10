@@ -61,6 +61,7 @@ description: Phases, each gated by the tests that prove its requirements.
 | Installs from scripts ([ADR 0014](/docs/decisions/0014-installs-from-scripts)): `pip install` (`-r`, `-U`) and `npm install` (names or `package.json`) as a host call to the installer, IPC protocol 6. Installs reuse packages already installed in a satisfying version | Done. 2 more workloads supported (40 of 54) |
 | Node API layer ([ADR 0015](/docs/decisions/0015-node-api-layer)): 47 `node:*` built-ins from vendored npm ports of Node's modules (`events`, `buffer`, `stream`, `util`, `assert`, `zlib`…) bundled by esbuild in `packages/node-api`; `fs`, `module`, `process`, `os` ours; stubs that throw `ERR_NOT_SUPPORTED` for processes, threads and sockets; Node's `console` formatting; ES modules by syntax | Done. 3 more workloads supported (43 of 54). CommonJS named exports and `node` in scripts come next |
 | Memory limit ([ADR 0016](/docs/decisions/0016-memory-limit)): `limits.memory_mb` enforced on the whole worker process. The host samples it during every run and stops the worker (`memory_limit`, files kept); V8 heap cap; `RLIMIT_DATA` on Linux. IPC protocol 7 | Done. Found while planning the escape suite (`tests/escapes/PLAN.md`) |
+| CommonJS named exports ([ADR 0017](/docs/decisions/0017-cjs-named-exports)): `import { x } from "cjs-package"` as in Node. The host finds the names with deno_ast's port of cjs-module-lexer, following re-exports. IPC protocol 8 | Done. 2 more workloads supported (45 of 54). `node` in scripts comes next |
 
 ## Node API layer
 
@@ -71,7 +72,7 @@ plan was [ADR 0004](/docs/decisions/0004-deno-core-own-ops)'s):
 |---|---|---|
 | Pure JS, no OS access | `path`, `buffer`, `events`, `stream`, `util`, `url`, `querystring`, `string_decoder`, `assert`, `zlib`, `crypto` hashes | **Vendored** npm ports of Node's modules (`readable-stream`, `buffer`, `events`, `browserify-zlib`, `@noble/hashes`…). Pinned in the catalog, licences listed in the bundle, updated deliberately. Done |
 | OS-facing | `fs`, `process`, `child_process`, `net`/`http`, `os`, `crypto` (randomness) | **Ours**, over capability-checked ops (VFS, shell, host network). Done for `fs`, `process`, `os`, `crypto`; `child_process` and the network modules are stubs until process routing and the network policy |
-| Module system | `require`, `module.createRequire`, CommonJS, ESM interop, named exports from CommonJS | Ours. ES modules by syntax done. Named exports via a CommonJS export lexer on the host: next |
+| Module system | `require`, `module.createRequire`, CommonJS, ESM interop, named exports from CommonJS | Ours. ES modules by syntax and named exports from CommonJS ([ADR 0017](/docs/decisions/0017-cjs-named-exports)) done |
 
 Compatibility is measured, not assumed: Node's own test cases for these modules (the subset that
 applies without a real OS) run in the conformance suite, and the [workload corpus](#workload-corpus)

@@ -115,13 +115,7 @@ impl Loader {
             ModuleFormat::Esm => (ModuleType::JavaScript, body),
             ModuleFormat::Json => (ModuleType::Json, body),
             ModuleFormat::CommonJs => {
-                // CommonJS runs through `require` (so its cache is shared); ESM importers get
-                // `module.exports` as the default export.
-                let path = serde_json::to_string(&path).unwrap_or_default();
-                let facade = format!(
-                    "const m = {INTERNAL}.requireCjs({path});\nexport default m;\nexport {{ m as \"module.exports\" }};\n"
-                );
-                (ModuleType::JavaScript, facade.into_bytes())
+                (ModuleType::JavaScript, self.cjs_facade(&path)?.into_bytes())
             }
         };
         Ok(ModuleSource::new(
@@ -130,6 +124,43 @@ impl Loader {
             specifier,
             None,
         ))
+    }
+
+    /// The ES module an importer of CommonJS gets, as in Node: the module runs through `require`
+    /// (so its cache is shared), `module.exports` is the default export, and each name the host
+    /// finds it exporting ([`Call::CjsExports`]) is a named export, read once it has run.
+    fn cjs_facade(&self, path: &str) -> Result<String, JsErrorBox> {
+        let names = match self.calls.call(
+            Call::CjsExports {
+                path: path.to_owned(),
+            },
+            &[],
+        ) {
+            Ok((Reply::CjsExports { names }, _)) => names,
+            Ok((other, _)) => {
+                return Err(JsErrorBox::type_error(format!(
+                    "unexpected reply {other:?}"
+                )));
+            }
+            Err(e) => return Err(JsErrorBox::type_error(e.message)),
+        };
+        let path = serde_json::to_string(path).unwrap_or_default();
+        let mut code = format!(
+            "const m = {INTERNAL}.requireCjs({path});\nexport default m;\nexport {{ m as \"module.exports\" }};\n"
+        );
+        // Names may be any string (`exports["a-b"] = …`), so each is bound to a local and
+        // exported under a string name.
+        for (i, name) in names
+            .iter()
+            .filter(|n| n.as_str() != "module.exports")
+            .enumerate()
+        {
+            let name = serde_json::to_string(name).unwrap_or_default();
+            code.push_str(&format!(
+                "const e{i} = m == null ? undefined : m[{name}];\nexport {{ e{i} as {name} }};\n"
+            ));
+        }
+        Ok(code)
     }
 }
 

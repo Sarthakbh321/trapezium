@@ -1,0 +1,51 @@
+---
+title: "0017: Named exports from CommonJS are found on the host, with Deno's port of cjs-module-lexer"
+description: An ES module importing CommonJS gets named exports as in Node. The host analyses the module's source (and what it re-exports) without running it, using an analysis ported from deno_ast onto the swc parser we already have.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+[ADR 0015](/docs/decisions/0015-node-api-layer) left one module-system gap: an ES module importing
+CommonJS got `module.exports` as its default export only, so `import { utils } from "xlsx"`,
+`import * as XLSX from "xlsx"` and `import { jsPDF } from "jspdf"` failed. Agents write imports
+like these all the time; the workload corpus has two that wait on it.
+
+Node finds a CommonJS module's names before running it with
+[cjs-module-lexer](https://github.com/nodejs/cjs-module-lexer): a static scan for the patterns
+bundlers and transpilers emit (`exports.x =`, `module.exports = { … }`,
+`Object.defineProperty(exports, …)`, TypeScript's and Babel's re-export helpers), following
+re-exports (`module.exports = require("./x")`, `__exportStar(require("./x"), exports)`).
+
+## Decision
+- **The host analyses, the guest doesn't run anything extra.** The engine's loader, building the
+  ES facade for a CommonJS module, asks the host for its names with the new `CjsExports` call
+  (IPC protocol 8). The facade runs the module through `require` as before, exports
+  `module.exports` as `default` and `"module.exports"`, and each name as a named export read once
+  the module has run. Names can be any string (`exports["a-b"]`), so they're exported as string
+  names.
+- **The analysis is Deno's, ported.** `crates/core/src/cjs.rs` is deno_ast's `cjs_parse.rs`
+  (MIT) adapted to the swc crates core already uses for syntax detection; its tests are
+  cjs-module-lexer's, as ported by Deno. It runs on the type-stripped JavaScript.
+- **Re-exports are followed on the host**, resolved with `require` conditions from the module that
+  re-exports, with a cycle guard. A re-export that doesn't resolve, is built in or isn't CommonJS
+  adds nothing, as in Node. `default` is never a name (it's always `module.exports`).
+- **Bounded host work.** One `CjsExports` call analyses at most 256 modules, so a guest can't make
+  the host parse without end. Parsing runs inside the same panic containment as resolution.
+
+## Alternatives
+- **Depend on `deno_ast` (`cjs` feature).** It pins exact swc versions one major behind ours, so
+  the host would build two copies of swc. Porting one MIT file keeps one parser.
+- **Run cjs-module-lexer (JS/WASM) in the guest.** Works, but every import of CommonJS would pay
+  for the lexer in the worker, and resolving re-exports needs host calls anyway.
+- **Run the module first and export what it produced.** ES module exports must be known before
+  evaluation; executing CommonJS at link time would change evaluation order, unlike Node.
+
+## Consequences
+- `import { x } from "cjs-package"` and `import * as ns` work as in Node for the patterns Node
+  detects; `xlsx-sheetjs` and `pdf-jspdf` pass (45 of 54 planned workloads). Names built
+  dynamically (`exports[name] = …`) are on the default export only, as in Node.
+- Each import of CommonJS from ESM costs one more host call and a parse of the module (and of
+  what it re-exports). Any caching is phase 4b.
+- Host-side parsing of guest files still shares the known gap that deeply nested source can
+  overflow the host's stack (recorded in `tests/escapes/PLAN.md`).
