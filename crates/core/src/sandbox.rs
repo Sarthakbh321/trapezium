@@ -67,6 +67,8 @@ pub enum ErrorCode {
     WorkerFailed,
     /// A run passed `limits.timeout_s`. Files are kept; interpreter state is lost.
     Timeout,
+    /// A run took the sandbox past `limits.memory_mb`. Files are kept; interpreter state is lost.
+    MemoryLimit,
     /// The sandbox was closed.
     Closed,
     /// The shell interpreter failed (a bug in trapezium, not in the script).
@@ -904,6 +906,7 @@ impl Sandbox {
             vfs,
             require_lockdown: self.config.isolation.minimum == IsolationLevel::Locked,
             clock: Arc::clone(&self.clock),
+            memory_mb: self.config.limits.memory_mb,
         });
         match worker {
             Ok(worker) => Ok(worker),
@@ -943,6 +946,13 @@ impl Sandbox {
                     "the run took longer than {}s (limits.timeout_s) and was stopped; files are \
                      kept, interpreter state is lost",
                     limit.as_secs()
+                ),
+            ),
+            WorkerError::MemoryLimit(mb) => SandboxError::new(
+                ErrorCode::MemoryLimit,
+                format!(
+                    "the run used more than {mb} MiB of memory (limits.memory_mb) and was \
+                     stopped; files are kept, interpreter state is lost"
                 ),
             ),
             e => SandboxError::new(

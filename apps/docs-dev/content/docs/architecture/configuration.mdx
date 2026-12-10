@@ -49,7 +49,7 @@ explicit args > env file > preset > defaults.
 | | `packages.scripts` | `never` (not configurable to `always` without `unsafe_`) | Install scripts are the #1 npm and PyPI attack vector |
 | | `packages.cache` | user cache dir → `$TMPDIR` → memory (auto) | Works on read-only filesystems like Lambda |
 | Limits | `limits.timeout_s` | 60 per exec | Long enough for real work, short enough to stop runaways |
-| | `limits.memory_mb` | 1024 per sandbox | Fits pandas workloads and a typical container |
+| | `limits.memory_mb` | 1024 per sandbox | Fits pandas workloads (about 512 MiB) and a typical container. The whole worker process counts ([ADR 0016](/docs/decisions/0016-memory-limit)) |
 | | `limits.output_bytes` | 1 MiB per stream (truncated with marker) | Protects agent context windows and host memory |
 | | `limits.max_concurrent_execs` | 4 | Pipelines work. Fork-bomb-style abuse doesn't |
 | Isolation | `isolation.mode` | `auto` = worker process + strongest OS lockdown | R4 + R6 together |

@@ -40,6 +40,7 @@ fn pandas_runs_in_a_locked_down_worker() {
         vfs: trapezium_vfs::Vfs::new(),
         require_lockdown: cfg!(target_os = "linux"),
         clock: std::sync::Arc::new(trapezium_testkit::FakeClock::new()),
+        memory_mb: 0,
     })
     .unwrap();
     eprintln!("lockdown: {:?}", worker.lockdown());

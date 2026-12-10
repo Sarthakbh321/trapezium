@@ -118,12 +118,12 @@ impl AssetSource for IpcHost {
 }
 
 #[cfg(target_os = "linux")]
-fn lockdown() -> LockdownReport {
-    trapezium_lockdown_linux::apply()
+fn lockdown(memory_mb: u64) -> LockdownReport {
+    trapezium_lockdown_linux::apply(memory_mb)
 }
 
 #[cfg(not(target_os = "linux"))]
-fn lockdown() -> LockdownReport {
+fn lockdown(_memory_mb: u64) -> LockdownReport {
     // macOS (Seatbelt) and Windows (AppContainer) come in later phases. Report honestly; the host
     // refuses to run guest code when `isolation.minimum = "locked"`.
     LockdownReport {
@@ -135,23 +135,30 @@ fn lockdown() -> LockdownReport {
 
 fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
     let hello = channel.borrow_mut().recv()?;
-    match hello.msg {
-        HostMsg::Hello { protocol } if protocol == PROTOCOL_VERSION => {}
+    let memory_mb = match hello.msg {
+        HostMsg::Hello {
+            protocol,
+            memory_mb,
+        } if protocol == PROTOCOL_VERSION => memory_mb,
         other => return Err(IpcError::Unexpected(format!("{other:?}")).into()),
-    }
+    };
 
     // Everything that needs the OS (V8 platform threads, the event loop) is created before lockdown.
     let host = IpcHost {
         channel: Rc::clone(channel),
         next_id: Rc::new(Cell::new(0)),
     };
-    let mut engine = Engine::new(host.clone(), host.clone())?;
+    // The JS heap can't outgrow the sandbox's memory limit (the host enforces the limit on the
+    // whole process, WebAssembly memory included).
+    let heap_limit = (memory_mb > 0)
+        .then(|| usize::try_from(memory_mb.saturating_mul(1 << 20)).unwrap_or(usize::MAX));
+    let mut engine = Engine::with_heap_limit(host.clone(), host.clone(), heap_limit)?;
     // Load and cache the time zone now: libc and V8 read zoneinfo files lazily, which the
     // locked-down worker can't open.
     engine.eval("trapezium:warmup", "new Date(0).toString()".to_owned())?;
     // The shell's thread: none can be created once the worker is locked down.
     let shell = ShellThread::spawn().map_err(WorkerError::Shell)?;
-    let report = lockdown();
+    let report = lockdown(memory_mb);
     channel.borrow_mut().send(
         &WorkerMsg::Ready {
             protocol: PROTOCOL_VERSION,
@@ -179,7 +186,9 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                     stdout: out.stdout,
                     stderr: out.stderr,
                 };
-                channel.borrow_mut().send(&done, &[])?;
+                if !finish(channel, &engine, &done)? {
+                    return Ok(());
+                }
             }
             HostMsg::RunModule { id, path } => {
                 let result = engine
@@ -193,7 +202,9 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                     stdout: out.stdout,
                     stderr: out.stderr,
                 };
-                channel.borrow_mut().send(&done, &[])?;
+                if !finish(channel, &engine, &done)? {
+                    return Ok(());
+                }
             }
             HostMsg::RunCode { id, path } => {
                 let result = match String::from_utf8(frame.body) {
@@ -210,7 +221,9 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                     stdout: out.stdout,
                     stderr: out.stderr,
                 };
-                channel.borrow_mut().send(&done, &[])?;
+                if !finish(channel, &engine, &done)? {
+                    return Ok(());
+                }
             }
             HostMsg::Shell { id } => {
                 let done = match serde_json::from_slice::<ShellRequest>(&frame.body) {
@@ -222,12 +235,26 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                         stderr: String::new(),
                     },
                 };
-                channel.borrow_mut().send(&done, &[])?;
+                if !finish(channel, &engine, &done)? {
+                    return Ok(());
+                }
             }
             HostMsg::Shutdown {} => return Ok(()),
             other => return Err(IpcError::Unexpected(format!("{other:?}")).into()),
         }
     }
+}
+
+/// Answer a request with `done`, unless guest code reached the heap limit: then the answer is
+/// [`WorkerMsg::OutOfMemory`] and the worker ends (its heap is at the limit), so the host starts a
+/// new one. Returns whether to keep serving.
+fn finish(channel: &SharedChannel, engine: &Engine, done: &WorkerMsg) -> Result<bool, WorkerError> {
+    if engine.out_of_memory() {
+        channel.borrow_mut().send(&WorkerMsg::OutOfMemory {}, &[])?;
+        return Ok(false);
+    }
+    channel.borrow_mut().send(done, &[])?;
+    Ok(true)
 }
 
 fn main() -> ExitCode {

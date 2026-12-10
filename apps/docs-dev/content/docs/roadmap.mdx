@@ -60,6 +60,7 @@ description: Phases, each gated by the tests that prove its requirements.
 | Shell ([ADR 0013](/docs/decisions/0013-shell-in-the-worker)): `Sandbox.shell` / `sb.shell` runs bash scripts with bashkit on a thread in the locked-down worker, files as host calls, `python` in the worker's Pyodide, a session per worker. IPC protocol 5 | Done. 8 workloads now supported (38 of 54). `node` in scripts comes next |
 | Installs from scripts ([ADR 0014](/docs/decisions/0014-installs-from-scripts)): `pip install` (`-r`, `-U`) and `npm install` (names or `package.json`) as a host call to the installer, IPC protocol 6. Installs reuse packages already installed in a satisfying version | Done. 2 more workloads supported (40 of 54) |
 | Node API layer ([ADR 0015](/docs/decisions/0015-node-api-layer)): 47 `node:*` built-ins from vendored npm ports of Node's modules (`events`, `buffer`, `stream`, `util`, `assert`, `zlib`…) bundled by esbuild in `packages/node-api`; `fs`, `module`, `process`, `os` ours; stubs that throw `ERR_NOT_SUPPORTED` for processes, threads and sockets; Node's `console` formatting; ES modules by syntax | Done. 3 more workloads supported (43 of 54). CommonJS named exports and `node` in scripts come next |
+| Memory limit ([ADR 0016](/docs/decisions/0016-memory-limit)): `limits.memory_mb` enforced on the whole worker process. The host samples it during every run and stops the worker (`memory_limit`, files kept); V8 heap cap; `RLIMIT_DATA` on Linux. IPC protocol 7 | Done. Found while planning the escape suite (`tests/escapes/PLAN.md`) |
 
 ## Node API layer
 

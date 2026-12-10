@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -46,8 +46,10 @@ pub enum IpcError {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HostMsg {
-    /// First message. The worker refuses a different protocol version.
-    Hello { protocol: u32 },
+    /// First message. The worker refuses a different protocol version. `memory_mb` is the
+    /// sandbox's memory limit (`limits.memory_mb`; 0 = none): the worker caps its JS heap and, where
+    /// the OS allows, its data segment to fit it. The host enforces the limit itself as well.
+    Hello { protocol: u32, memory_mb: u64 },
     /// Evaluate the body (UTF-8 JS) as a classic script and await its result.
     Eval { id: u64, name: String },
     /// Run the module at `path` in the VFS (JS or TS, ESM or CommonJS) as the main module.
@@ -94,6 +96,9 @@ pub enum WorkerMsg {
     },
     /// The worker hit an unrecoverable error and will exit.
     Fatal { message: String },
+    /// Guest code ran the JS heap up to the memory limit. The run was stopped, and the worker
+    /// will exit (its heap can't be trusted to recover).
+    OutOfMemory {},
 }
 
 /// A request from the guest side to the host. Paths are absolute VFS paths.
@@ -479,6 +484,7 @@ mod tests {
         roundtrip(
             HostMsg::Hello {
                 protocol: PROTOCOL_VERSION,
+                memory_mb: 512,
             },
             b"",
         );
@@ -624,6 +630,7 @@ mod tests {
             },
             b"",
         );
+        roundtrip(WorkerMsg::OutOfMemory {}, b"");
     }
 
     #[test]

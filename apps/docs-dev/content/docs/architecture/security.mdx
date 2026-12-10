@@ -36,7 +36,7 @@ For hostile multi-tenant SaaS workloads at large scale we recommend one sandbox 
 | 1 | **Capability-only runtime**: guests get no ambient authority. Every effect is an op, and the core checks each op against policy | Everything, by construction | A bug in an op handler or the policy engine |
 | 2 | **V8 isolate**, plus **WASM** for Python | Memory-safety escapes from guest code | A V8 or Pyodide memory-corruption bug |
 | 3 | **Worker process OS lockdown** | A compromised engine touching the host: files, sockets, exec | An OS-sandbox bypass or kernel bug via allowlisted syscalls |
-| 4 | **Resource limits**: V8 heap cap, `TerminateExecution`, WASM memory max, rlimits / job objects, output and VFS quotas (`fs.max_bytes`, `fs.max_files`, checked on the host before every guest write) | DoS | — |
+| 4 | **Resource limits**: the worker's memory sampled by the host during every run and stopped past `limits.memory_mb`, a V8 heap cap with `TerminateExecution`, `RLIMIT_DATA` on Linux ([ADR 0016](/docs/decisions/0016-memory-limit)); time limits; output and VFS quotas (`fs.max_bytes`, `fs.max_files`, checked on the host before every guest write); job objects on Windows (phase 4) | DoS | — |
 | 5 | **Supply chain**: hash-pinned engine artifacts, signed releases, provenance | Tampered runtime | — |
 
 Layer 3 is what makes V8's large attack surface acceptable. Chrome protects its renderer processes the
@@ -46,7 +46,7 @@ same way.
 
 | Platform | Mechanism | Notes |
 |---|---|---|
-| Linux | `PR_SET_NO_NEW_PRIVS` + **seccomp-bpf allowlist** (`SECCOMP_RET_KILL_PROCESS` on violation) + **Landlock** deny-all FS/net (ABI-probed, best-effort extra) + `RLIMIT_*` + `PR_SET_PDEATHSIG` | All allowed under Docker's default profile ([findings](/docs/research/findings#docker-default-seccomp-profile)). The allowlist (`crates/lockdown-linux/src/syscalls.rs`, ~35 syscalls) is traced from real workloads, in the style of Chromium's renderer policy. After init: `open*` fail with `EACCES` (libc probes degrade gracefully, nothing opens). `socket`, `connect`, `execve`, `clone`, `kill` and anything unlisted kill the worker. No threads can be created after lockdown, so the engine starts first |
+| Linux | `PR_SET_NO_NEW_PRIVS` + **seccomp-bpf allowlist** (`SECCOMP_RET_KILL_PROCESS` on violation) + **Landlock** deny-all FS/net (ABI-probed, best-effort extra) + `RLIMIT_*` (no core dumps, no file writes, 64 descriptors, `RLIMIT_DATA` from the memory limit) + `PR_SET_PDEATHSIG` | All allowed under Docker's default profile ([findings](/docs/research/findings#docker-default-seccomp-profile)). The allowlist (`crates/lockdown-linux/src/syscalls.rs`, ~35 syscalls) is traced from real workloads, in the style of Chromium's renderer policy. After init: `open*` fail with `EACCES` (libc probes degrade gracefully, nothing opens). `socket`, `connect`, `execve`, `clone`, `kill` and anything unlisted kill the worker. No threads can be created after lockdown, so the engine starts first |
 | macOS | Seatbelt `(deny default)` profile applied via `sandbox_init` before the engine starts | Deprecated-but-stable API, also used by Chrome, Claude Code and Codex. Tested on each macOS release |
 | Windows | Restricted token + low integrity + job object (memory, CPU, no child processes) + AppContainer with no capabilities | Phase 4 |
 | Edge runtimes (no subprocess) | `isolation: "in-process"`. Layer 3 absent | Must be chosen explicitly. Reported in `sandbox.capabilities()` |

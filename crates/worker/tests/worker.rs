@@ -14,6 +14,7 @@ fn options(assets: Assets) -> WorkerOptions {
         // Lockdown is checked by `lockdown_*` tests; these run everywhere.
         require_lockdown: false,
         clock: std::sync::Arc::new(trapezium_testkit::FakeClock::new()),
+        memory_mb: 0,
     }
 }
 

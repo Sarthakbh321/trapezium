@@ -28,7 +28,7 @@ export type NetworkMode = "off" | "allowlist" | "on";
 export type Preset = "default" | "offline" | "strict" | "datascience" | "dev_agent";
 
 /** Why a sandbox call failed (`SandboxError.code` in Python and TypeScript). */
-export type SandboxErrorCode = "unsupported_option" | "isolation_unavailable" | "runtime_not_found" | "runtime_disabled" | "worker_failed" | "timeout" | "closed" | "shell_failed" | "invalid_request" | "not_found" | "not_a_directory" | "is_a_directory" | "invalid_path" | "already_exists" | "not_empty" | "name_too_long" | "no_space" | "install_disabled" | "package_not_found" | "no_compatible_wheel" | "invalid_requirement" | "install_failed";
+export type SandboxErrorCode = "unsupported_option" | "isolation_unavailable" | "runtime_not_found" | "runtime_disabled" | "worker_failed" | "timeout" | "memory_limit" | "closed" | "shell_failed" | "invalid_request" | "not_found" | "not_a_directory" | "is_a_directory" | "invalid_path" | "already_exists" | "not_empty" | "name_too_long" | "no_space" | "install_disabled" | "package_not_found" | "no_compatible_wheel" | "invalid_requirement" | "install_failed";
 
 /** Install-script policy. */
 export type ScriptsPolicy = "never";
@@ -97,7 +97,11 @@ export interface JavaScriptRuntimeOptions {
 export interface Limits {
   /** Maximum executions running at once in one sandbox. */
   max_concurrent_execs: number;
-  /** Memory limit per sandbox, in MiB. */
+  /**
+   * Memory limit per sandbox, in MiB: everything the worker process uses (JavaScript heap,
+   * Python's WebAssembly memory, buffers). A run that goes over is stopped with
+   * `memory_limit`; files are kept. The filesystem counts separately (`fs.max_bytes`).
+   */
   memory_mb: number;
   /** Maximum bytes captured per output stream; the rest is truncated with a marker. */
   output_bytes: number;
@@ -109,7 +113,11 @@ export interface Limits {
 export interface LimitsOptions {
   /** Maximum executions running at once in one sandbox. */
   max_concurrent_execs?: number;
-  /** Memory limit per sandbox, in MiB. */
+  /**
+   * Memory limit per sandbox, in MiB: everything the worker process uses (JavaScript heap,
+   * Python's WebAssembly memory, buffers). A run that goes over is stopped with
+   * `memory_limit`; files are kept. The filesystem counts separately (`fs.max_bytes`).
+   */
   memory_mb?: number;
   /** Maximum bytes captured per output stream; the rest is truncated with a marker. */
   output_bytes?: number;

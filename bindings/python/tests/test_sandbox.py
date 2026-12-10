@@ -114,3 +114,17 @@ def test_installs_off_and_calls_after_close() -> None:
     with pytest.raises(SandboxError) as info:
         sb.fs.exists("x")
     assert info.value.code == "closed"
+
+
+def test_memory_past_the_limit_is_a_memory_limit_error() -> None:
+    options: SandboxOptions = {**HOST, "limits": {"memory_mb": 256}}
+    with Sandbox(**options) as sb:
+        sb.fs.write("kept.txt", "still here")
+        with pytest.raises(SandboxError) as info:
+            sb.run_js("const keep = []; for (;;) keep.push(new Array(100000).fill({ x: 1 }));")
+        assert info.value.code == "memory_limit"
+        # A fresh worker over the same files.
+        out = sb.run_js(
+            'import { readFileSync } from "node:fs"; console.log(readFileSync("kept.txt", "utf8"));'
+        )
+        assert out.stdout == "still here\n"

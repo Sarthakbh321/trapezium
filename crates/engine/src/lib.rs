@@ -38,13 +38,22 @@ pub enum EngineError {
     /// The host-side async runtime failed to start.
     #[error("failed to start the event loop: {0}")]
     Runtime(#[from] std::io::Error),
+    /// Guest code ran the JS heap up to its limit and was stopped. The engine can't be used again.
+    #[error("the JavaScript heap reached the memory limit")]
+    OutOfMemory,
 }
+
+/// Headroom given to V8 past the heap limit, so a stopped guest can unwind instead of V8 aborting
+/// the process.
+const HEAP_UNWIND_BYTES: usize = 64 << 20;
 
 /// A single V8 isolate with the trapezium bootstrap loaded.
 pub struct Engine {
     runtime: JsRuntime,
     tokio: tokio::runtime::Runtime,
     code_modules: loader::CodeModules,
+    /// Set once guest code reaches the heap limit.
+    out_of_memory: Rc<std::cell::Cell<bool>>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -120,6 +129,22 @@ impl Engine {
         assets: impl AssetSource + 'static,
         calls: impl HostCalls + 'static,
     ) -> Result<Self, EngineError> {
+        Self::with_heap_limit(assets, calls, None)
+    }
+
+    /// [`Engine::new`], with the JS heap capped at `heap_limit` bytes. Guest code that reaches the
+    /// cap is stopped, and every later call fails with [`EngineError::OutOfMemory`]. (WebAssembly
+    /// memory and `ArrayBuffer` contents live outside the heap; the host's limit on the whole
+    /// process covers them.)
+    ///
+    /// # Errors
+    ///
+    /// If the host-side event loop can't start.
+    pub fn with_heap_limit(
+        assets: impl AssetSource + 'static,
+        calls: impl HostCalls + 'static,
+        heap_limit: Option<usize>,
+    ) -> Result<Self, EngineError> {
         let assets: SharedAssets = Rc::new(assets);
         let calls: SharedCalls = Rc::new(calls);
         let tokio = tokio::runtime::Builder::new_current_thread()
@@ -138,13 +163,42 @@ impl Engine {
                 esm_files: Cow::Borrowed(&BOOTSTRAP),
                 ..trapezium::init(assets, calls)
             }],
+            create_params: heap_limit.map(|max| v8::CreateParams::default().heap_limits(0, max)),
             ..Default::default()
         });
-        Ok(Self {
+        let mut engine = Self {
             runtime,
             tokio,
             code_modules,
-        })
+            out_of_memory: Rc::default(),
+        };
+        if heap_limit.is_some() {
+            let flag = Rc::clone(&engine.out_of_memory);
+            let isolate = engine.runtime.v8_isolate().thread_safe_handle();
+            engine
+                .runtime
+                .add_near_heap_limit_callback(move |current, _initial| {
+                    // Stop the guest, and give V8 room to unwind rather than abort the process.
+                    flag.set(true);
+                    isolate.terminate_execution();
+                    current + HEAP_UNWIND_BYTES
+                });
+        }
+        Ok(engine)
+    }
+
+    /// Whether guest code reached the heap limit. The engine can't be used after that.
+    #[must_use]
+    pub fn out_of_memory(&self) -> bool {
+        self.out_of_memory.get()
+    }
+
+    fn check_memory(&self) -> Result<(), EngineError> {
+        if self.out_of_memory.get() {
+            Err(EngineError::OutOfMemory)
+        } else {
+            Ok(())
+        }
     }
 
     /// Evaluate a classic script. If it returns a promise, drive the event loop until it settles.
@@ -159,11 +213,12 @@ impl Engine {
         name: impl Into<String>,
         code: String,
     ) -> Result<serde_json::Value, EngineError> {
+        self.check_memory()?;
         let _guard = self.tokio.enter();
         let value = self
             .runtime
             .execute_script(Into::<String>::into(name), code)
-            .map_err(|e| EngineError::Js(e.to_string()))?;
+            .map_err(|e| self.js_error(&e))?;
         let runtime = &mut self.runtime;
         let settled = self.tokio.block_on(async {
             let fut = runtime.resolve(value);
@@ -171,7 +226,7 @@ impl Engine {
                 .with_event_loop_promise(fut, PollEventLoopOptions::default())
                 .await
         });
-        let settled = settled.map_err(|e| EngineError::Js(e.to_string()))?;
+        let settled = settled.map_err(|e| self.js_error(&e))?;
         deno_core::scope!(scope, &mut self.runtime);
         let local = v8::Local::new(scope, settled);
         if local.is_undefined() {
@@ -187,6 +242,7 @@ impl Engine {
     ///
     /// [`EngineError::Js`] if the module can't be resolved, loaded or compiled, or it throws.
     pub fn run_module(&mut self, path: &str) -> Result<(), EngineError> {
+        self.check_memory()?;
         let _guard = self.tokio.enter();
         let specifier = ModuleSpecifier::from_file_path(path)
             .map_err(|()| EngineError::Js(format!("not an absolute path: {path}")))?;
@@ -200,7 +256,7 @@ impl Engine {
                     .await?;
                 evaluated.await
             })
-            .map_err(|e| EngineError::Js(e.to_string()))
+            .map_err(|e| self.js_error(&e))
     }
 
     /// Run `code` (JavaScript, ESM) as a module named `path`, and drive the event loop until it and
@@ -212,6 +268,7 @@ impl Engine {
     ///
     /// [`EngineError::Js`] if the code or its imports can't be loaded or compiled, or it throws.
     pub fn run_code(&mut self, path: &str, code: String) -> Result<(), EngineError> {
+        self.check_memory()?;
         let _guard = self.tokio.enter();
         let specifier = ModuleSpecifier::from_file_path(path)
             .map_err(|()| EngineError::Js(format!("not an absolute path: {path}")))?;
@@ -228,7 +285,16 @@ impl Engine {
                     .await?;
                 evaluated.await
             })
-            .map_err(|e| EngineError::Js(e.to_string()))
+            .map_err(|e| self.js_error(&e))
+    }
+
+    /// A guest error, unless the guest was stopped at the heap limit.
+    fn js_error(&self, e: &impl std::fmt::Display) -> EngineError {
+        if self.out_of_memory.get() {
+            EngineError::OutOfMemory
+        } else {
+            EngineError::Js(e.to_string())
+        }
     }
 
     /// Take everything the guest has written to stdout and stderr so far.

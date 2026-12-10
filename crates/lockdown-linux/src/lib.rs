@@ -26,14 +26,15 @@ pub use syscalls::{ALLOWED, FAIL};
 /// The newest Landlock ABI we know how to use. Older kernels get the best they support.
 const LANDLOCK_ABI: ABI = ABI::V6;
 
-/// Apply the lockdown to the calling process (all threads). Irreversible.
+/// Apply the lockdown to the calling process (all threads). Irreversible. `memory_mb` is the
+/// sandbox's memory limit (0 = none); see [`data_limit`].
 ///
 /// Never panics: each failed step is reported as `false` in the returned report, and the host
 /// refuses to run guest code if the report doesn't meet `isolation.minimum`.
 #[must_use]
-pub fn apply() -> LockdownReport {
+pub fn apply(memory_mb: u64) -> LockdownReport {
     let parent_death = parent_death();
-    let rlimits = rlimits();
+    let rlimits = rlimits(memory_mb);
     let nnp = rustix::thread::set_no_new_privs(true).is_ok();
     let landlock = landlock();
     // The syscall filter goes last: the steps above need syscalls it denies.
@@ -60,8 +61,23 @@ fn parent_death() -> bool {
     true
 }
 
-/// No core dumps (they'd write guest memory to disk), no file writes, few descriptors.
-fn rlimits() -> bool {
+/// The data-segment limit (`RLIMIT_DATA`, bytes) for a sandbox limited to `memory_mb`: twice the
+/// limit plus 1 GiB. It counts writable private memory as it's mapped, not as it's touched, and
+/// thread stacks and allocator reservations count too, hence the headroom. The host enforces
+/// `memory_mb` itself (resident memory, sampled during each run); this is the backstop that stops
+/// a burst between samples, and it makes a runaway allocation fail inside the guest (`RangeError`,
+/// Python's `MemoryError`) instead of growing.
+#[must_use]
+pub fn data_limit(memory_mb: u64) -> u64 {
+    memory_mb
+        .saturating_mul(2)
+        .saturating_add(1024)
+        .saturating_mul(1 << 20)
+}
+
+/// No core dumps (they'd write guest memory to disk), no file writes, few descriptors, and (with a
+/// memory limit) a bounded data segment.
+fn rlimits(memory_mb: u64) -> bool {
     let zero = Rlimit {
         current: Some(0),
         maximum: Some(0),
@@ -70,9 +86,21 @@ fn rlimits() -> bool {
         current: Some(64),
         maximum: Some(64),
     };
+    let data = memory_mb == 0 || {
+        let limit = data_limit(memory_mb);
+        setrlimit(
+            Resource::Data,
+            Rlimit {
+                current: Some(limit),
+                maximum: Some(limit),
+            },
+        )
+        .is_ok()
+    };
     setrlimit(Resource::Core, zero).is_ok()
         && setrlimit(Resource::Fsize, zero).is_ok()
         && setrlimit(Resource::Nofile, fds).is_ok()
+        && data
 }
 
 /// Deny all filesystem and network access, abstract unix sockets and signals to other processes.

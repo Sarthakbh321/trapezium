@@ -9,6 +9,8 @@ use std::process::{Command, ExitStatus};
 
 const SIGSYS: i32 = 31;
 const CASE: &str = "TRZ_LOCKDOWN_CASE";
+/// The memory limit the children lock down with: a 1.5 GiB data segment.
+const MEMORY_MB: u64 = 256;
 
 /// Runs in the child: lock down, then do the case's action. Exits 0 if the action was allowed.
 fn child(case: &str) -> ! {
@@ -21,7 +23,7 @@ fn child(case: &str) -> ! {
     });
     ready_rx.recv().unwrap();
 
-    let report = trapezium_lockdown_linux::apply();
+    let report = trapezium_lockdown_linux::apply(MEMORY_MB);
     match case {
         "report" => {
             // write(2) only: stdout is already open.
@@ -36,6 +38,15 @@ fn child(case: &str) -> ! {
             assert_eq!(
                 v.iter().map(|&b| u64::from(b)).sum::<u64>(),
                 64 * 1024 * 1024
+            );
+        }
+        "memory_bomb" => {
+            // Past the data-segment limit, allocation fails; the process survives to see it.
+            let limit = usize::try_from(trapezium_lockdown_linux::data_limit(MEMORY_MB)).unwrap();
+            let mut v: Vec<u8> = Vec::new();
+            assert!(
+                v.try_reserve_exact(limit).is_err(),
+                "allocated past the limit"
             );
         }
         "open" => {
@@ -112,6 +123,11 @@ fn reports_full_lockdown() {
 fn allowed_work_still_runs() {
     assert!(run("existing_thread").0.success());
     assert!(run("memory").0.success());
+}
+
+#[test]
+fn memory_past_the_data_limit_is_refused() {
+    assert!(run("memory_bomb").0.success());
 }
 
 #[test]

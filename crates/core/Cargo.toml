@@ -28,3 +28,6 @@ trapezium-vfs = { version = "0.0.0", path = "../vfs" }
 
 [dev-dependencies]
 pretty_assertions = "1.4.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }

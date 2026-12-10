@@ -1,0 +1,53 @@
+---
+title: "0016: The memory limit is enforced on the whole worker process, in three layers"
+description: limits.memory_mb is the worker process's memory. The host samples it during every run and stops the worker past the limit; the worker caps its JS heap to fit; on Linux, RLIMIT_DATA is the backstop for bursts between samples.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+`limits.memory_mb` (default 1024 MiB) was accepted and never enforced. The worker set rlimits for
+core dumps, file size and descriptors only, and V8 ran with its default heap size, so guest code
+could take all of the host's memory. The [security model](/docs/architecture/security) lists
+resource limits as layer 4, and the escape suite plan (`tests/escapes/PLAN.md`) found this gap.
+
+A guest's memory isn't one thing. JavaScript objects live in V8's heap; `ArrayBuffer` contents
+live outside it; Python's memory is a WebAssembly memory, also outside the heap; and the shell
+thread, Pyodide's packages and V8's own code add to the process. A V8 heap limit alone misses most
+of a Python workload.
+
+## Decision
+- **What counts.** `limits.memory_mb` is the worker process's memory, all of it. The VFS lives on
+  the host and counts separately against `fs.max_bytes` and `fs.max_files`.
+- **The host enforces it** (authoritative, every platform with a measurement). During every run
+  (code, scripts, module runs), the watchdog that enforces `limits.timeout_s` also samples the
+  worker's resident memory every 5 ms: `/proc/<pid>/status` on Linux, `sysinfo` (`proc_pidinfo`)
+  on macOS. Past the limit it kills the worker. The run fails with the new error code
+  `memory_limit`; as with `timeout`, files are kept, interpreter state is lost, and the next run
+  gets a fresh worker. The host never trusts the worker to report its own memory.
+- **The worker caps its JS heap to fit.** The limit travels in `Hello` (IPC protocol 7). The engine
+  creates V8 with a heap maximum of `memory_mb`; a near-heap-limit callback terminates the guest
+  and gives V8 64 MiB to unwind, instead of letting V8 abort the process. The worker answers that
+  run with `OutOfMemory` (instead of its result) and exits; the host reports `memory_limit`.
+- **Linux backstop: `RLIMIT_DATA`.** Set in the lockdown to twice the limit plus 1 GiB. It counts
+  writable private memory as it's mapped (thread stacks and allocator reservations too, hence the
+  headroom), so a burst between two samples fails inside the guest (`RangeError`, Python's
+  `MemoryError`) instead of growing. macOS doesn't enforce `RLIMIT_DATA` on `mmap`; Seatbelt and
+  Windows job objects come with their phases.
+
+## Alternatives
+- **Only a V8 heap limit.** Misses `ArrayBuffer` contents and all of Python's memory.
+- **Only `RLIMIT_AS`.** V8 reserves large address ranges up front (the pointer-compression cage,
+  WebAssembly guard regions), so an address-space limit breaks the engine long before real use.
+- **cgroups.** Precise, but they need privileges or a delegated cgroup, which embedding hosts
+  (containers, serverless, desktops) often don't have. A hosted deployment can add them on top.
+- **The worker reports its memory.** The worker runs guest code; the host must measure it itself.
+
+## Consequences
+- A memory bomb (JS heap, buffers, one huge buffer, Python) is stopped within about 0.1–2 s with
+  `memory_limit`, at or below the limit as sampled. A fast allocator can overshoot by what it
+  allocates in one 5 ms sample, bounded on Linux by `RLIMIT_DATA`.
+- A Python worker uses about 225 MiB before any user code; pandas needs about 512 MiB in total.
+  The `strict` preset (256 MiB) fits plain Python and JavaScript, not pandas.
+- Memory isn't sampled between runs: nothing runs then.
+- Windows has no measurement yet (phase 4: job objects); the heap cap still applies there.

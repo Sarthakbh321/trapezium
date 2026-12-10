@@ -7,7 +7,6 @@
 use std::io::{BufReader, BufWriter};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -41,6 +40,10 @@ pub struct WorkerOptions {
     /// Stamps the modification times of guest writes ([`SystemClock`](crate::clock::SystemClock),
     /// or a fixed clock in deterministic mode and tests).
     pub clock: Arc<dyn Clock>,
+    /// The most memory the worker process may use, in MiB (`limits.memory_mb`; 0 = no limit).
+    /// The worker caps its JS heap to fit, and the host kills a worker that goes over during a
+    /// request ([`WorkerError::MemoryLimit`]).
+    pub memory_mb: u64,
 }
 
 /// Errors from a worker.
@@ -64,6 +67,9 @@ pub enum WorkerError {
     /// A request ran past its time limit and the worker was killed.
     #[error("timed out after {0:?}; the worker was stopped")]
     Timeout(Duration),
+    /// A request took the worker past its memory limit (MiB) and the worker was stopped.
+    #[error("used more than {0} MiB of memory; the worker was stopped")]
+    MemoryLimit(u64),
 }
 
 /// A shell script's [`Call::Install`].
@@ -102,6 +108,7 @@ pub struct Worker {
     lockdown: LockdownReport,
     next_id: u64,
     timeout: Option<Duration>,
+    memory_mb: u64,
 }
 
 impl Worker {
@@ -146,11 +153,13 @@ impl Worker {
             lockdown: LockdownReport::default(),
             next_id: 0,
             timeout: None,
+            memory_mb: options.memory_mb,
         };
         write_frame(
             &mut worker.tx,
             &HostMsg::Hello {
                 protocol: PROTOCOL_VERSION,
+                memory_mb: options.memory_mb,
             },
             &[],
         )?;
@@ -271,7 +280,7 @@ impl Worker {
     }
 
     /// Send a request and serve the worker's asset and host-call requests until it's done, killing
-    /// the worker if that takes longer than the time limit.
+    /// the worker if that takes longer than the time limit or more memory than the memory limit.
     fn run(&mut self, id: u64, msg: &HostMsg, body: &[u8]) -> Result<EvalOutcome, WorkerError> {
         self.run_with(id, msg, body, None)
     }
@@ -283,20 +292,14 @@ impl Worker {
         body: &[u8],
         install: Option<&mut Installer<'_>>,
     ) -> Result<EvalOutcome, WorkerError> {
-        let watchdog = self
-            .timeout
-            .map(|limit| Watchdog::start(Arc::clone(&self.child), limit));
+        let memory = (self.memory_mb > 0).then(|| self.memory_mb.saturating_mul(1 << 20));
+        let watchdog = (self.timeout.is_some() || memory.is_some())
+            .then(|| Watchdog::start(Arc::clone(&self.child), self.timeout, memory));
         let result = self.serve(id, msg, body, install);
-        match watchdog {
-            Some(watchdog) => {
-                let limit = watchdog.limit;
-                if watchdog.stop() {
-                    Err(WorkerError::Timeout(limit))
-                } else {
-                    result
-                }
-            }
-            None => result,
+        match watchdog.map(Watchdog::stop) {
+            Some(Some(Stopped::Timeout(limit))) => Err(WorkerError::Timeout(limit)),
+            Some(Some(Stopped::Memory)) => Err(WorkerError::MemoryLimit(self.memory_mb)),
+            _ => result,
         }
     }
 
@@ -377,6 +380,10 @@ impl Worker {
                 msg: WorkerMsg::Fatal { message },
                 ..
             } => Err(WorkerError::Fatal(message)),
+            Frame {
+                msg: WorkerMsg::OutOfMemory {},
+                ..
+            } => Err(WorkerError::MemoryLimit(self.memory_mb)),
             frame => Ok(frame),
         }
     }
@@ -388,37 +395,78 @@ fn epoch_ms(t: std::time::SystemTime) -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-/// Kills a worker whose request runs past its limit. Runs on its own thread for one request.
+/// How often the watchdog samples the worker's memory. A fast allocator can overshoot the limit by
+/// what it allocates in this time; on Linux the worker's data-segment limit catches bursts first.
+const MEMORY_POLL: Duration = Duration::from_millis(5);
+
+/// Why the watchdog stopped a worker.
+#[derive(Clone, Copy, Debug)]
+enum Stopped {
+    Timeout(Duration),
+    Memory,
+}
+
+/// Kills a worker whose request runs past its time limit or memory limit (resident memory, in
+/// bytes). Runs on its own thread for one request.
 struct Watchdog {
-    limit: Duration,
     done: mpsc::Sender<()>,
-    fired: Arc<AtomicBool>,
+    stopped: Arc<Mutex<Option<Stopped>>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Watchdog {
-    fn start(child: Arc<Mutex<Child>>, limit: Duration) -> Self {
+    fn start(child: Arc<Mutex<Child>>, timeout: Option<Duration>, memory: Option<u64>) -> Self {
         let (done, finished) = mpsc::channel::<()>();
-        let fired = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&fired);
+        let stopped = Arc::new(Mutex::new(None));
+        let reason = Arc::clone(&stopped);
+        let pid = child.lock().unwrap_or_else(PoisonError::into_inner).id();
         let thread = std::thread::spawn(move || {
-            if let Err(RecvTimeoutError::Timeout) = finished.recv_timeout(limit) {
-                flag.store(true, Ordering::SeqCst);
-                let _ = child.lock().unwrap_or_else(PoisonError::into_inner).kill();
+            let mut sampler = MemorySampler::new(pid);
+            let start = Instant::now();
+            let deadline = timeout.map(|t| start + t);
+            loop {
+                let wait = match deadline {
+                    Some(d) => d.saturating_duration_since(Instant::now()),
+                    None => MEMORY_POLL,
+                };
+                let wait = if memory.is_some() {
+                    wait.min(MEMORY_POLL)
+                } else {
+                    wait
+                };
+                match finished.recv_timeout(wait) {
+                    Err(RecvTimeoutError::Timeout) => {}
+                    _ => return,
+                }
+                let why = if let (Some(limit), Some(t)) = (deadline, timeout)
+                    && Instant::now() >= limit
+                {
+                    Some(Stopped::Timeout(t))
+                } else if let Some(limit) = memory
+                    && sampler.resident().is_some_and(|used| used > limit)
+                {
+                    Some(Stopped::Memory)
+                } else {
+                    None
+                };
+                if let Some(why) = why {
+                    *reason.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
+                    let _ = child.lock().unwrap_or_else(PoisonError::into_inner).kill();
+                    return;
+                }
             }
         });
         Self {
-            limit,
             done,
-            fired,
+            stopped,
             thread: Some(thread),
         }
     }
 
-    /// End the watch. Returns whether the limit was hit (and the worker killed).
-    fn stop(mut self) -> bool {
+    /// End the watch. Returns why the worker was killed, if it was.
+    fn stop(mut self) -> Option<Stopped> {
         self.join();
-        self.fired.load(Ordering::SeqCst)
+        *self.stopped.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn join(&mut self) {
@@ -433,6 +481,53 @@ impl Drop for Watchdog {
     /// The thread ends as soon as it sees `done`; joining keeps it from outliving the request.
     fn drop(&mut self) {
         self.join();
+    }
+}
+
+/// Reads a process's resident memory, in bytes (`None` if it can't be read, e.g. the process has
+/// exited, or on a platform where it isn't measured yet).
+struct MemorySampler {
+    pid: u32,
+    #[cfg(target_os = "macos")]
+    system: Option<sysinfo::System>,
+}
+
+impl MemorySampler {
+    fn new(pid: u32) -> Self {
+        Self {
+            pid,
+            #[cfg(target_os = "macos")]
+            system: sysinfo::System::new().ok(),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn resident(&mut self) -> Option<u64> {
+        let status = std::fs::read_to_string(format!("/proc/{}/status", self.pid)).ok()?;
+        let line = status.lines().find(|l| l.starts_with("VmRSS:"))?;
+        let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+        Some(kib * 1024)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn resident(&mut self) -> Option<u64> {
+        use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate};
+        let pid = Pid::from_u32(self.pid);
+        let system = self.system.as_mut()?;
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            ProcessRefreshKind::nothing().with_memory(),
+        );
+        system.process(pid).map(sysinfo::Process::memory)
+    }
+
+    /// Not measured here yet (Windows: a job object's memory limit, phase 4). The worker's heap
+    /// cap still applies.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    fn resident(&mut self) -> Option<u64> {
+        let _ = self.pid;
+        None
     }
 }
 

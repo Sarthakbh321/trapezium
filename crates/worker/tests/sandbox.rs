@@ -184,6 +184,63 @@ fn a_run_past_the_time_limit_is_stopped_and_files_survive() {
 }
 
 #[test]
+fn memory_past_the_limit_stops_the_run_and_files_survive() {
+    let mut sb = sandbox(json!({ "limits": { "memory_mb": 256, "timeout_s": 60 } }));
+    sb.fs_write("kept.txt", b"still here".to_vec()).unwrap();
+    // The JS heap: the worker's heap cap stops it.
+    let heap = "const keep = []; for (;;) keep.push(new Array(100000).fill({ x: 1 }));";
+    let err = sb.run(Language::Javascript, heap).unwrap_err();
+    assert_eq!(err.code, ErrorCode::MemoryLimit, "{err}");
+    assert!(err.message.contains("256 MiB"), "{err}");
+    // Off the heap (ArrayBuffer contents): the host's watch on the whole process stops it, or on
+    // Linux the data-segment limit makes the allocation fail first.
+    let buffers = "const keep = []; for (;;) { const b = new Uint8Array(32 << 20); b.fill(1); keep.push(b); }";
+    match sb.run(Language::Javascript, buffers) {
+        Err(err) => assert_eq!(err.code, ErrorCode::MemoryLimit, "{err}"),
+        Ok(out) => assert!(
+            out.exit_code != 0 && out.stderr.contains("RangeError"),
+            "{out:?}"
+        ),
+    }
+    // A fresh worker over the same files, and ordinary work fits.
+    let out = sb
+        .run(
+            Language::Javascript,
+            r#"import { readFileSync } from "node:fs"; console.log(readFileSync("kept.txt", "utf8"), new Uint8Array(8 << 20).length);"#,
+        )
+        .unwrap();
+    assert_eq!(out.stdout, "still here 8388608\n", "{}", out.stderr);
+}
+
+#[test]
+fn python_and_shell_memory_bombs_stop_at_the_limit() {
+    let Some(pyodide) = pyodide_dir() else {
+        return;
+    };
+    let mut sb = Sandbox::new(
+        options(json!({ "limits": { "memory_mb": 512, "timeout_s": 60 } })),
+        runtime(Some(pyodide)),
+    )
+    .unwrap();
+    let bomb = "keep = []\nwhile True:\n    keep.append(bytearray(32 << 20))";
+    // Python's memory is WebAssembly memory, outside the JS heap: the host's watch stops it, or
+    // the allocation fails inside Python first (MemoryError).
+    let stopped = |result: Result<
+        trapezium_core::sandbox::RunResult,
+        trapezium_core::sandbox::SandboxError,
+    >| match result {
+        Err(err) => assert_eq!(err.code, ErrorCode::MemoryLimit, "{err}"),
+        Ok(out) => assert!(out.stderr.contains("MemoryError"), "{out:?}"),
+    };
+    stopped(sb.run(Language::Python, bomb));
+    sb.fs_write("bomb.py", bomb.as_bytes().to_vec()).unwrap();
+    stopped(sb.shell("python bomb.py"));
+    // Python works again afterwards.
+    let out = sb.run(Language::Python, "print(sum(range(10)))").unwrap();
+    assert_eq!(out.stdout, "45\n", "{}", out.stderr);
+}
+
+#[test]
 fn output_is_capped() {
     let mut sb = sandbox(json!({ "limits": { "output_bytes": 10 } }));
     let out = sb

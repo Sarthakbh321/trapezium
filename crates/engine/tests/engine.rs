@@ -139,3 +139,34 @@ fn randomness_and_time() {
     assert!(eval("crypto.getRandomValues(new Float64Array(1))").is_err());
     assert_eq!(eval("typeof performance.now()").unwrap(), json!("number"));
 }
+
+#[test]
+fn a_heap_bomb_stops_at_the_heap_limit() {
+    let mut e =
+        Engine::with_heap_limit(Assets::new(), VfsCalls::default(), Some(64 << 20)).unwrap();
+    // Ordinary work fits.
+    assert_eq!(
+        e.eval("t.js", "new Array(1000).fill('x').length".into())
+            .unwrap(),
+        json!(1000)
+    );
+    let bomb = "const keep = []; for (;;) keep.push(new Array(100000).fill({ x: 1 }));";
+    assert!(matches!(
+        e.eval("bomb.js", bomb.into()),
+        Err(EngineError::OutOfMemory)
+    ));
+    assert!(e.out_of_memory());
+    // The engine refuses further work instead of running on a heap at its limit.
+    assert!(matches!(
+        e.eval("t.js", "1".into()),
+        Err(EngineError::OutOfMemory)
+    ));
+    // Async code that grows the heap is stopped the same way.
+    let mut e =
+        Engine::with_heap_limit(Assets::new(), VfsCalls::default(), Some(64 << 20)).unwrap();
+    let bomb = "(async () => { const keep = []; for (;;) { keep.push('x'.repeat(1 << 16) + keep.length); await null; } })()";
+    assert!(matches!(
+        e.eval("bomb.js", bomb.into()),
+        Err(EngineError::OutOfMemory)
+    ));
+}

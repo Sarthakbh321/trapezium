@@ -171,7 +171,7 @@
         },
         "memory_mb": {
           "default": 1024,
-          "description": "Memory limit per sandbox, in MiB.",
+          "description": "Memory limit per sandbox, in MiB: everything the worker process uses (JavaScript heap,\nPython's WebAssembly memory, buffers). A run that goes over is stopped with\n`memory_limit`; files are kept. The filesystem counts separately (`fs.max_bytes`).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -481,6 +481,11 @@
         {
           "const": "timeout",
           "description": "A run passed `limits.timeout_s`. Files are kept; interpreter state is lost.",
+          "type": "string"
+        },
+        {
+          "const": "memory_limit",
+          "description": "A run took the sandbox past `limits.memory_mb`. Files are kept; interpreter state is lost.",
           "type": "string"
         },
         {

@@ -119,4 +119,18 @@ describe("Sandbox.create", () => {
     await sb.close();
     await expect(sb.fs.exists("x")).rejects.toMatchObject({ code: "closed" });
   });
+
+  it("stops a run past the memory limit with a memory_limit error", async () => {
+    await using small = await Sandbox.create({ ...host, limits: { memory_mb: 256 } });
+    await small.fs.write("kept.txt", "still here");
+    const err = await small
+      .runJs("const keep = []; for (;;) keep.push(new Array(100000).fill({ x: 1 }));")
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SandboxError);
+    expect(err).toMatchObject({ code: "memory_limit" });
+    const out = await small.runJs(
+      'import { readFileSync } from "node:fs"; console.log(readFileSync("kept.txt", "utf8"));',
+    );
+    expect(out.stdout).toBe("still here\n");
+  });
 });

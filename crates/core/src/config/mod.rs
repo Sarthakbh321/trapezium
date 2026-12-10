@@ -292,7 +292,9 @@ pub enum CacheMode {
 pub struct Limits {
     /// Wall-clock limit per execution, in seconds.
     pub timeout_s: u64,
-    /// Memory limit per sandbox, in MiB.
+    /// Memory limit per sandbox, in MiB: everything the worker process uses (JavaScript heap,
+    /// Python's WebAssembly memory, buffers). A run that goes over is stopped with
+    /// `memory_limit`; files are kept. The filesystem counts separately (`fs.max_bytes`).
     pub memory_mb: u64,
     /// Maximum bytes captured per output stream; the rest is truncated with a marker.
     pub output_bytes: u64,
