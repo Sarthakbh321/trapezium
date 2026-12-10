@@ -20,9 +20,9 @@ import { Event, EventTarget } from "event-target-shim";
 import crypto from "./crypto.js";
 import fs from "./fs.js";
 import { codeError, unsupported } from "./internal.js";
-import Module, { makeRequire, requireCjs } from "./module.js";
+import Module, { evalCommonJs, makeRequire, requireCjs, setMain } from "./module.js";
 import os from "./os.js";
-import process from "./process.js";
+import process, { exitCode, hasExited, startProcess } from "./process.js";
 import { builtin, builtinNames, isBuiltin, register } from "./registry.js";
 import stream from "./stream.js";
 import * as stubs from "./stubs.js";
@@ -281,4 +281,16 @@ export function install() {
 }
 
 export const format = (...args) => util.format(...args);
-export { builtin, builtinNames, codeError, isBuiltin, makeRequire, requireCjs };
+export {
+  builtin,
+  builtinNames,
+  codeError,
+  evalCommonJs,
+  exitCode,
+  hasExited,
+  isBuiltin,
+  makeRequire,
+  requireCjs,
+  setMain,
+  startProcess,
+};

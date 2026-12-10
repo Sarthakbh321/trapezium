@@ -22,4 +22,4 @@ steps:
       contains: ["1 passed"]
 # vitest runs tests in a pool of worker threads or child processes; the shell has to provide one.
 expect:
-  gap: [package-bins, child-process, node-builtins]
+  gap: [child-process, node-builtins]

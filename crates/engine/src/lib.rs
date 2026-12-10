@@ -288,6 +288,21 @@ impl Engine {
             .map_err(|e| self.js_error(&e))
     }
 
+    /// Drive the event loop until nothing is scheduled (timers, pending promises from ops), as
+    /// Node does before a process ends.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::Js`] if a callback throws.
+    pub fn run_event_loop(&mut self) -> Result<(), EngineError> {
+        self.check_memory()?;
+        let _guard = self.tokio.enter();
+        let runtime = &mut self.runtime;
+        self.tokio
+            .block_on(runtime.run_event_loop(PollEventLoopOptions::default()))
+            .map_err(|e| self.js_error(&e))
+    }
+
     /// A guest error, unless the guest was stopped at the heap limit.
     fn js_error(&self, e: &impl std::fmt::Display) -> EngineError {
         if self.out_of_memory.get() {

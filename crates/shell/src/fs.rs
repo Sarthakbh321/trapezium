@@ -36,6 +36,7 @@ impl HostFs {
     }
 
     fn stat_path(&self, path: String) -> Result<Metadata> {
+        let executable = is_package_bin(&path);
         match self.call(Call::Stat { path }, Vec::new())? {
             (
                 Reply::Stat {
@@ -44,7 +45,7 @@ impl HostFs {
                     mtime_ms,
                 },
                 _,
-            ) => Ok(metadata(file_kind, size, mtime_ms)),
+            ) => Ok(metadata(file_kind, size, mtime_ms, executable)),
             (other, _) => Err(unexpected(&other)),
         }
     }
@@ -74,9 +75,18 @@ fn io_error(e: CallError) -> bashkit::Error {
     IoError::new(kind, e.message).into()
 }
 
-fn metadata(kind: FileKind, size: u64, mtime_ms: u64) -> Metadata {
+/// Whether `path` is in a `node_modules/.bin` directory: the commands npm installs. The VFS has
+/// no permission bits, and these are the files the shell must find on `PATH` and run.
+fn is_package_bin(path: &str) -> bool {
+    std::path::Path::new(path)
+        .parent()
+        .is_some_and(|dir| dir.ends_with("node_modules/.bin"))
+}
+
+fn metadata(kind: FileKind, size: u64, mtime_ms: u64, executable: bool) -> Metadata {
     let time = UNIX_EPOCH + Duration::from_millis(mtime_ms);
     let (file_type, mode) = match kind {
+        FileKind::File if executable => (FileType::File, 0o755),
         FileKind::File => (FileType::File, 0o644),
         FileKind::Dir => (FileType::Directory, 0o755),
     };

@@ -18,6 +18,7 @@ Small, made-up packages that `trapezium-testkit` serves from a local registry
 | npm `fixture-pad` 1.0.0, 1.1.0 | Version resolution, `latest` dist-tag |
 | npm `@fixture/greet` 1.0.0 | Scoped names, dependencies |
 | npm `fixture-postinstall` 1.0.0 | Install scripts must never run |
+| npm `fixture-cli` 1.0.0 | Commands (`bin`): `node_modules/.bin` shims, unsafe bin names and targets skipped |
 | PyPI `fixture-pad` 1.0.0 | Wheels, PEP 503/691 index |
 | PyPI `fixture-greet` 0.1.0 | `Requires-Dist` dependencies |
 | PyPI `fixture-native` 1.0.0 | Only a native wheel: `no_compatible_wheel` |

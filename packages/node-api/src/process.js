@@ -1,8 +1,15 @@
 // `process`: an EventEmitter with the fixed facts of the sandbox. Nothing here reads the host.
+import { Buffer } from "node:buffer";
 import { EventEmitter } from "node:events";
 import { CWD, ops } from "./internal.js";
 
 const decoder = new TextDecoder();
+
+// What this run was started with (`startProcess`): the working directory, stdin, and the exit
+// code once `process.exit` was called.
+let cwd = CWD;
+let stdinBytes = new Uint8Array(0);
+let exited;
 
 class Output {
   constructor(fd) {
@@ -64,6 +71,7 @@ class ExitError extends Error {
   constructor(code) {
     super(`process.exit(${code}) called`);
     this.code = code;
+    exited = code;
   }
 }
 
@@ -88,7 +96,7 @@ const process = Object.assign(new EventEmitter(), {
   throwDeprecation: false,
   traceDeprecation: false,
   browser: false,
-  cwd: () => CWD,
+  cwd: () => cwd,
   chdir() {
     throw new Error("process.chdir() is not supported in the sandbox");
   },
@@ -128,17 +136,75 @@ const process = Object.assign(new EventEmitter(), {
     fd: 0,
     isTTY: false,
     readable: true,
-    setEncoding() {
+    encoding: null,
+    flowing: false,
+    setEncoding(encoding) {
+      this.encoding = encoding;
       return this;
     },
+    // All of stdin is known up front: flowing sends it as one chunk, then "end".
     resume() {
-      queueMicrotask(() => this.emit("end"));
+      if (this.flowing) return this;
+      this.flowing = true;
+      queueMicrotask(() => {
+        if (stdinBytes.length > 0) {
+          this.emit("data", this.encoding ? decoder.decode(stdinBytes) : Buffer.from(stdinBytes));
+        }
+        this.emit("end");
+        this.emit("close");
+      });
       return this;
     },
     pause() {
       return this;
     },
+    read() {
+      return null;
+    },
+    async *[Symbol.asyncIterator]() {
+      if (stdinBytes.length > 0) {
+        yield this.encoding ? decoder.decode(stdinBytes) : Buffer.from(stdinBytes);
+      }
+    },
   }),
 });
+
+// Listening for data starts the flow, as in Node.
+const stdinOn = process.stdin.on;
+process.stdin.on = function on(event, listener) {
+  stdinOn.call(this, event, listener);
+  if (event === "data" || event === "readable" || event === "end") this.resume();
+  return this;
+};
+process.stdin.addListener = process.stdin.on;
+
+// Set up `process` for a `node` command: its arguments, environment, working directory and
+// stdin.
+export function startProcess({ argv, env, cwd: dir, stdin }) {
+  process.argv = argv;
+  process.argv0 = "node";
+  process.env = { ...env };
+  process.exitCode = undefined;
+  cwd = dir;
+  stdinBytes = stdin;
+  exited = undefined;
+}
+
+// The bytes of stdin (`fs.readFileSync(0)`, `/dev/stdin`).
+export function stdinContents() {
+  return stdinBytes;
+}
+
+// The exit code of a run: `process.exit`'s, else 1 if it failed, else `process.exitCode`.
+export function exitCode(failed) {
+  if (exited !== undefined) return Number(exited) | 0;
+  if (failed) return 1;
+  return Number(process.exitCode ?? 0) | 0;
+}
+
+// Whether `process.exit` was called.
+export function hasExited() {
+  return exited !== undefined;
+}
 
 export default process;

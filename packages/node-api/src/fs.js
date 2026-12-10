@@ -5,6 +5,7 @@ import { Buffer } from "node:buffer";
 import path from "node:path";
 import { Readable, Writable } from "readable-stream";
 import { call, hostError, ops } from "./internal.js";
+import { stdinContents } from "./process.js";
 import { fileURLToPath } from "./url.js";
 
 const {
@@ -469,7 +470,9 @@ const fs = {
   readFileSync(p, options) {
     const encoding = typeof options === "string" ? options : options?.encoding;
     let buf;
-    if (typeof p === "number") {
+    if (p === 0 || p === "/dev/stdin") {
+      buf = Buffer.from(stdinContents());
+    } else if (typeof p === "number") {
       const file = fileOf(p, "read");
       const data = contents(file);
       buf = Buffer.from(data.subarray(file.position, file.size));

@@ -88,6 +88,7 @@ See [ADR 0009](/docs/decisions/0009-host-side-modules-and-installs).
 | Pyodide's Python reports WASI errno numbers (`EACCES` = 2), not Linux ones | **Confirmed** | Compare errno by name in tests |
 | deno_core's `compileFunction` compiles a CommonJS wrapper with a proper script origin | **Confirmed** | `require` doesn't need `eval` or `new Function` |
 | ESM importing CommonJS gets `module.exports` as the default export only. Node also offers named exports (via cjs-module-lexer) | **Done** | The host finds the names as cjs-module-lexer does ([ADR 0017](/docs/decisions/0017-cjs-named-exports)) |
+| TypeScript 7's `tsc` (npm `latest` since 7.0) is a launcher for a native Go executable; there's no JavaScript compiler in the package. 7.1 adds an experimental WebAssembly build, `@typescript/typescript-wasip1-wasm` (`lib/tsc.wasm`, WASI preview 1) | **Confirmed** | TypeScript 6 is the last JavaScript `tsc` and works. TypeScript 7 waits on `node:wasi` (workload gap `wasi`, [ADR 0018](/docs/decisions/0018-node-and-package-commands)) |
 | `require()` of an ES module isn't supported (Node 22+ supports it synchronously) | **Gap** | `ERR_REQUIRE_ESM`. Phase 2 |
 | No `URL`, streams, events or `crypto` module yet | **Gap** | The workload corpus ranks them: `stream`/`events`/`zlib` block SheetJS, ExcelJS and PptxGenJS; `module` blocks `createRequire` |
 

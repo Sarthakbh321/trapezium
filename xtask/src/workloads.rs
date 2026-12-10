@@ -200,12 +200,13 @@ pub enum Gap {
     PyodideBuild,
     NodeBuiltins,
     CjsNamedExports,
+    Wasi,
     Network,
     Snapshots,
 }
 
 impl Gap {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Shell,
         Self::ShellInstalls,
         Self::PackageBins,
@@ -213,6 +214,7 @@ impl Gap {
         Self::PyodideBuild,
         Self::NodeBuiltins,
         Self::CjsNamedExports,
+        Self::Wasi,
         Self::Network,
         Self::Snapshots,
     ];
@@ -226,6 +228,7 @@ impl Gap {
             Self::PyodideBuild => "pyodide-build",
             Self::NodeBuiltins => "node-builtins",
             Self::CjsNamedExports => "cjs-named-exports",
+            Self::Wasi => "wasi",
             Self::Network => "network",
             Self::Snapshots => "snapshots",
         }

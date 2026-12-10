@@ -11,9 +11,9 @@ files:
     }
     const label: string = total([1, 2]);
 steps:
-  - sh: npm install --save-dev typescript
+  - sh: npm install --save-dev typescript@6
   - sh: npx tsc -p . || echo "typecheck failed"
     stdout:
       contains: ["src/index.ts", "TS2322", "typecheck failed"]
-expect:
-  gap: [package-bins]
+# TypeScript 6 is the last JavaScript compiler; 7's tsc is a native binary (see tsc7-typecheck).
+expect: supported

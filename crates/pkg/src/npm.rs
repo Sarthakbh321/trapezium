@@ -301,6 +301,7 @@ pub fn install_detailed(
         }
         vfs.create_dir_all(&dir)?;
         unpack(vfs, &dir, &name, &tarball)?;
+        link_bins(vfs, &dir, &name)?;
         installed.push(Installed {
             name,
             version: version.to_string(),
@@ -311,6 +312,55 @@ pub fn install_detailed(
         installed,
         satisfied,
     })
+}
+
+/// Write the package's commands (`bin` in its `package.json`) to `node_modules/.bin`, where npm
+/// links them and where `npx` and `npm run` find them. The VFS has no links, so each command is a
+/// small shell script that runs its target with `node`. A name that isn't a plain file name, or a
+/// target outside the package, is skipped.
+fn link_bins(vfs: &mut Vfs, dir: &str, name: &str) -> Result<(), PkgError> {
+    let Ok(manifest) = vfs.read(&format!("{dir}/package.json")) else {
+        return Ok(());
+    };
+    let json: serde_json::Value = serde_json::from_slice(&manifest).unwrap_or_default();
+    let bins: Vec<(String, String)> = match json.get("bin") {
+        Some(serde_json::Value::String(target)) => {
+            let command = name.rsplit('/').next().unwrap_or(name);
+            vec![(command.to_owned(), target.clone())]
+        }
+        Some(serde_json::Value::Object(map)) => map
+            .iter()
+            .filter_map(|(command, target)| Some((command.clone(), target.as_str()?.to_owned())))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let Some(node_modules) = dir.strip_suffix(&format!("/{name}")) else {
+        return Ok(());
+    };
+    for (command, target) in bins {
+        let plain = !command.is_empty()
+            && command.len() <= 255
+            && command != "."
+            && command != ".."
+            && !command.contains(['/', '\\', '\0']);
+        let Ok(target) = confined_join(dir, &target, name) else {
+            continue;
+        };
+        if plain {
+            let shim = format!("#!/bin/sh\nnode {} \"$@\"\n", shell_quote(&target));
+            write_file(
+                vfs,
+                &format!("{node_modules}/.bin/{command}"),
+                shim.into_bytes(),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// `s` as one shell word.
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 /// The version in `<dir>/package.json`, if a package is installed there.
@@ -383,6 +433,12 @@ fn unpack(vfs: &mut Vfs, dir: &str, name: &str, tarball: &[u8]) -> Result<(), Pk
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn shell_quotes_any_path() {
+        assert_eq!(shell_quote("/w/a b/c.js"), "'/w/a b/c.js'");
+        assert_eq!(shell_quote("/w/it's $x"), "'/w/it'\\''s $x'");
+    }
 
     #[test]
     fn parses_specs() {

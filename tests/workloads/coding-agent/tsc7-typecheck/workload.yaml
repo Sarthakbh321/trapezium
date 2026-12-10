@@ -1,0 +1,21 @@
+description: Type-check with the latest TypeScript (7, whose tsc is a native binary)
+tags: [typescript, npm, tsc, shell]
+files:
+  package.json: |
+    {"name": "app", "private": true}
+  tsconfig.json: |
+    {"compilerOptions": {"strict": true, "noEmit": true, "target": "es2022", "module": "nodenext"}}
+  src/index.ts: |
+    export function total(prices: number[]): number {
+      return prices.reduce((a, b) => a + b, 0);
+    }
+    const label: string = total([1, 2]);
+steps:
+  - sh: npm install --save-dev typescript
+  - sh: npx tsc -p . || echo "typecheck failed"
+    stdout:
+      contains: ["src/index.ts", "TS2322", "typecheck failed"]
+# TypeScript 7's tsc starts a native executable. 7.1 ships an official WebAssembly build
+# (@typescript/typescript-wasip1-wasm), which can run once the engine has node:wasi.
+expect:
+  gap: [wasi]

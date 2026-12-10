@@ -360,3 +360,30 @@ fn installed_packages_that_satisfy_a_request_are_left_alone() {
     let names: Vec<&str> = greet.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(names, ["@fixture/greet"]);
 }
+
+#[test]
+fn npm_writes_package_commands_to_node_modules_bin() {
+    let registry = FixtureRegistry::start().unwrap();
+    let mut vfs = Vfs::new();
+    npm::install(
+        &mut vfs,
+        &HttpFetch::new(),
+        &registry.npm_url(),
+        "/w",
+        &["fixture-cli"],
+    )
+    .unwrap();
+    let shim = "#!/bin/sh\nnode '/w/node_modules/fixture-cli/bin/cli.js' \"$@\"\n";
+    assert_eq!(text(&vfs, "/w/node_modules/.bin/fixture-cli"), shim);
+    assert_eq!(text(&vfs, "/w/node_modules/.bin/fcli"), shim);
+    // A name that isn't a plain file name, or a target outside the package, is skipped.
+    let mut names: Vec<String> = vfs
+        .read_dir("/w/node_modules/.bin")
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    names.sort();
+    assert_eq!(names, ["fcli", "fixture-cli"]);
+    assert!(!vfs.exists("/w/node_modules/escape"));
+}

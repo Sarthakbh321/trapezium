@@ -3,9 +3,14 @@
 import "ext:trapezium/web.js";
 import {
   builtin,
+  evalCommonJs,
+  exitCode,
+  hasExited,
   install as installNode,
   format as nodeFormat,
   requireCjs,
+  setMain,
+  startProcess,
 } from "ext:trapezium/node-api.js";
 import {
   bootPyodide,
@@ -36,6 +41,11 @@ Object.defineProperty(globalThis, Symbol.for("trapezium.internal"), {
   value: Object.freeze({
     builtin,
     requireCjs,
+    startProcess,
+    setMain,
+    evalCommonJs,
+    exitCode,
+    hasExited,
     bootPyodide,
     mountVfs,
     startPython,

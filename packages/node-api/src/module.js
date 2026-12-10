@@ -7,6 +7,9 @@ import { fileURLToPath } from "./url.js";
 
 const { op_trz_resolve, op_trz_load } = ops;
 const cache = Object.create(null);
+// The entry point of a `node` command (`require.main`): the module for `mainFile`.
+let mainFile;
+let mainModule;
 const CJS_PARAMS = ["exports", "require", "module", "__filename", "__dirname"];
 
 export function makeRequire(fromPath) {
@@ -30,7 +33,7 @@ export function makeRequire(fromPath) {
   };
   require.resolve.paths = () => [];
   require.cache = cache;
-  require.main = undefined;
+  Object.defineProperty(require, "main", { enumerable: true, get: () => mainModule });
   return require;
 }
 
@@ -51,12 +54,16 @@ export function requireCjs(file) {
   }
   const module = new Module(file);
   cache[file] = module;
+  if (file === mainFile && !mainModule) {
+    module.id = ".";
+    mainModule = module;
+  }
   try {
     if (loaded.format === "json") {
       module.exports = JSON.parse(loaded.source);
     } else {
       const [fn, error] = core.compileFunction(
-        loaded.source,
+        withoutHashbang(loaded.source),
         `file://${file}`,
         undefined,
         CJS_PARAMS,
@@ -71,6 +78,42 @@ export function requireCjs(file) {
   }
   module.loaded = true;
   return module.exports;
+}
+
+// A `#!` line (a command's first line) isn't JavaScript inside a function: blank it, keeping
+// line numbers.
+function withoutHashbang(source) {
+  return source.startsWith("#!") ? `//${source.slice(2)}` : source;
+}
+
+// The file a `node` command runs: `require.main` is its module.
+export function setMain(file) {
+  mainFile = file;
+  mainModule = undefined;
+}
+
+// `node -e` / `node -p`: run `code` as CommonJS in `[eval]` at `dir`; the value of its last
+// expression statement is the result (printed for -p).
+export function evalCommonJs(code, dir) {
+  const file = path.join(dir, "[eval]");
+  const module = new Module(file);
+  module.id = "[eval]";
+  module.require = makeRequire(file);
+  mainModule = module;
+  const scope = {
+    exports: module.exports,
+    require: module.require,
+    module,
+    __filename: "[eval]",
+    __dirname: ".",
+  };
+  // An indirect eval with the CommonJS names in scope gives the completion value, as Node does.
+  const names = Object.keys(scope);
+  // biome-ignore lint/security/noGlobalEval: `node -e` runs code from a string, as Node does.
+  const run = globalThis.eval(
+    `(function (${names.join(", ")}) { return eval(arguments[${names.length}]); })`,
+  );
+  return run(...names.map((n) => scope[n]), code);
 }
 
 class Module {

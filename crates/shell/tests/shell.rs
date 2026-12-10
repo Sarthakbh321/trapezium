@@ -9,7 +9,7 @@ use std::time::Duration;
 use pretty_assertions::assert_eq;
 use trapezium_ipc::{Call, CallError, Reply};
 use trapezium_shell::{
-    CommandCall, CommandOutput, Host, Output, ShellError, ShellOptions, ShellThread,
+    CommandCall, CommandOutput, Host, Outcome, Output, ShellError, ShellOptions, ShellThread,
 };
 use trapezium_vfs::Vfs;
 
@@ -25,9 +25,23 @@ impl Host for TestHost {
         trapezium_core::calls::serve(&mut self.vfs, call, body)
     }
 
-    fn command(&mut self, call: CommandCall) -> Option<CommandOutput> {
+    fn command(&mut self, call: CommandCall) -> Option<Outcome> {
         if self.stop {
             return None;
+        }
+        // `python run <cmd> [args]`: hand over to `<cmd>`, with `node_modules/.bin` on `PATH`.
+        if call.argv.get(1).is_some_and(|a| a == "run") {
+            return Some(Outcome::Run {
+                argv: call.argv[2..].to_vec(),
+                env: vec![
+                    (
+                        "PATH".into(),
+                        "/workspace/node_modules/.bin:/usr/bin".into(),
+                    ),
+                    ("GREETING".into(), "hi".into()),
+                ],
+                cwd: None,
+            });
         }
         let stdout = format!(
             "argv={:?} stdin={:?} cwd={} STAGE={:?}\n",
@@ -41,11 +55,11 @@ impl Host for TestHost {
             .write("/workspace/from-host.txt", b"host\n".to_vec())
             .ok()?;
         self.calls.push(call);
-        Some(CommandOutput {
+        Some(Outcome::Done(CommandOutput {
             stdout: stdout.into_bytes(),
             stderr: Vec::new(),
             exit_code: 3,
-        })
+        }))
     }
 }
 
@@ -144,6 +158,35 @@ fn host_commands_get_arguments_stdin_cwd_and_env() {
         "argv=[\"python\", \"main.py\", \"--flag\"] stdin=\"hi\\n\" cwd=/workspace/d STAGE=Some(\"dev\")\nexit 3\nhost\n"
     );
     assert_eq!(host.calls.len(), 1);
+}
+
+#[test]
+fn host_commands_can_hand_over_to_another_command() {
+    let (mut shell, mut host) = setup(Duration::from_secs(600));
+    // A package command: found on `PATH` (files in `node_modules/.bin` are executable), run as a
+    // script, with the variables and stdin of the hand-over.
+    host.vfs
+        .create_dir_all("/workspace/node_modules/.bin")
+        .unwrap();
+    host.vfs
+        .write(
+            "/workspace/node_modules/.bin/tool",
+            b"#!/bin/sh\necho \"tool $GREETING $*\"\ncat\nexit 4\n".to_vec(),
+        )
+        .unwrap();
+    let out = run(
+        &mut shell,
+        &mut host,
+        "echo piped | python run tool a 'b c'; echo \"exit $? ${GREETING:-unset}\"; python run bash -c 'echo $GREETING' | tr a-z A-Z",
+    );
+    assert_eq!(stdout(&out), "tool hi a b c\npiped\nexit 4 unset\nHI\n");
+    // A file elsewhere isn't executable.
+    host.vfs
+        .write("/workspace/tool.sh", b"echo no\n".to_vec())
+        .unwrap();
+    let out = run(&mut shell, &mut host, "./tool.sh; echo \"exit $?\"");
+    assert!(stdout(&out).ends_with("exit 126\n"), "{out:?}");
+    assert!(host.calls.is_empty());
 }
 
 #[test]

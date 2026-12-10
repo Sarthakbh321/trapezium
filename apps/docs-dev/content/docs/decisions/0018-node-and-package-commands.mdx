@@ -1,0 +1,63 @@
+---
+title: "0018: node runs each command in a fresh engine; npx and npm run hand over to node_modules/.bin"
+description: Shell scripts run node, npx, npm run/test/start and package commands (tsc, vitest...). Each node command is a new V8 runtime in the worker, like a new process. npm installs write node_modules/.bin shims, and npx and npm run hand the command back to the shell with those on PATH.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+Agents run JavaScript from the shell: `node script.js`, `node -e`, `npx tsc`, `npm test`. The shell
+([ADR 0013](/docs/decisions/0013-shell-in-the-worker)) only had `python`, `pip install` and
+`npm install` ([ADR 0014](/docs/decisions/0014-installs-from-scripts)); `node` and `npx` printed
+"not supported yet", and `npm run` failed. The workload corpus had this as the `package-bins` gap.
+
+A `node` command is a new process in Node: its own `process.argv`, environment, working directory
+and stdin, a fresh module cache, and an exit code from `process.exit`, `process.exitCode` or an
+uncaught error. A package's commands are files npm links into `node_modules/.bin`, run from `PATH`
+by their `#!/usr/bin/env node` line; `npm run` runs a `package.json` script with sh, in the
+package's directory, with every `node_modules/.bin` above it on `PATH`.
+
+## Decision
+- **`node` runs in a fresh engine.** Each `node` command creates a new `Engine` (V8 runtime, Node
+  API layer) in the worker, sets `process.argv`, `env`, `cwd` and stdin for it, runs the file
+  (resolved as Node does, ESM, CommonJS or TypeScript), `-e`/`-p` code (CommonJS, or an ES module
+  with `--input-type=module`) or stdin, drives the event loop until nothing is scheduled, and drops
+  it. The exit code is `process.exit`'s, else 1 for an uncaught error (printed to stderr), else
+  `process.exitCode`. `require.main` is the entry module; a `#!` line is allowed in CommonJS. A heap
+  limit hit in that engine ends the command with 134, not the worker. Options that change nothing
+  here (`--no-warnings`, `--experimental-*`, `--max-old-space-size`...) are ignored; ones the sandbox
+  can't honour (`--inspect`, `--require`, `--watch`, the REPL) fail with exit code 9.
+- **npm installs write `.bin` shims.** The VFS has neither links nor permission bits, so the
+  installer writes `node_modules/.bin/<command>` as a two-line sh script that runs the target with
+  `node`, and the shell reports files in a `node_modules/.bin` directory as executable. Command
+  names must be plain file names and targets must stay inside the package, or they're skipped.
+- **`npx` and `npm run` hand over to the shell.** A worker command can now answer with a command
+  for bashkit to run in its place (bashkit's `env` plan): `npx tsc` becomes
+  `node_modules/.bin/tsc` found from the working directory up, and `npm test` becomes
+  `bash -c "<pretest> && <test> && <posttest>"` in the package's directory, with each
+  `node_modules/.bin` above it on `PATH` and `npm_lifecycle_event`, `npm_package_name`,
+  `npm_package_version` and `INIT_CWD` set. The shell then runs it like any script command, so
+  pipes, redirects, `#!` lines and nested `node` calls work. `npx` installs a package that isn't
+  installed into `/tmp/npx`, as npx uses its own cache.
+
+## Alternatives
+- **Run `node` in the worker's engine.** No new runtime per command, but state and the module
+  cache would carry over between commands (and from `run_js`), unlike Node, and `process.argv` /
+  `env` would have to be swapped back. A fresh engine costs tens of milliseconds and some memory,
+  within `limits.memory_mb` like everything else (measured in phase 4b).
+- **Register each package command as a shell builtin.** Commands appear and disappear with
+  installs; files on `PATH` are what scripts, `which` and `command -v` already understand.
+- **Copy the target into `.bin`.** Relative `require`s inside the command would resolve from
+  `.bin`, not the package.
+
+## Consequences
+- `node`, `npx <command>`, `npm run`/`test`/`start`/`exec` and `node_modules/.bin/<command>` work in
+  scripts. Output is returned when the command ends (not streamed), as for `python`.
+- A command that starts other processes (`child_process`) or native binaries still fails: vitest
+  needs `child_process` routed to the shell (next). TypeScript 7's `tsc` only starts a native
+  binary, so `node` adds a hint to install `typescript@6` (the last JavaScript compiler) when it
+  fails; TypeScript 7.1's experimental WebAssembly build (`@typescript/typescript-wasip1-wasm`)
+  could run once the engine has `node:wasi` (the `wasi` gap). `tsc-typecheck` uses TypeScript 6.
+- Packages installed before this change have no `.bin` shims until they're reinstalled.
+- Creating a V8 runtime after the Linux lockdown is new: covered by the worker tests, which run
+  locked down on Linux CI.

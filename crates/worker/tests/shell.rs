@@ -128,8 +128,14 @@ fn python_without_its_runtime_says_so() {
     let r = sh(&mut sb, "python -c 'print(1)'");
     assert_eq!(r.exit_code, 127);
     assert!(r.stderr.contains("wasn't found"), "{}", r.stderr);
-    let r = sh(&mut sb, "node -e 1");
-    assert_eq!(r.exit_code, 127);
+    // `node` needs no Python.
+    let r = sh(&mut sb, "node -p 6*7");
+    assert_eq!(
+        (r.exit_code, r.stdout.as_str()),
+        (0, "42\n"),
+        "{}",
+        r.stderr
+    );
     let r = sh(&mut sb, "pip list");
     assert_eq!(r.exit_code, 1);
     assert!(r.stderr.contains("only `pip install`"), "{}", r.stderr);
@@ -312,4 +318,137 @@ fn pip_install_in_a_script_is_importable_right_away() {
     let r = sh(&mut sb, "pip install fixture-native");
     assert_eq!(r.exit_code, 1);
     assert!(r.stderr.contains("no_compatible_wheel"), "{}", r.stderr);
+}
+
+#[test]
+fn node_runs_scripts_like_a_process() {
+    let mut sb = sandbox(None, json!({}));
+    sb.fs_write(
+        "main.js",
+        br#"const fs = require("fs");
+const input = fs.readFileSync(0, "utf8").trim();
+console.log(process.argv.slice(2).join(","), process.env.STAGE, process.cwd(), require.main === module, input);
+console.log(fs.readFileSync("data.txt", "utf8").trim());
+process.exitCode = 3;
+"#
+        .to_vec(),
+    )
+    .unwrap();
+    sb.fs_write("sub/data.txt", b"relative to the cwd\n".to_vec())
+        .unwrap();
+    let r = sh(
+        &mut sb,
+        "cd sub && export STAGE=dev && echo piped | node ../main.js a 'b c'; echo \"exit $?\"",
+    );
+    assert_eq!(
+        r.stdout, "a,b c dev /workspace/sub true piped\nrelative to the cwd\nexit 3\n",
+        "{}",
+        r.stderr
+    );
+
+    // ES modules, TypeScript, timers that run after the module, stdin as a stream.
+    sb.fs_write(
+        "tick.mts",
+        b"const n: number = await Promise.resolve(1);\nsetTimeout(() => console.log('later', n), 5);\nlet s = ''; for await (const c of process.stdin) s += c; console.log('now', s.trim());\n".to_vec(),
+    )
+    .unwrap();
+    let r = sh(&mut sb, "cd /workspace && echo in | node tick.mts");
+    assert_eq!(
+        (r.exit_code, r.stdout.as_str()),
+        (0, "now in\nlater 1\n"),
+        "{}",
+        r.stderr
+    );
+
+    // -e, -p, stdin, ES module input.
+    let r = sh(
+        &mut sb,
+        "node -e \"console.log(require('path').basename('/a/b.txt'), process.argv.length)\" x; \
+         node -p '[1, 2].map((n) => n * 2)'; echo 'console.log(7)' | node; \
+         node --input-type=module -e \"import os from 'node:os'; console.log(typeof os.platform())\"",
+    );
+    assert_eq!(r.stdout, "b.txt 2\n[ 2, 4 ]\n7\nstring\n", "{}", r.stderr);
+
+    // Exit codes: process.exit (even from a timer), an uncaught error, a missing file.
+    let r = sh(
+        &mut sb,
+        "node -e 'setTimeout(() => { console.log(1); process.exit(5); console.log(2) })'; echo \"exit $?\"",
+    );
+    assert_eq!(r.stdout, "1\nexit 5\n", "{}", r.stderr);
+    let r = sh(&mut sb, "node -e 'throw new Error(\"boom\")'");
+    assert_eq!(r.exit_code, 1);
+    assert!(r.stderr.contains("boom"), "{}", r.stderr);
+    let r = sh(&mut sb, "node missing.js");
+    assert_eq!(r.exit_code, 1);
+    assert!(r.stderr.contains("Cannot find module"), "{}", r.stderr);
+    let r = sh(&mut sb, "node --inspect main.js; node");
+    assert_eq!(r.exit_code, 9);
+    assert_eq!(sh(&mut sb, "node --version").stdout, "v22.0.0\n");
+
+    // Each run is a new process: no state or module cache carries over.
+    sb.fs_write(
+        "count.js",
+        b"globalThis.n = (globalThis.n ?? 0) + 1; console.log(n, require('./value.js'));".to_vec(),
+    )
+    .unwrap();
+    sb.fs_write("value.js", b"module.exports = 'old';".to_vec())
+        .unwrap();
+    let r = sh(
+        &mut sb,
+        "node count.js && echo \"module.exports = 'new';\" > value.js && node count.js",
+    );
+    assert_eq!(r.stdout, "1 old\n1 new\n", "{}", r.stderr);
+}
+
+#[test]
+fn npx_and_npm_run_use_the_packages_commands() {
+    let registry = FixtureRegistry::start().unwrap();
+    let mut sb = with_registry(&registry, None, json!({}));
+    sb.fs_write(
+        "package.json",
+        br#"{"name": "app", "version": "1.2.3", "scripts": {
+            "pretest": "echo pre", "test": "fcli t", "posttest": "echo post",
+            "hello": "echo $npm_lifecycle_event $npm_package_name@$npm_package_version $(pwd)",
+            "fail": "exit 7"
+        }}"#
+        .to_vec(),
+    )
+    .unwrap();
+    let r = sh(
+        &mut sb,
+        "npm install fixture-cli >/dev/null && npx fixture-cli x 'y z' && node_modules/.bin/fcli direct",
+    );
+    assert_eq!(r.stdout, "  cli x,y z\n  cli direct\n", "{}", r.stderr);
+    // Scripts run in the package's directory, with its commands on PATH.
+    let r = sh(
+        &mut sb,
+        "mkdir -p src && cd src && npm test && npm run hello -- --extra",
+    );
+    assert_eq!(
+        r.stdout, "pre\n  cli t\npost\nhello app@1.2.3 /workspace --extra\n",
+        "{}",
+        r.stderr
+    );
+    let r = sh(&mut sb, "npm run fail; echo \"exit $?\"; npm run nope");
+    assert!(r.stdout.starts_with("exit 7\n"), "{}", r.stdout);
+    assert!(
+        r.stderr.contains("Missing script: \"nope\""),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(r.exit_code, 1);
+    let r = sh(&mut sb, "npm run");
+    assert!(r.stdout.contains("hello\n"), "{}", r.stdout);
+
+    // A command that isn't installed is installed on the side, as npx does.
+    let mut sb = with_registry(&registry, None, json!({}));
+    let r = sh(&mut sb, "npx --no-install fixture-cli; echo \"exit $?\"");
+    assert!(r.stdout.ends_with("exit 1\n"), "{}", r.stdout);
+    let r = sh(
+        &mut sb,
+        "npx -y fixture-cli q && npx -p fixture-cli fcli r && ls",
+    );
+    assert_eq!(r.stdout, "  cli q\n  cli r\n", "{}", r.stderr);
+    let r = sh(&mut sb, "npx fixture-missing");
+    assert_eq!(r.exit_code, 1);
 }

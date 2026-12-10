@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use bashkit::{
     Bash, Builtin, BuiltinContext, BuiltinRegistry, Error, ExecResult, ExecutionLimits,
-    LimitExceeded, SessionLimits, async_trait,
+    ExecutionPlan, LimitExceeded, SessionLimits, SubCommand, async_trait,
 };
 use trapezium_ipc::{Call, CallError, Reply};
 
@@ -41,9 +41,33 @@ pub trait Host {
     /// The host's [`CallError`].
     fn call(&mut self, call: Call, body: &[u8]) -> Result<(Reply, Vec<u8>), CallError>;
 
-    /// Run one of the [`ShellOptions::commands`] (`python`...). `None` stops the whole script:
-    /// the host keeps the reason.
-    fn command(&mut self, call: CommandCall) -> Option<CommandOutput>;
+    /// Run one of the [`ShellOptions::commands`] (`python`...), or say what the shell should run
+    /// in its place. `None` stops the whole script: the host keeps the reason.
+    fn command(&mut self, call: CommandCall) -> Option<Outcome>;
+}
+
+/// What a host command did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// It ran: its output.
+    Done(CommandOutput),
+    /// The shell runs this command in its place, as a script would (`PATH` lookup, `#!` lines,
+    /// functions), with the command's stdin. `npx tsc` hands over to `node_modules/.bin/tsc` this
+    /// way, and `npm test` to `bash -c "<the test script>"`.
+    Run {
+        /// The command name, then its arguments.
+        argv: Vec<String>,
+        /// Variables set for that command only (`PATH`...).
+        env: Vec<(String, String)>,
+        /// The directory it runs in, if not the script's (`npm run` runs in the package's).
+        cwd: Option<String>,
+    },
+}
+
+impl From<CommandOutput> for Outcome {
+    fn from(output: CommandOutput) -> Self {
+        Self::Done(output)
+    }
 }
 
 /// A host command as the script called it.
@@ -299,6 +323,7 @@ impl Session {
                 Arc::new(HostCommand {
                     name: name.clone(),
                     link: link.clone(),
+                    output: Mutex::default(),
                     stopped: Arc::clone(&stopped),
                     cancel: Arc::clone(&cancel),
                 }),
@@ -358,13 +383,15 @@ fn failed(exit_code: i32, stderr: String) -> Output {
 struct HostCommand {
     name: String,
     link: Link,
+    /// The output of the run `execution_plan` just made, for `execute`.
+    output: Mutex<Option<CommandOutput>>,
     stopped: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
 }
 
-#[async_trait]
-impl Builtin for HostCommand {
-    async fn execute(&self, ctx: BuiltinContext<'_>) -> bashkit::Result<ExecResult> {
+impl HostCommand {
+    /// Ask the host to run the command; what the shell then does.
+    fn outcome(&self, ctx: &BuiltinContext<'_>) -> bashkit::Result<Option<Outcome>> {
         let mut argv = vec![self.name.clone()];
         argv.extend(ctx.args.iter().cloned());
         let call = CommandCall {
@@ -374,17 +401,69 @@ impl Builtin for HostCommand {
             env: ctx.env.clone(),
         };
         match self.link.call(move |host| host.command(call)).flatten() {
-            Some(out) => Ok(ExecResult {
-                stdout: out.stdout.into(),
-                stderr: out.stderr.into(),
-                exit_code: out.exit_code,
-                ..ExecResult::default()
-            }),
+            Some(outcome) => Ok(Some(outcome)),
             None => {
                 self.stopped.store(true, Ordering::SeqCst);
                 self.cancel.store(true, Ordering::SeqCst);
                 Err(Error::Cancelled)
             }
         }
+    }
+}
+
+#[async_trait]
+impl Builtin for HostCommand {
+    // The host runs the command now. Its output is kept for `execute`, which bashkit calls next;
+    // a hand-over becomes a plan for bashkit to run instead.
+    async fn execution_plan(
+        &self,
+        ctx: &BuiltinContext<'_>,
+    ) -> bashkit::Result<Option<ExecutionPlan>> {
+        match self.outcome(ctx)? {
+            Some(Outcome::Done(out)) => {
+                if let Ok(mut slot) = self.output.lock() {
+                    *slot = Some(out);
+                }
+                Ok(None)
+            }
+            Some(Outcome::Run { argv, env, cwd }) => {
+                let mut argv = argv.into_iter();
+                let Some(name) = argv.next() else {
+                    return Ok(None);
+                };
+                Ok(Some(ExecutionPlan::Env {
+                    command: SubCommand {
+                        name,
+                        args: argv.collect(),
+                        stdin: ctx.stdin.cloned(),
+                        assignments: Vec::new(),
+                    },
+                    clear: false,
+                    unset: Vec::new(),
+                    set: env,
+                    chdir: cwd,
+                }))
+            }
+            None => Err(Error::Cancelled),
+        }
+    }
+
+    async fn execute(&self, _ctx: BuiltinContext<'_>) -> bashkit::Result<ExecResult> {
+        let out = self
+            .output
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+            .unwrap_or_else(|| CommandOutput {
+                stdout: Vec::new(),
+                stderr: format!("{}: nothing to run\n", self.name).into_bytes(),
+                exit_code: 1,
+            });
+        Ok(ExecResult {
+            stdout: out.stdout.into(),
+            stderr: out.stderr.into(),
+            exit_code: out.exit_code,
+            ..ExecResult::default()
+        })
     }
 }

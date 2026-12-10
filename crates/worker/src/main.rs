@@ -227,7 +227,7 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
             }
             HostMsg::Shell { id } => {
                 let done = match serde_json::from_slice::<ShellRequest>(&frame.body) {
-                    Ok(request) => shell::run(&shell, &request, &host, &mut engine, id),
+                    Ok(request) => shell::run(&shell, &request, &host, &mut engine, heap_limit, id),
                     Err(e) => WorkerMsg::EvalDone {
                         id,
                         result: Err(format!("malformed shell request: {e}")),
