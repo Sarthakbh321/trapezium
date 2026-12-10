@@ -1,0 +1,17 @@
+{
+  "description": "A disk cache with a directory.",
+  "input": {
+    "packages": {
+      "cache": "disk",
+      "cache_dir": "/tmp/cache"
+    }
+  },
+  "expect": {
+    "ok": {
+      "packages": {
+        "cache": "disk",
+        "cache_dir": "/tmp/cache"
+      }
+    }
+  }
+}

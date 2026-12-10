@@ -1,0 +1,14 @@
+{
+  "description": "Env var names must be valid identifiers.",
+  "input": {
+    "env": {
+      "1BAD": "x"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "invalid_value",
+      "path": "env.1BAD"
+    }
+  }
+}

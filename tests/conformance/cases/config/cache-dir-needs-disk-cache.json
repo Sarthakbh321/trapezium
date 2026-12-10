@@ -1,0 +1,14 @@
+{
+  "description": "cache_dir only applies to the disk cache.",
+  "input": {
+    "packages": {
+      "cache_dir": "/tmp/cache"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "conflict",
+      "path": "packages.cache_dir"
+    }
+  }
+}

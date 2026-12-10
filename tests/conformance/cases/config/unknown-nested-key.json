@@ -1,0 +1,14 @@
+{
+  "description": "A typo in a nested key is rejected with its full path.",
+  "input": {
+    "limits": {
+      "timeout": 5
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "unknown_key",
+      "path": "limits.timeout"
+    }
+  }
+}

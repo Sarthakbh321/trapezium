@@ -1,0 +1,14 @@
+{
+  "description": "Install scripts can't be turned on.",
+  "input": {
+    "packages": {
+      "scripts": "always"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "invalid_value",
+      "path": "packages.scripts"
+    }
+  }
+}

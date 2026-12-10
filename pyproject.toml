@@ -1,0 +1,30 @@
+# uv workspace root (virtual: not a package itself). Dev tools live here; the published package is
+# bindings/python.
+
+[tool.uv.workspace]
+members = ["bindings/python"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["bindings/python/python/trapezium/_config_types.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "PT"]
+
+[tool.pyright]
+include = ["bindings/python/python", "bindings/python/tests"]
+typeCheckingMode = "strict"
+pythonVersion = "3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["bindings/python/tests"]
+addopts = "-q -p no:randomly"
+
+[dependency-groups]
+dev = [
+    "maturin>=1.16.0",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]

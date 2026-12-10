@@ -1,0 +1,20 @@
+{
+  "description": "User options override the preset; other preset values stay.",
+  "input": {
+    "preset": "strict",
+    "limits": {
+      "timeout_s": 30
+    }
+  },
+  "expect": {
+    "ok": {
+      "limits": {
+        "timeout_s": 30,
+        "memory_mb": 256
+      },
+      "packages": {
+        "install": false
+      }
+    }
+  }
+}

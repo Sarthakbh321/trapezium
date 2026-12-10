@@ -1,0 +1,29 @@
+{
+  "description": "Empty options resolve to secure defaults.",
+  "input": {},
+  "expect": {
+    "ok": {
+      "network": {
+        "mode": "off"
+      },
+      "limits": {
+        "timeout_s": 60,
+        "memory_mb": 1024
+      },
+      "isolation": {
+        "mode": "auto",
+        "minimum": "locked",
+        "backend": "engine"
+      },
+      "packages": {
+        "install": true,
+        "scripts": "never"
+      },
+      "fs": {
+        "backend": "memory",
+        "cwd": "/workspace",
+        "mounts": []
+      }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "description": "Mounts are read-only unless stated.",
+  "input": {
+    "fs": {
+      "mounts": [
+        {
+          "host_path": "/data",
+          "sandbox_path": "/mnt/data"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "ok": {
+      "fs": {
+        "mounts": [
+          {
+            "host_path": "/data",
+            "sandbox_path": "/mnt/data",
+            "mode": "ro"
+          }
+        ]
+      }
+    }
+  }
+}

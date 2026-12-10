@@ -1,0 +1,10 @@
+{
+  "description": "Options must be an object.",
+  "input": [],
+  "expect": {
+    "error": {
+      "code": "invalid_type",
+      "path": ""
+    }
+  }
+}

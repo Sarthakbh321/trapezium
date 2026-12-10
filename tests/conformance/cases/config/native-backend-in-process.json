@@ -1,0 +1,16 @@
+{
+  "description": "The native backend can't run in-process.",
+  "input": {
+    "isolation": {
+      "mode": "in_process",
+      "minimum": "in_process",
+      "backend": "native"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "conflict",
+      "path": "isolation.backend"
+    }
+  }
+}

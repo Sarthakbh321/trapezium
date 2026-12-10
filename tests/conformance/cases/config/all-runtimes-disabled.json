@@ -1,0 +1,19 @@
+{
+  "description": "At least one runtime must be enabled.",
+  "input": {
+    "runtimes": {
+      "python": {
+        "enabled": false
+      },
+      "javascript": {
+        "enabled": false
+      }
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "conflict",
+      "path": "runtimes"
+    }
+  }
+}

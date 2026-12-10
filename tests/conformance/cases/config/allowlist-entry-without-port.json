@@ -1,0 +1,15 @@
+{
+  "description": "Allowlist entries need a port.",
+  "input": {
+    "network": {
+      "mode": "allowlist",
+      "allow": ["api.github.com"]
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "invalid_value",
+      "path": "network.allow[0]"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "description": "Weaker isolation must be accepted explicitly.",
+  "input": {
+    "isolation": {
+      "mode": "in_process"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "conflict",
+      "path": "isolation.minimum"
+    }
+  }
+}

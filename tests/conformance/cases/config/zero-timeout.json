@@ -1,0 +1,14 @@
+{
+  "description": "Limits must be positive.",
+  "input": {
+    "limits": {
+      "timeout_s": 0
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "invalid_value",
+      "path": "limits.timeout_s"
+    }
+  }
+}

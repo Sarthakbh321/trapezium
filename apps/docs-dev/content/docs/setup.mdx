@@ -16,15 +16,17 @@ fetches it), Rust by `rust-toolchain.toml` (rustup installs it on first use) and
 
 ```sh
 nvm use
-pnpm install   # JS dependencies + git hooks
+pnpm install        # JS dependencies + git hooks
+pnpm build:native   # Node addon + Python extension (runs uv sync)
 ```
 </Step>
 <Step>
 ### Verify
 
 ```sh
-pnpm check        # biome, typecheck, both docs builds
-pnpm check:rust   # fmt, clippy, tests, generated-file drift
+pnpm check              # bindings, biome, typecheck, Node + Python tests, docs builds
+pnpm check:rust         # fmt, clippy, Rust tests, generated-file drift
+pnpm test:conformance   # shared cases through Rust, Node and Python
 ```
 </Step>
 <Step>
@@ -41,6 +43,20 @@ pnpm docs:user    # user docs on http://localhost:4321
 
 Always add through the CLI so the latest version resolves: `pnpm add --save-catalog <pkg>` (then
 reference it as `"catalog:"`), `cargo add -p <crate> <dep>`, `uv add <pkg>`. Never type version numbers.
+
+## How the pieces connect
+
+```mermaid
+flowchart LR
+  RS["crates/core/src/config (Rust types)"] -->|cargo xtask gen| G["schema/*.json, TS types, Python TypedDicts"]
+  RS --> N["bindings/node (napi-rs) → trapezium on npm"]
+  RS --> P["bindings/python (PyO3) → trapezium on PyPI"]
+  C["tests/conformance/cases/*.json"] --> T1["Rust runner"]
+  C --> T2["vitest runner"]
+  C --> T3["pytest runner"]
+```
+
+Both bindings pass JSON to `trapezium_core::envelope`, so behaviour lives in Rust only.
 
 ## Git hooks
 

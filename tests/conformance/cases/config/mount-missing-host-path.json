@@ -1,0 +1,18 @@
+{
+  "description": "Mounts need a host path.",
+  "input": {
+    "fs": {
+      "mounts": [
+        {
+          "sandbox_path": "/mnt/data"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "invalid_value",
+      "path": "fs.mounts[0]"
+    }
+  }
+}

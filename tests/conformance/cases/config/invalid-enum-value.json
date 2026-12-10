@@ -1,0 +1,14 @@
+{
+  "description": "An unknown network mode.",
+  "input": {
+    "network": {
+      "mode": "open"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "invalid_value",
+      "path": "network.mode"
+    }
+  }
+}

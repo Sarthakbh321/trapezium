@@ -1,0 +1,14 @@
+{
+  "description": "A string where a number is expected.",
+  "input": {
+    "limits": {
+      "timeout_s": "60"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "invalid_type",
+      "path": "limits.timeout_s"
+    }
+  }
+}

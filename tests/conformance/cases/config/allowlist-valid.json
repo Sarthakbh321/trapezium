@@ -1,0 +1,18 @@
+{
+  "description": "A valid allowlist.",
+  "input": {
+    "network": {
+      "mode": "allowlist",
+      "allow": ["api.github.com:443", "*.example.com:8443"]
+    }
+  },
+  "expect": {
+    "ok": {
+      "network": {
+        "mode": "allowlist",
+        "allow": ["api.github.com:443", "*.example.com:8443"],
+        "block_private_ranges": true
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "description": "User env vars are added to the defaults.",
+  "input": {
+    "env": {
+      "FOO": "bar"
+    }
+  },
+  "expect": {
+    "ok": {
+      "env": {
+        "FOO": "bar",
+        "HOME": "/workspace",
+        "TZ": "UTC"
+      }
+    }
+  }
+}

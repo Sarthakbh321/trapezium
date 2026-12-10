@@ -1,0 +1,26 @@
+[build-system]
+# maturin >= 1.9.4 is the first release that builds PyO3 extensions without the deprecated
+# `extension-module` feature (keeps `cargo test` working in the workspace).
+requires = ["maturin>=1.9.4,<2"]
+build-backend = "maturin"
+
+[project]
+name = "trapezium"
+description = "A secure, in-memory sandbox for AI agents: files, shell, Python and JS/TS with real packages."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dynamic = ["version"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Rust",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+]
+
+[project.urls]
+Repository = "https://github.com/Sarthakbh321/trapezium"
+
+[tool.maturin]
+python-source = "python"
+module-name = "trapezium._native"

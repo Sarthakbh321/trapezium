@@ -1,0 +1,14 @@
+{
+  "description": "The working directory must be absolute.",
+  "input": {
+    "fs": {
+      "cwd": "work"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "invalid_value",
+      "path": "fs.cwd"
+    }
+  }
+}

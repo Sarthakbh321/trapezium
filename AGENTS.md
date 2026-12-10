@@ -23,13 +23,18 @@ JavaScript/TypeScript execution with real packages, used from Python or Node. It
 
 Run from the repo root with Node from `.nvmrc` (`nvm use`).
 
-| Command                            | What it does                                                                        |
-| ---------------------------------- | ----------------------------------------------------------------------------------- |
-| `pnpm install`                     | Install JS dependencies and git hooks                                               |
-| `pnpm check`                       | Lint (biome), typecheck, build both docs sites                                      |
-| `pnpm check:rust`                  | `cargo fmt --check`, clippy `-D warnings`, `cargo test`, generated-file drift check |
-| `pnpm security`                    | Secret scan, `pnpm audit`, `cargo deny`                                             |
-| `pnpm fix`                         | Auto-fix formatting and lint                                                        |
-| `pnpm docs:dev` / `pnpm docs:user` | Developer docs (:4322) / user docs (:4321)                                          |
-| `pnpm docs:build`                  | Build both docs sites (static)                                                      |
-| `cargo xtask gen`                  | Regenerate schema and config types from `crates/core/src/config`                    |
+| Command                            | What it does                                                                                 |
+| ---------------------------------- | -------------------------------------------------------------------------------------------- |
+| `pnpm install`                     | Install JS dependencies and git hooks (`uv sync` happens in `build:native`)                  |
+| `pnpm build:native`                | Build the Node addon (debug) and install the Python extension into `.venv`                   |
+| `pnpm check`                       | `build:native`, then biome, typecheck, Node tests, ruff + pyright + pytest, both docs builds |
+| `pnpm check:rust`                  | `cargo fmt --check`, clippy `-D warnings`, `cargo test`, generated-file drift check          |
+| `pnpm test:conformance`            | The shared conformance cases through Rust, Node and Python                                   |
+| `pnpm gen`                         | Regenerate schema and config types from `crates/core/src/config` (`cargo xtask gen`)         |
+| `pnpm security`                    | Secret scan, `pnpm audit`, `cargo deny`                                                      |
+| `pnpm fix`                         | Auto-fix formatting and lint (biome, rustfmt, ruff)                                          |
+| `pnpm docs:dev` / `pnpm docs:user` | Developer docs (:4322) / user docs (:4321)                                                   |
+| `pnpm docs:build`                  | Build both docs sites (static)                                                               |
+
+Scope to one package: `pnpm --filter trapezium test`, `uv run --no-sync pytest bindings/python/tests`,
+`cargo test -p trapezium-core`.

@@ -1,0 +1,16 @@
+{
+  "description": "Registries must use https (except localhost).",
+  "input": {
+    "packages": {
+      "registries": {
+        "npm": "http://registry.npmjs.org"
+      }
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "invalid_value",
+      "path": "packages.registries.npm"
+    }
+  }
+}

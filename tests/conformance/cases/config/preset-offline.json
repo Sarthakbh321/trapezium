@@ -1,0 +1,13 @@
+{
+  "description": "The offline preset disables installs.",
+  "input": {
+    "preset": "offline"
+  },
+  "expect": {
+    "ok": {
+      "packages": {
+        "install": false
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "description": "Overriding one key keeps its siblings.",
+  "input": {
+    "limits": {
+      "timeout_s": 300
+    }
+  },
+  "expect": {
+    "ok": {
+      "limits": {
+        "timeout_s": 300,
+        "memory_mb": 1024
+      }
+    }
+  }
+}

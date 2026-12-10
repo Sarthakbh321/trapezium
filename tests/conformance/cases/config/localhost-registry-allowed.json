@@ -1,0 +1,19 @@
+{
+  "description": "A local registry over http is allowed (used by hermetic tests).",
+  "input": {
+    "packages": {
+      "registries": {
+        "npm": "http://127.0.0.1:4873"
+      }
+    }
+  },
+  "expect": {
+    "ok": {
+      "packages": {
+        "registries": {
+          "npm": "http://127.0.0.1:4873"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "description": "Allowlist entries are only valid in allowlist mode.",
+  "input": {
+    "network": {
+      "allow": ["api.github.com:443"]
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "conflict",
+      "path": "network.allow"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "description": "An unknown preset name.",
+  "input": {
+    "preset": "turbo"
+  },
+  "expect": {
+    "error": {
+      "code": "unknown_preset",
+      "path": "preset"
+    }
+  }
+}

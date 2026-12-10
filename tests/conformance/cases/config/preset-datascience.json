@@ -1,0 +1,19 @@
+{
+  "description": "The datascience preset preloads packages.",
+  "input": {
+    "preset": "datascience"
+  },
+  "expect": {
+    "ok": {
+      "runtimes": {
+        "python": {
+          "load": "eager",
+          "preload": ["numpy", "pandas", "matplotlib"]
+        }
+      },
+      "limits": {
+        "memory_mb": 2048
+      }
+    }
+  }
+}
