@@ -1,0 +1,253 @@
+//! The shell thread over a VFS (served by the core's real host-call handler) with a fake host
+//! command. No worker, network or real clock involved (bashkit's own timeout is only ever zero or
+//! far away here).
+
+#![allow(clippy::unwrap_used)]
+
+use std::time::Duration;
+
+use pretty_assertions::assert_eq;
+use trapezium_ipc::{Call, CallError, Reply};
+use trapezium_shell::{
+    CommandCall, CommandOutput, Host, Output, ShellError, ShellOptions, ShellThread,
+};
+use trapezium_vfs::Vfs;
+
+struct TestHost {
+    vfs: Vfs,
+    calls: Vec<CommandCall>,
+    /// `stop` makes the host command stop the script.
+    stop: bool,
+}
+
+impl Host for TestHost {
+    fn call(&mut self, call: Call, body: &[u8]) -> Result<(Reply, Vec<u8>), CallError> {
+        trapezium_core::calls::serve(&mut self.vfs, call, body)
+    }
+
+    fn command(&mut self, call: CommandCall) -> Option<CommandOutput> {
+        if self.stop {
+            return None;
+        }
+        let stdout = format!(
+            "argv={:?} stdin={:?} cwd={} STAGE={:?}\n",
+            call.argv,
+            String::from_utf8_lossy(&call.stdin),
+            call.cwd,
+            call.env.get("STAGE"),
+        );
+        // A host command sees, and can change, the same files.
+        self.vfs
+            .write("/workspace/from-host.txt", b"host\n".to_vec())
+            .ok()?;
+        self.calls.push(call);
+        Some(CommandOutput {
+            stdout: stdout.into_bytes(),
+            stderr: Vec::new(),
+            exit_code: 3,
+        })
+    }
+}
+
+struct Session {
+    thread: ShellThread,
+    options: ShellOptions,
+}
+
+impl Session {
+    fn run(&self, host: &mut TestHost, script: &str) -> Result<Output, ShellError> {
+        self.thread.run(script, &self.options, host)
+    }
+}
+
+fn setup(timeout: Duration) -> (Session, TestHost) {
+    let mut vfs = Vfs::new();
+    vfs.create_dir_all("/workspace").unwrap();
+    vfs.create_dir_all("/tmp").unwrap();
+    let options = ShellOptions {
+        cwd: "/workspace".into(),
+        env: vec![("HOME".into(), "/workspace".into())],
+        commands: vec!["python".into()],
+        timeout,
+        output_bytes: 1 << 20,
+        fixed_epoch: Some(946_684_800),
+    };
+    let session = Session {
+        thread: ShellThread::spawn().unwrap(),
+        options,
+    };
+    (
+        session,
+        TestHost {
+            vfs,
+            calls: Vec::new(),
+            stop: false,
+        },
+    )
+}
+
+fn run(shell: &mut Session, host: &mut TestHost, script: &str) -> Output {
+    shell.run(host, script).unwrap()
+}
+
+fn stdout(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn scripts_read_and_write_the_sandbox_filesystem() {
+    let (mut shell, mut host) = setup(Duration::from_secs(600));
+    host.vfs
+        .write(
+            "/workspace/app.log",
+            b"x ERROR db\nx INFO ok\nx ERROR db\nx ERROR disk\n".to_vec(),
+        )
+        .unwrap();
+    let out = run(
+        &mut shell,
+        &mut host,
+        "grep ERROR app.log | cut -d' ' -f2- | sort | uniq -c | sort -rn > counts.txt && mkdir -p out/deep && cp counts.txt out/deep/ && ls out/deep",
+    );
+    assert_eq!((stdout(&out), out.exit_code), ("counts.txt\n".into(), 0));
+    let counts = String::from_utf8(
+        host.vfs
+            .read("/workspace/out/deep/counts.txt")
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert_eq!(counts, "      2 ERROR db\n      1 ERROR disk\n");
+}
+
+#[test]
+fn the_working_directory_and_exports_carry_over() {
+    let (mut shell, mut host) = setup(Duration::from_secs(600));
+    run(
+        &mut shell,
+        &mut host,
+        "mkdir -p src/app && cd src/app && export STAGE=dev; f() { echo \"f:$1\"; }",
+    );
+    let out = run(&mut shell, &mut host, "pwd; echo $STAGE; f x");
+    assert_eq!(stdout(&out), "/workspace/src/app\ndev\nf:x\n");
+}
+
+#[test]
+fn host_commands_get_arguments_stdin_cwd_and_env() {
+    let (mut shell, mut host) = setup(Duration::from_secs(600));
+    let out = run(
+        &mut shell,
+        &mut host,
+        "mkdir d && cd d && export STAGE=dev && echo hi | python main.py --flag; echo \"exit $?\"; cat ../from-host.txt",
+    );
+    assert_eq!(
+        stdout(&out),
+        "argv=[\"python\", \"main.py\", \"--flag\"] stdin=\"hi\\n\" cwd=/workspace/d STAGE=Some(\"dev\")\nexit 3\nhost\n"
+    );
+    assert_eq!(host.calls.len(), 1);
+}
+
+#[test]
+fn a_host_that_stops_ends_the_script() {
+    let (mut shell, mut host) = setup(Duration::from_secs(600));
+    host.stop = true;
+    let err = shell.run(
+        &mut host,
+        "echo before > before.txt; python x.py; echo after > after.txt",
+    );
+    assert!(matches!(err, Err(ShellError::Stopped)), "{err:?}");
+    assert!(host.vfs.exists("/workspace/before.txt"));
+    assert!(!host.vfs.exists("/workspace/after.txt"));
+    // The session is still usable.
+    host.stop = false;
+    assert_eq!(run(&mut shell, &mut host, "echo ok").exit_code, 0);
+}
+
+#[test]
+fn errors_are_exit_codes_like_bash() {
+    let (mut shell, mut host) = setup(Duration::from_secs(600));
+    let out = run(&mut shell, &mut host, "if then fi");
+    assert_eq!(out.exit_code, 2, "{out:?}");
+    assert!(stdout(&out).is_empty());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("syntax error"),
+        "{out:?}"
+    );
+    let out = run(&mut shell, &mut host, "cat missing.txt");
+    assert_ne!(out.exit_code, 0);
+    let out = run(&mut shell, &mut host, "while true; do :; done");
+    assert_ne!(out.exit_code, 0, "the loop limit stops an endless loop");
+}
+
+#[test]
+fn the_filesystem_limits_hold() {
+    let (mut shell, mut host) = setup(Duration::from_secs(600));
+    host.vfs.set_limits(trapezium_vfs::Limits {
+        max_bytes: 10,
+        max_files: 100,
+    });
+    let out = run(&mut shell, &mut host, "echo 0123456789abcdef > big.txt");
+    assert_ne!(out.exit_code, 0, "{out:?}");
+    assert!(!host.vfs.exists("/workspace/big.txt") || host.vfs.total_bytes() <= 10);
+}
+
+#[test]
+fn a_zero_timeout_stops_the_script() {
+    let (shell, mut host) = setup(Duration::ZERO);
+    let err = shell.run(&mut host, "echo hi; sleep 1; echo there");
+    assert!(matches!(err, Err(ShellError::Timeout(_))), "{err:?}");
+}
+
+#[test]
+fn paths_outside_the_tree_stay_inside() {
+    let (mut shell, mut host) = setup(Duration::from_secs(600));
+    let out = run(
+        &mut shell,
+        &mut host,
+        "cd /../../.. && pwd && cat /etc/passwd",
+    );
+    let text = stdout(&out);
+    assert!(text.starts_with("/\n"), "{text}");
+    // bashkit's system files are synthetic and read-only, and never written to the VFS.
+    assert!(!text.contains("root:"), "{text}");
+    assert!(!host.vfs.exists("/etc"));
+    let out = run(&mut shell, &mut host, "echo x > /etc/passwd");
+    assert_ne!(out.exit_code, 0);
+}
+
+#[test]
+fn every_file_operation_goes_through_the_host() {
+    let (mut shell, mut host) = setup(Duration::from_secs(600));
+    let out = run(
+        &mut shell,
+        &mut host,
+        "mkdir -p a/b && mkdir a/c && echo x > a/f && echo y >> a/f && cp a/f a/g && mv a/g a/b/h \
+         && touch -d '2001-02-03 00:00:00' a/f && chmod 600 a/f && ls a && ls -l a/b | grep -c h",
+    );
+    assert_eq!(
+        (stdout(&out), out.exit_code),
+        ("b\nc\nf\n1\n".into(), 0),
+        "{out:?}"
+    );
+    assert_eq!(
+        host.vfs.read("/workspace/a/b/h").unwrap().as_ref(),
+        b"x\ny\n"
+    );
+    assert_eq!(
+        host.vfs.metadata("/workspace/a/f").unwrap().modified_ms,
+        981_158_400_000
+    );
+    let out = run(
+        &mut shell,
+        &mut host,
+        "ln -s a/f link; echo \"ln $?\"; chmod 600 nope; echo \"chmod $?\"",
+    );
+    assert_eq!(stdout(&out), "ln 1\nchmod 1\n", "{out:?}");
+    let out = run(
+        &mut shell,
+        &mut host,
+        "rmdir a/b; echo \"rmdir $?\"; rm a/f && rmdir a/c && rm -r a/b && ls a | wc -l; [ -e a/f ] || echo gone",
+    );
+    assert_eq!(stdout(&out), "rmdir 1\n0\ngone\n", "{out:?}");
+    assert!(host.vfs.exists("/workspace/a"));
+    assert!(!host.vfs.exists("/workspace/a/b"));
+}

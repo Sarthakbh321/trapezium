@@ -14,5 +14,4 @@ steps:
     stdout:
       equals: |
         ada,bob,cy
-expect:
-  gap: [shell]
+expect: supported

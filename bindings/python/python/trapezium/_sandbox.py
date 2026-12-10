@@ -169,6 +169,12 @@ class Sandbox:
         directory."""
         return self.run("typescript", code)
 
+    def shell(self, script: str) -> RunResult:
+        """Run a bash script in the working directory (``grep``, ``sed``, ``awk``, ``jq``,
+        pipes...). Runs in the sandbox, over its files. The working directory, variables and
+        functions carry over to the next call; ``python`` runs in the sandbox's Python."""
+        return RunResult(**self._handle.call("shell", {"script": script}))
+
     def install(
         self, *, npm: list[str] | None = None, pypi: list[str] | None = None
     ) -> list[InstalledPackage]:

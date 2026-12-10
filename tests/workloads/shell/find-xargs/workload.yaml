@@ -16,5 +16,4 @@ steps:
         b.bak
         nested
         skip.md
-expect:
-  gap: [shell]
+expect: supported

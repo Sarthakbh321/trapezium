@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -56,6 +56,9 @@ pub enum HostMsg {
     /// is read from the VFS for it; `path` only places it, so relative imports and `node_modules`
     /// resolve from its directory. Each call needs a new `path` (modules are cached by name).
     RunCode { id: u64, path: String },
+    /// Run the body (a JSON [`ShellRequest`]) in the worker's shell session. Answered by
+    /// [`WorkerMsg::EvalDone`] whose result is a [`ShellResult`] and whose output is the script's.
+    Shell { id: u64 },
     /// Reply to [`WorkerMsg::AssetRequest`]. Body = the bytes when `found`.
     Asset { id: u64, found: bool },
     /// Reply to [`WorkerMsg::Call`]. Body: see [`Reply`].
@@ -128,6 +131,53 @@ pub enum Call {
     Truncate { path: String, len: u64 },
     /// Set a modification time (`utimes`), in ms since the Unix epoch. Replies [`Reply::Done`].
     SetTimes { path: String, mtime_ms: u64 },
+}
+
+/// A script for the worker's shell ([`HostMsg::Shell`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShellRequest {
+    pub script: String,
+    /// The session's starting directory and environment. The session (working directory,
+    /// variables, functions) carries over between requests with the same settings.
+    pub cwd: String,
+    pub env: Vec<(String, String)>,
+    /// The script's time limit (the host also kills the worker past it).
+    pub timeout_ms: u64,
+    /// Cap on each of stdout and stderr.
+    pub output_bytes: u64,
+    /// `date` sees this time (seconds since the Unix epoch) instead of the clock.
+    pub fixed_epoch: Option<i64>,
+    pub python: PythonSetup,
+}
+
+/// What `python` in a script needs.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PythonSetup {
+    /// Why `python` can't run (disabled, or no runtime); printed by the command.
+    pub unavailable: Option<String>,
+    /// Python isn't running yet: the options to start it with on first use.
+    pub start: Option<serde_json::Value>,
+    /// Pyodide packages to load before the first `python` command.
+    pub load: Vec<String>,
+    /// Packages were installed since Python last ran.
+    pub invalidate_caches: bool,
+}
+
+/// The settled value of a [`HostMsg::Shell`] request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShellResult {
+    pub exit_code: i32,
+    /// The script passed its time limit.
+    pub timed_out: bool,
+    /// Python was started by this script.
+    pub python_started: bool,
+    /// The [`PythonSetup::load`] packages were loaded and the caches refreshed.
+    pub python_ready: bool,
+    /// The interpreter failed; the message is on stderr.
+    pub failed: bool,
 }
 
 /// How [`Call::WriteFile`] treats an existing file.
@@ -413,6 +463,24 @@ mod tests {
         );
         roundtrip(HostMsg::Asset { id: 1, found: true }, &[0, 159, 255]);
         roundtrip(HostMsg::Shutdown {}, b"");
+        let request = ShellRequest {
+            script: "ls | wc -l".into(),
+            cwd: "/workspace".into(),
+            env: vec![("HOME".into(), "/workspace".into())],
+            timeout_ms: 60_000,
+            output_bytes: 1 << 20,
+            fixed_epoch: None,
+            python: PythonSetup {
+                load: vec!["numpy".into()],
+                ..PythonSetup::default()
+            },
+        };
+        let body = serde_json::to_vec(&request).unwrap();
+        roundtrip(HostMsg::Shell { id: 3 }, &body);
+        assert_eq!(
+            serde_json::from_slice::<ShellRequest>(&body).unwrap(),
+            request
+        );
         roundtrip(
             HostMsg::RunModule {
                 id: 4,

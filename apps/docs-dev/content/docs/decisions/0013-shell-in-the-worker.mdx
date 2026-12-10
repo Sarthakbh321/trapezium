@@ -1,0 +1,81 @@
+---
+title: "0013: The shell is bashkit, run in the locked-down worker"
+description: Sandbox.shell runs bash scripts with bashkit's interpreter and commands on a thread inside the worker. Its files are host calls like any guest's, and python runs in the worker's Pyodide.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+Agents drive sandboxes with shell commands: `grep -rn`, `find | xargs`, `sed`, `awk`, `jq`, pipes,
+heredocs, `cd` and `export` that carry over between calls. 13 workloads in the corpus waited on a
+shell. The sandbox has no processes and no real filesystem, so neither bash nor coreutils can run as
+they are. A real shell compiled to WebAssembly (busybox, bash on WASI) doesn't help either: WASI has
+no `fork`, which pipelines, subshells and `$(...)` need.
+
+[bashkit](https://github.com/everruns/bashkit) (MIT) is a bash interpreter written for this case: it
+runs untrusted scripts from AI agents with about 160 commands reimplemented in Rust, no `fork`/`exec`,
+a pluggable filesystem, custom commands and execution limits. It is modelled on Vercel's just-bash,
+which is TypeScript.
+
+## Decision
+- **bashkit, with its extras off.** `trapezium-shell` wraps bashkit 0.23 with default features off
+  and `jq` on: no HTTP, git, ssh, SQLite or embedded Python/TypeScript. The language and the text and
+  file commands are what we use.
+- **In the worker, under the lockdown.** The shell parses and runs untrusted scripts, so it runs where
+  guest code runs, behind seccomp and Landlock, not in the developer's process. A bug in bashkit
+  then reaches no more than a bug in V8 would.
+- **On its own thread, started before the lockdown.** bashkit is async (tokio, current-thread) and
+  the worker's main thread owns the engine and the channel. The worker starts the shell thread before
+  locking itself down, since no thread can be created after. A request (`HostMsg::Shell`, protocol 5)
+  hands the script to that thread. The main thread then serves it until the script ends: each
+  filesystem operation and each worker command is a closure sent back over a channel, run there and
+  answered. A panic in bashkit ends the run with `shell_failed` and the next run starts a new session.
+- **Files are host calls.** bashkit's `FileSystem` is implemented with the same `Call`s guest code
+  makes (`stat`, `read_file`, `write_file`, `mkdir`, `rename`...). The host answers them from the VFS
+  and applies its limits, so the shell sees exactly the files Python and JavaScript see. Symlinks
+  aren't supported (the VFS has none) and `chmod` changes nothing (no permission bits). bashkit's
+  read-only system files (`/etc/passwd`, `/proc/cpuinfo`, `/bin` stubs) come from its virtual identity,
+  never from the host, and only the shell sees them.
+- **`python` in the worker's Pyodide.** `python file.py args`, `python -c`, `python -m module` and
+  stdin in a pipeline run in the same interpreter as `run_python`, with `sys.argv`, `sys.stdin`, the
+  working directory and the exported variables swapped in and restored after. Each run gets a fresh
+  `__main__`, and modules imported from the sandbox's own directories (`/workspace`, `/tmp`) are
+  dropped afterwards, so the next run sees edited files as a new process would. Installed packages
+  stay loaded. Python starts on first use, with the start options and pending packages sent with the
+  request.
+- **A session per worker.** The working directory, variables and functions carry over between
+  `shell` calls. A worker restart (timeout, crash) starts a new session, as it starts a new Python.
+- **Limits.** bashkit stops a script at `limits.timeout_s` and caps each stream at
+  `limits.output_bytes`. The host kills the worker 2 s later if the script hasn't stopped by then (a
+  `python` command in an endless loop). bashkit's own limits (commands, loop iterations, nesting,
+  parser fuel) apply per call; its per-session caps are off, because a sandbox's session can be long.
+  A syntax error is exit code 2 and a limit is exit code 1, with the message on stderr. `date` is
+  fixed in `deterministic` mode.
+
+## Alternatives
+- **Our own interpreter.** A bounded parser and interpreter with the commands agents use is several
+  thousand lines before `sed`, `awk` and `jq`, and would take months to approach bashkit's coverage.
+  We started one and stopped once bashkit turned up.
+- **bashkit in the host process.** Simpler (no thread hand-off, no protocol change), but 256k lines of
+  third-party code would parse untrusted input outside the OS sandbox, with only bashkit's own design
+  between a script and the developer's process.
+- **brush** (a bash-compatible shell in Rust). Its commands are real processes and its parser has no
+  nesting limit.
+- **busybox or bash on WASI** in the worker. No `fork`, so no pipelines or substitutions.
+
+## Consequences
+- 38 of 54 planned workloads are supported (from 30): all 5 in the shell category, `shell-session`,
+  `grep-tree` and `apply-patch`.
+- `pip install` and `npm install` inside a script aren't supported yet (the new `shell-installs` gap,
+  4 workloads): they need a host call to the installer from inside a script. `node` and `npx` aren't
+  supported yet either: the engine has no per-run `process.argv`, stdin or working directory.
+- Pipes are buffered: each stage gets the previous stage's whole output, and a `python` command's
+  output arrives when it finishes.
+- A `python` command shares its interpreter with `run_python` and later commands: changes it makes to
+  installed modules or interpreter globals carry over.
+- The base package grows by about 5 MB compressed: 28.8 MB compressed, 72.2 MB installed on macOS
+  arm64 (from 23.6 and 60.7 MB), well inside the 60 MB compressed budget.
+- bashkit brings two reviewed supply-chain exceptions (`deny.toml`): the bzip2 licence of
+  `libbz2-rs-sys` and the unmaintained-crate advisory for `chrono`.
+- bashkit is young (0.x) and moves fast. It is pinned, and `trapezium-shell` keeps its API behind a
+  small interface (a `Host` with `call` and `command`) so it could be replaced.

@@ -65,6 +65,20 @@ describe("Sandbox", () => {
     expect(r.stderr).toContain("boom");
   });
 
+  it("runs shell scripts over the same files, keeping the session", async () => {
+    await sb.fs.write("logs/app.log", "x ERROR a\nx INFO b\nx ERROR c\n");
+    const r = await sb.shell(
+      "mkdir -p out && grep -c ERROR logs/app.log > out/n.txt && cd out && export N=1",
+    );
+    expect(r).toMatchObject({ stdout: "", stderr: "", exitCode: 0 });
+    expect(await sb.fs.readText("out/n.txt")).toBe("2\n");
+    expect(await sb.shell("pwd; echo $N; cat n.txt; false")).toMatchObject({
+      stdout: "/workspace/out\n1\n2\n",
+      exitCode: 1,
+    });
+    await sb.shell("cd /workspace");
+  });
+
   it.runIf(havePython)("runs Python with state between runs", async () => {
     await sb.fs.write("nums.txt", "1\n2\n3\n");
     expect((await sb.runPython("total = sum(int(x) for x in open('nums.txt'))")).exitCode).toBe(0);

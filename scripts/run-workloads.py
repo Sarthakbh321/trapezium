@@ -13,8 +13,9 @@ run in order, and the files it leaves behind are re-read on the host by independ
   whether ``unsupported`` ones fail with their documented error. They never fail the run.
 - ``FILTER`` keeps workloads whose id contains any of the given strings.
 
-A step the API can't drive yet (``sh``, ``snapshot``, ``restore``) or recorded network responses
-make a workload *blocked*. Package installs use the real registries.
+``sh`` steps run through ``Sandbox.shell``. A step the API can't drive yet (``snapshot``,
+``restore``) or recorded network responses make a workload *blocked*. Package installs use the
+real registries.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ from trapezium import Language, Sandbox, SandboxError, SandboxOptions
 
 ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "tests" / "workloads"
-RUN_STEPS = ("python", "js", "ts")
+RUN_STEPS = ("python", "js", "ts", "sh")
 LANGUAGES: dict[str, Language] = {"python": "python", "js": "javascript", "ts": "typescript"}
 OUTPUT_EXCERPT = 1200
 USAGE = "pnpm workloads:run [--all] [--verbose] [FILTER ...]"
@@ -102,7 +103,7 @@ def run(workload: dict[str, Any], options: SandboxOptions) -> Outcome:
         if workload["network"]:
             raise Blocked("needs recorded network responses (guest network)")
         for step in workload["steps"]:
-            for kind in ("sh", "snapshot", "restore"):
+            for kind in ("snapshot", "restore"):
                 if step.get(kind) is not None:
                     raise Blocked(f"has a `{kind}` step")
         with Sandbox(**options) as sb:
@@ -142,7 +143,7 @@ def run_step(sb: Sandbox, n: int, step: dict[str, Any], outcome: Outcome) -> Non
     kind = next(k for k in RUN_STEPS if step.get(k) is not None)
     expected_error = step.get("error")
     try:
-        result = sb.run(LANGUAGES[kind], step[kind])
+        result = sb.shell(step[kind]) if kind == "sh" else sb.run(LANGUAGES[kind], step[kind])
     except SandboxError as e:
         if expected_error == e.code:
             return

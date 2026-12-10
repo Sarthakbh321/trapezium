@@ -537,9 +537,18 @@ fn installs_pyodide_packages_and_reloads_them_after_a_restart() {
         out.stderr
     );
 
-    // A new worker (after a timeout) gets the packages again.
+    // A new worker (after a timeout) gets the packages again. Here `python` in a script starts
+    // the new interpreter and loads them; run_python then uses that interpreter as it is.
     let err = sb.run(Language::Javascript, "for (;;) {}").unwrap_err();
     assert_eq!(err.code, ErrorCode::Timeout);
+    sb.fs_write("sum.py", code.as_bytes().to_vec()).unwrap();
+    let out = sb.shell("python sum.py").unwrap();
+    assert_eq!(
+        (out.exit_code, out.stdout.as_str()),
+        (0, "6\n"),
+        "{}",
+        out.stderr
+    );
     let out = sb.run(Language::Python, code).unwrap();
     assert_eq!(
         (out.exit_code, out.stdout.as_str()),

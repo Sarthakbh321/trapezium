@@ -14,7 +14,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use trapezium_ipc::{
-    Frame, HostMsg, IpcError, LockdownReport, PROTOCOL_VERSION, WorkerMsg, read_frame, write_frame,
+    Frame, HostMsg, IpcError, LockdownReport, PROTOCOL_VERSION, ShellRequest, WorkerMsg,
+    read_frame, write_frame,
 };
 use trapezium_vfs::Vfs;
 
@@ -229,6 +230,18 @@ impl Worker {
             path: path.to_owned(),
         };
         self.run(id, &msg, code.as_bytes())
+    }
+
+    /// Run a script in the worker's shell session. [`EvalOutcome::result`] is a
+    /// [`trapezium_ipc::ShellResult`]; the output is the script's.
+    ///
+    /// # Errors
+    ///
+    /// Channel and protocol errors.
+    pub fn shell(&mut self, request: &ShellRequest) -> Result<EvalOutcome, WorkerError> {
+        let id = self.next_id();
+        let body = serde_json::to_vec(request).map_err(IpcError::Header)?;
+        self.run(id, &HostMsg::Shell { id }, &body)
     }
 
     fn next_id(&mut self) -> u64 {

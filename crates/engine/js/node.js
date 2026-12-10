@@ -6,6 +6,7 @@ import {
   loadPackages,
   mountVfs,
   runPython,
+  runPythonCommand,
   startPython,
 } from "ext:trapezium/pyodide.js";
 
@@ -1317,6 +1318,7 @@ export function install() {
       mountVfs,
       startPython,
       runPython,
+      runPythonCommand,
       loadPackages,
     }),
   });

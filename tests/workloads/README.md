@@ -77,9 +77,10 @@ responses, is reported as _blocked_ until the API can drive it. On hosts without
 
 | Gap                 | Missing                                                                                                        | Planned                 |
 | ------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `shell`             | The built-in shell (and `pip`/`npm` from it)                                                                   | Phase 2                 |
+| `shell`             | The built-in shell                                                                                             | Done (phase 2)          |
+| `shell-installs`    | `pip install` / `npm install` from the shell                                                                   | Phase 2                 |
 | `package-bins`      | Running a package's `bin` (`npx tsc`, `npm test`)                                                              | Phase 2, with the shell |
-| `child-process`     | `child_process` / `subprocess` routed to the in-process shell                                                  | Phase 2, with the shell |
+| `child-process`     | `child_process` / `subprocess` routed to the sandbox's shell                                                   | Phase 2, with the shell |
 | `pyodide-build`     | A feature Pyodide's own build of a package leaves out (polars without Parquet)                                 | Upstream (Pyodide)      |
 | `node-builtins`     | Node modules beyond the spike's fs/path/buffer/process/url/util (`events`, `stream`, `zlib`, `module`, `http`) | Phase 2 Node API layer  |
 | `cjs-named-exports` | `import { x } from "cjs-package"`                                                                              | Phase 2 Node API layer  |

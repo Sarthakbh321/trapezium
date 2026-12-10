@@ -194,6 +194,7 @@ pub enum Expect {
 #[serde(rename_all = "kebab-case")]
 pub enum Gap {
     Shell,
+    ShellInstalls,
     PackageBins,
     ChildProcess,
     PyodideBuild,
@@ -204,8 +205,9 @@ pub enum Gap {
 }
 
 impl Gap {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Shell,
+        Self::ShellInstalls,
         Self::PackageBins,
         Self::ChildProcess,
         Self::PyodideBuild,
@@ -218,6 +220,7 @@ impl Gap {
     const fn id(self) -> &'static str {
         match self {
             Self::Shell => "shell",
+            Self::ShellInstalls => "shell-installs",
             Self::PackageBins => "package-bins",
             Self::ChildProcess => "child-process",
             Self::PyodideBuild => "pyodide-build",

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
-use trapezium_ipc::LockdownReport;
+use trapezium_ipc::{LockdownReport, PythonSetup, ShellRequest, ShellResult};
 use trapezium_pkg::pyodide::{Lock, LockPackage};
 use trapezium_pkg::{Fetch, HttpFetch, Installed, PkgError, npm, pyodide, pypi};
 use trapezium_vfs::{Kind, Limits, Vfs, VfsError};
@@ -47,6 +47,9 @@ pub const PYODIDE_ENV: &str = "TRAPEZIUM_PYODIDE_DIR";
 const SCRATCH_DIRS: &[&str] = &["/tmp"];
 /// How long starting Python may take, whatever `limits.timeout_s` says.
 const PYTHON_START_LIMIT: Duration = Duration::from_secs(120);
+/// How long past `limits.timeout_s` a script's worker is killed, if the script hasn't stopped
+/// itself by then.
+const SHELL_GRACE: Duration = Duration::from_secs(2);
 
 /// Why a sandbox call failed (`SandboxError.code` in Python and TypeScript).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
@@ -66,6 +69,8 @@ pub enum ErrorCode {
     Timeout,
     /// The sandbox was closed.
     Closed,
+    /// The shell interpreter failed (a bug in trapezium, not in the script).
+    ShellFailed,
     /// An unknown operation or malformed arguments (a binding bug).
     InvalidRequest,
     /// No such file or directory.
@@ -445,32 +450,11 @@ impl Sandbox {
         if self.python_started {
             return Ok(());
         }
-        if !self.config.runtimes.python.enabled {
-            return Err(SandboxError::new(
-                ErrorCode::RuntimeDisabled,
-                "Python is disabled (runtimes.python.enabled)",
-            ));
+        if let Some(e) = self.python_unavailable() {
+            return Err(e);
         }
-        if self.runtime.pyodide.is_none() {
-            return Err(SandboxError::new(
-                ErrorCode::RuntimeNotFound,
-                format!(
-                    "the Python runtime (Pyodide {PYODIDE_VERSION}) wasn't found (looked in \
-                     {PYODIDE_ENV} and the package's runtime/pyodide); reinstall the package"
-                ),
-            ));
-        }
-        let mut writable = vec![self.config.fs.cwd.clone()];
-        writable.extend(SCRATCH_DIRS.iter().map(|d| (*d).to_owned()));
-        let options = serde_json::json!({
-            "sitePackages": pypi::SITE_PACKAGES,
-            "writable": writable,
-            "cwd": self.config.fs.cwd,
-        });
+        let options = self.python_start_options()?;
         let script = format!("{INTERNAL}.startPython({options})");
-        self.worker_mut()?
-            .vfs_mut()
-            .create_dir_all(pypi::SITE_PACKAGES)?;
         let outcome =
             self.with_worker(PYTHON_START_LIMIT, |w| w.eval("[python-start].js", &script))?;
         if let Err(message) = outcome.result {
@@ -483,6 +467,145 @@ impl Sandbox {
         self.python_stale = false;
         self.pyodide_loaded = 0;
         Ok(())
+    }
+
+    /// What `startPython` is called with. Creates site-packages, which Python mounts.
+    fn python_start_options(&mut self) -> Result<serde_json::Value, SandboxError> {
+        let mut writable = vec![self.config.fs.cwd.clone()];
+        writable.extend(SCRATCH_DIRS.iter().map(|d| (*d).to_owned()));
+        self.worker_mut()?
+            .vfs_mut()
+            .create_dir_all(pypi::SITE_PACKAGES)?;
+        Ok(serde_json::json!({
+            "sitePackages": pypi::SITE_PACKAGES,
+            "writable": writable,
+            "cwd": self.config.fs.cwd,
+        }))
+    }
+
+    /// Why Python can't run, if it can't.
+    fn python_unavailable(&self) -> Option<SandboxError> {
+        if !self.config.runtimes.python.enabled {
+            return Some(SandboxError::new(
+                ErrorCode::RuntimeDisabled,
+                "Python is disabled (runtimes.python.enabled)",
+            ));
+        }
+        if self.runtime.pyodide.is_none() {
+            return Some(SandboxError::new(
+                ErrorCode::RuntimeNotFound,
+                format!(
+                    "the Python runtime (Pyodide {PYODIDE_VERSION}) wasn't found (looked in \
+                     {PYODIDE_ENV} and the package's runtime/pyodide); reinstall the package"
+                ),
+            ));
+        }
+        None
+    }
+
+    /// Run a bash script in the worker's shell ([ADR 0013]). The working directory, variables
+    /// and functions carry over to the next call until the worker restarts. `python` runs in the
+    /// sandbox's Python, in a fresh `__main__` with the script's arguments, stdin, directory and
+    /// exported variables.
+    ///
+    /// [ADR 0013]: https://github.com/Sarthakbh321/trapezium/blob/main/apps/docs-dev/content/docs/decisions/0013-shell-in-the-worker.mdx
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Timeout`] past `limits.timeout_s`, [`ErrorCode::WorkerFailed`],
+    /// [`ErrorCode::ShellFailed`], [`ErrorCode::Closed`]. A failing command is a nonzero
+    /// [`RunResult::exit_code`], not an `Err`.
+    pub fn shell(&mut self, script: &str) -> Result<RunResult, SandboxError> {
+        let start = self.clock.monotonic();
+        let python = self.python_setup()?;
+        let fixed_epoch = self
+            .config
+            .deterministic
+            .then(|| i64::try_from(epoch_ms(self.clock.wall()) / 1000).unwrap_or(i64::MAX));
+        let request = ShellRequest {
+            script: script.to_owned(),
+            cwd: self.config.fs.cwd.clone(),
+            env: self
+                .config
+                .env
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+            timeout_ms: self.config.limits.timeout_s.saturating_mul(1000),
+            output_bytes: self.config.limits.output_bytes,
+            fixed_epoch,
+            python,
+        };
+        // The worker stops the script at the limit itself; killing it is the backstop for a
+        // command that doesn't return (Python in an endless loop).
+        let limit = self.timeout() + SHELL_GRACE;
+        let outcome = self.with_worker(limit, |w| w.shell(&request))?;
+        let result: ShellResult = match &outcome.result {
+            Ok(value) => serde_json::from_value(value.clone()).map_err(|e| {
+                SandboxError::new(ErrorCode::WorkerFailed, format!("bad shell result: {e}"))
+            })?,
+            Err(message) => return Err(SandboxError::new(ErrorCode::ShellFailed, message.clone())),
+        };
+        if result.python_started {
+            self.python_started = true;
+            self.pyodide_loaded = 0;
+        }
+        if result.python_ready {
+            self.pyodide_loaded = self.pyodide_packages.len();
+            self.python_stale = false;
+        }
+        if result.timed_out {
+            return Err(SandboxError::new(
+                ErrorCode::Timeout,
+                format!(
+                    "the script took longer than {}s (limits.timeout_s) and was stopped; files \
+                     are kept",
+                    self.config.limits.timeout_s
+                ),
+            ));
+        }
+        if result.failed {
+            return Err(SandboxError::new(
+                ErrorCode::ShellFailed,
+                outcome.stderr.trim_end().to_owned(),
+            ));
+        }
+        let outcome = RunOutcome::Exit {
+            code: result.exit_code,
+            stdout: outcome.stdout,
+            stderr: outcome.stderr,
+        };
+        let duration = self.clock.monotonic().saturating_sub(start);
+        Ok(self.result(outcome, duration))
+    }
+
+    /// What a script's `python` commands need from this side.
+    fn python_setup(&mut self) -> Result<PythonSetup, SandboxError> {
+        if let Some(e) = self.python_unavailable() {
+            return Ok(PythonSetup {
+                unavailable: Some(e.message),
+                ..PythonSetup::default()
+            });
+        }
+        let start = if self.python_started {
+            None
+        } else {
+            Some(self.python_start_options()?)
+        };
+        let loaded = if self.python_started {
+            self.pyodide_loaded
+        } else {
+            0
+        };
+        Ok(PythonSetup {
+            unavailable: None,
+            start,
+            load: self.pyodide_packages[loaded..]
+                .iter()
+                .map(|p| p.name.clone())
+                .collect(),
+            invalidate_caches: self.python_stale,
+        })
     }
 
     /// Load the Pyodide packages installed since Python started (Pyodide's `loadPackage`, which

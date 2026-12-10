@@ -124,6 +124,17 @@ export class Sandbox implements AsyncDisposable {
     return { stdout: r.stdout, stderr: r.stderr, exitCode: r.exit_code, durationMs: r.duration_ms };
   }
 
+  /**
+   * Run a bash script in the working directory (`grep`, `sed`, `awk`, `jq`, pipes...). Runs in the
+   * sandbox, over its files. The working directory, variables and functions carry over to the next
+   * call; `python` runs in the sandbox's Python.
+   */
+  async shell(script: string): Promise<RunResult> {
+    const { ok } = await this.#call("shell", { script });
+    const r = ok as { stdout: string; stderr: string; exit_code: number; duration_ms: number };
+    return { stdout: r.stdout, stderr: r.stderr, exitCode: r.exit_code, durationMs: r.duration_ms };
+  }
+
   /** Run Python. Names persist between runs, like a notebook; top-level `await` works. */
   runPython(code: string): Promise<RunResult> {
     return this.run("python", code);

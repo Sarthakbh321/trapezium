@@ -3,7 +3,7 @@ title: Architecture overview
 description: A Rust core with thin Python/Node bindings, and a locked-down worker process running V8 and Pyodide over a virtual filesystem.
 ---
 
-<Callout type="info" title="Status">Mostly design. Implemented so far (phase 1 spike, closed): the engine (deno_core + Pyodide), the IPC protocol, the worker process, the Linux lockdown, the in-memory VFS (guest reads and writes), the npm and PyPI installers, the core of the Node API layer ([ADR 0009](/docs/decisions/0009-host-side-modules-and-installs)), and the public `Sandbox` API in both bindings ([ADR 0011](/docs/decisions/0011-public-sandbox-api)). See the [roadmap](/docs/roadmap). Open questions are tracked in [Research findings](/docs/research/findings).</Callout>
+<Callout type="info" title="Status">Mostly design. Implemented so far (phase 1 spike, closed): the engine (deno_core + Pyodide), the IPC protocol, the worker process, the Linux lockdown, the in-memory VFS (guest reads and writes), the shell ([ADR 0013](/docs/decisions/0013-shell-in-the-worker)), the npm and PyPI installers, the core of the Node API layer ([ADR 0009](/docs/decisions/0009-host-side-modules-and-installs)), and the public `Sandbox` API in both bindings ([ADR 0011](/docs/decisions/0011-public-sandbox-api)). See the [roadmap](/docs/roadmap). Open questions are tracked in [Research findings](/docs/research/findings).</Callout>
 
 ## The shape
 
@@ -13,7 +13,6 @@ flowchart TB
     B["Binding: PyO3 / napi-rs"] --> C
     subgraph C["trapezium core (Rust)"]
       VFS["Virtual filesystem (in-memory by default)"]
-      SH["Shell interpreter + builtins"]
       PKG["Package installer (npm, PyPI, Pyodide)"]
       POL["Policy engine: config, limits, network, audit"]
     end
@@ -23,6 +22,7 @@ flowchart TB
     V8["V8 isolate (deno_core)"]
     V8 --> JS["JS/TS guest + Node API layer"]
     V8 --> PY["Pyodide (CPython 3.14 in WASM) guest"]
+    SH["Shell: bashkit on its own thread"] --> PY
   end
 ```
 
@@ -38,10 +38,10 @@ needs only a tiny syscall set, which we enforce with an OS filter that needs no 
 | **Bindings** (`bindings/python`, `bindings/node`) | Idiomatic API (sync and async in Python, async in Node). No logic | Generated types from one schema. Parity enforced by the conformance suite |
 | **Core** | Sandbox lifecycle, worker pool, policy, audit events | Single source of truth for behaviour |
 | **VFS** | POSIX-like virtual filesystem, in memory by default: inodes, symlinks, permissions, quotas | Optional overlay over a host dir (read-only by default). Export/import as tar |
-| **Shell** | Bash-compatible parser and interpreter: pipes, redirects, globbing, env, `&&`/`||`, subshells | Builtins: coreutils-style tools implemented in Rust. `python`, `node`, `npx`, `pip`, `npm` route to guests and the installer |
+| **Shell** | bash scripts with [bashkit](https://github.com/everruns/bashkit): pipes, redirects, globbing, heredocs, `&&`/`||`, functions, about 160 commands (`grep`, `sed`, `awk`, `jq`, `find`...) | Runs in the worker on its own thread ([ADR 0013](/docs/decisions/0013-shell-in-the-worker)). Its files are host calls; `python` runs in the worker's Pyodide. `pip`/`npm` and `node` from scripts come next |
 | **Package installer** | Resolves and fetches npm tarballs, PyPI wheels and Pyodide packages into the VFS | Runs on the host, never runs install scripts, verifies hashes, uses a content-addressed cache |
 | **Engine** | V8 via `deno_core`, our own ops, the Node API layer over the VFS, the Pyodide host | We don't use `deno_runtime`/`ext/node` wholesale, because they call the real OS ([ADR 0004](/docs/decisions/0004-deno-core-own-ops)) |
-| **Worker** | Spawned binary: applies OS lockdown, then runs the engine | One worker per sandbox (default). Pre-warmed pool for latency |
+| **Worker** | Spawned binary: starts the engine and the shell thread, applies OS lockdown, then runs guest code and scripts | One worker per sandbox (default). Pre-warmed pool for latency |
 | **OS lockdown** | Linux: seccomp-bpf allowlist + `no_new_privs` + Landlock (when available) + rlimits. macOS: Seatbelt deny-all. Windows: restricted token + job object + AppContainer | Needs no privileges. Verified working under Docker's default seccomp profile and Kubernetes `restricted` Pod Security ([findings](/docs/research/findings)) |
 | **Native backend** (later, opt-in) | Real binaries in namespaces + tmpfs root | Only where user namespaces are allowed. Never selected automatically |
 
@@ -51,14 +51,20 @@ needs only a tiny syscall set, which we enforce with an OS filter that needs no 
 sequenceDiagram
   participant App
   participant Core
-  participant Worker
+  participant Main as Worker main thread
+  participant Shell as Worker shell thread
   App->>Core: shell("cat data.csv | python analyze.py")
-  Core->>Core: parse → pipeline [builtin cat] | [guest python]
-  Core->>Core: cat reads /workspace/data.csv from VFS
-  Core->>Worker: run python analyze.py (stdin = cat output)
-  Worker->>Core: op fs.open("/workspace/analyze.py")
-  Core-->>Worker: bytes (policy-checked)
-  Worker-->>Core: stdout chunks, exit code
+  Core->>Main: Shell request (script, session settings, Python setup)
+  Main->>Shell: run the script
+  Shell->>Main: read /workspace/data.csv
+  Main->>Core: host call read_file (checked against the VFS)
+  Core-->>Main: bytes
+  Main-->>Shell: bytes
+  Shell->>Main: python analyze.py (stdin = cat's output)
+  Main->>Main: Pyodide runs analyze.py (its file reads are host calls too)
+  Main-->>Shell: stdout, exit code
+  Shell-->>Main: script done
+  Main-->>Core: stdout, stderr, exit code
   Core-->>App: { stdout, stderr, exitCode, durationMs }
 ```
 
@@ -67,7 +73,7 @@ sequenceDiagram
 - **JS/TS:** runs directly in V8 with JIT. TS is type-stripped on the host side by swc. ESM and CJS
   resolution happens over the VFS `node_modules`. `node:*` built-ins are implemented on our ops
   (fs, path, buffer, events, stream, url, util, crypto, timers, process-lite).
-  `child_process` routes to the trapezium shell.
+  `child_process` will route to the sandbox's shell.
 - **Python:** Pyodide 314.x (CPython 3.14), with ~285 prebuilt packages including numpy, pandas,
   scipy, scikit-learn, matplotlib, Pillow, pyarrow, polars, duckdb and lxml. `install` takes what Pyodide
   builds from its `pyodide-lock.json` and pure-Python wheels from PyPI, resolved and hash-checked on
@@ -94,7 +100,8 @@ sb.fs.stat(path); sb.fs.exists(path); sb.fs.mkdir(path)
 sb.fs.remove(path, recursive=True); sb.fs.rename(src, dst)
 ```
 
-Still planned: `sb.shell(...)`, streaming reads for large outputs (`sb.fs.open_read`), and whole
+Scripts: `sb.shell("grep -rn TODO src | wc -l")` runs bash over the same files
+([ADR 0013](/docs/decisions/0013-shell-in-the-worker)). Still planned: streaming reads for large outputs (`sb.fs.open_read`), and whole
 trees as tar (`sb.fs.export_tar`, `sb.fs.import_tar`).
 
 - Writing to the real disk is the host code's choice (`open(...).write(pdf)`), or an explicit

@@ -1,0 +1,380 @@
+//! trapezium's shell: [bashkit](https://github.com/everruns/bashkit)'s bash interpreter and
+//! commands, run inside the locked-down worker ([ADR 0013]).
+//!
+//! bashkit is async and runs on its own thread, a [`ShellThread`] started before the worker locks
+//! itself down (no threads can be created after). The worker's main thread owns the engine and the
+//! channel to the host, so it serves the shell: every filesystem operation and every command the
+//! worker provides (`python`...) is a closure the shell thread sends to the thread that called
+//! [`ShellThread::run`], which runs it against the [`Host`] and sends the result back. Filesystem
+//! operations become the same host calls guest code makes, so the shell sees exactly the files
+//! guests see and the host checks every access.
+//!
+//! [ADR 0013]: ../../apps/docs-dev/content/docs/decisions/0013-shell-in-the-worker.mdx
+
+#![forbid(unsafe_code)]
+
+mod fs;
+
+use std::collections::HashMap;
+use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use bashkit::{
+    Bash, Builtin, BuiltinContext, BuiltinRegistry, Error, ExecResult, ExecutionLimits,
+    LimitExceeded, SessionLimits, async_trait,
+};
+use trapezium_ipc::{Call, CallError, Reply};
+
+/// Stack for the shell thread.
+const STACK_BYTES: usize = 16 << 20;
+
+/// What a script can reach.
+pub trait Host {
+    /// A filesystem request, answered like a guest's.
+    ///
+    /// # Errors
+    ///
+    /// The host's [`CallError`].
+    fn call(&mut self, call: Call, body: &[u8]) -> Result<(Reply, Vec<u8>), CallError>;
+
+    /// Run one of the [`ShellOptions::commands`] (`python`...). `None` stops the whole script:
+    /// the host keeps the reason.
+    fn command(&mut self, call: CommandCall) -> Option<CommandOutput>;
+}
+
+/// A host command as the script called it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandCall {
+    /// The command name, then its arguments.
+    pub argv: Vec<String>,
+    pub stdin: Vec<u8>,
+    /// The script's working directory.
+    pub cwd: String,
+    /// The exported variables.
+    pub env: HashMap<String, String>,
+}
+
+/// What a host command printed and returned.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CommandOutput {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub exit_code: i32,
+}
+
+/// How the shell session starts. Used by the first [`ShellThread::run`]; the session (working
+/// directory, variables, functions) then carries over between runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShellOptions {
+    pub cwd: String,
+    /// The initial (exported) environment.
+    pub env: Vec<(String, String)>,
+    /// Commands the host runs ([`Host::command`]) in place of bashkit's own.
+    pub commands: Vec<String>,
+    /// How long one run may take.
+    pub timeout: Duration,
+    /// Cap on each of stdout and stderr.
+    pub output_bytes: usize,
+    /// `date` sees this time (seconds since the Unix epoch) instead of the clock.
+    pub fixed_epoch: Option<i64>,
+}
+
+/// The result of a script.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Output {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub exit_code: i32,
+}
+
+/// Why a run stopped without a result.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ShellError {
+    /// The script passed [`ShellOptions::timeout`].
+    #[error("the script took longer than {0:?}")]
+    Timeout(Duration),
+    /// [`Host::command`] returned `None`; the host knows why.
+    #[error("the host stopped the script")]
+    Stopped,
+    /// The interpreter failed (a bug in it, not in the script).
+    #[error("the shell failed: {0}")]
+    Internal(String),
+}
+
+/// Work for the serving thread, sent from the shell thread.
+type Job = Box<dyn FnOnce(&mut dyn Host) + Send>;
+
+/// The shell thread's way back to the serving thread. Set only while a run is in progress.
+#[derive(Clone, Default)]
+struct Link {
+    sender: Arc<Mutex<Option<Sender<Job>>>>,
+}
+
+impl Link {
+    /// Run `f` against the host on the serving thread and wait for its result. `None` outside a
+    /// run, or if the serving side is gone.
+    fn call<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut dyn Host) -> T + Send + 'static,
+    ) -> Option<T> {
+        let sender = self.sender.lock().ok()?.clone()?;
+        let (tx, rx) = mpsc::sync_channel(1);
+        let job: Job = Box::new(move |host| {
+            let _ = tx.send(f(host));
+        });
+        sender.send(job).ok()?;
+        rx.recv().ok()
+    }
+
+    fn set(&self, sender: Option<Sender<Job>>) {
+        if let Ok(mut slot) = self.sender.lock() {
+            *slot = sender;
+        }
+    }
+}
+
+struct Request {
+    script: String,
+    options: ShellOptions,
+    jobs: Sender<Job>,
+    done: SyncSender<Result<Output, ShellError>>,
+}
+
+/// The thread a shell session runs on. Start it before the process locks itself down.
+#[derive(Debug)]
+pub struct ShellThread {
+    requests: Option<Sender<Request>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl ShellThread {
+    /// Start the thread (and its async runtime). The session itself starts on the first run.
+    ///
+    /// # Errors
+    ///
+    /// If the thread or the runtime can't be created.
+    pub fn spawn() -> std::io::Result<Self> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?;
+        let (requests, incoming) = mpsc::channel::<Request>();
+        let thread = std::thread::Builder::new()
+            .name("trapezium-shell".into())
+            .stack_size(STACK_BYTES)
+            .spawn(move || serve_requests(&runtime, &incoming))?;
+        Ok(Self {
+            requests: Some(requests),
+            thread: Some(thread),
+        })
+    }
+
+    /// Run `script` on the shell thread, serving its requests against `host` on this thread until
+    /// it's done. A syntax error, a failing command or a shell limit (loop iterations, output
+    /// size...) is a nonzero exit code with the message on stderr, as in bash.
+    ///
+    /// # Errors
+    ///
+    /// [`ShellError::Timeout`], [`ShellError::Stopped`] or [`ShellError::Internal`].
+    pub fn run(
+        &self,
+        script: &str,
+        options: &ShellOptions,
+        host: &mut dyn Host,
+    ) -> Result<Output, ShellError> {
+        let gone = || ShellError::Internal("the shell thread is gone".into());
+        let (jobs, incoming_jobs) = mpsc::channel::<Job>();
+        let (done, result) = mpsc::sync_channel(1);
+        self.requests
+            .as_ref()
+            .ok_or_else(gone)?
+            .send(Request {
+                script: script.to_owned(),
+                options: options.clone(),
+                jobs,
+                done,
+            })
+            .map_err(|_| gone())?;
+        // Ends when the shell thread hangs up at the end of the run.
+        for job in incoming_jobs {
+            job(host);
+        }
+        result.recv().map_err(|_| gone())?
+    }
+}
+
+impl Drop for ShellThread {
+    fn drop(&mut self) {
+        self.requests.take();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// A session on the shell thread.
+struct Session {
+    bash: Bash,
+    options: ShellOptions,
+    link: Link,
+    /// Set when a host command stopped the script.
+    stopped: Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
+}
+
+fn serve_requests(runtime: &tokio::runtime::Runtime, incoming: &Receiver<Request>) {
+    let mut session: Option<Session> = None;
+    for request in incoming {
+        if session
+            .as_ref()
+            .is_none_or(|s| s.options != request.options)
+        {
+            session = Some(Session::new(request.options.clone()));
+        }
+        let Some(s) = session.as_mut() else {
+            continue;
+        };
+        s.stopped.store(false, Ordering::SeqCst);
+        s.cancel.store(false, Ordering::SeqCst);
+        s.link.set(Some(request.jobs));
+        let run = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            runtime.block_on(s.bash.exec(&request.script))
+        }));
+        // Hang up: the serving loop ends once no request can arrive.
+        s.link.set(None);
+        let result = match run {
+            Ok(result) => s.outcome(result),
+            Err(_) => {
+                // The interpreter may be in any state: start the next run with a new session.
+                session = None;
+                Err(ShellError::Internal("the interpreter panicked".into()))
+            }
+        };
+        let _ = request.done.send(result);
+    }
+}
+
+impl Session {
+    fn new(options: ShellOptions) -> Self {
+        let link = Link::default();
+        let stopped = Arc::new(AtomicBool::new(false));
+        let registry = BuiltinRegistry::new();
+        let limits = ExecutionLimits::new()
+            .timeout(options.timeout)
+            .max_stdout_bytes(options.output_bytes)
+            .max_stderr_bytes(options.output_bytes);
+        let mut builder = Bash::builder()
+            .fs(Arc::new(fs::HostFs::new(link.clone())))
+            .cwd(&options.cwd)
+            .limits(limits)
+            // Each run has its own limits; a long session isn't capped as a whole.
+            .session_limits(SessionLimits::unlimited())
+            .username("user")
+            .hostname("sandbox")
+            .builtin_registry(registry.clone());
+        for (key, value) in &options.env {
+            builder = builder.env(key, value);
+        }
+        if let Some(epoch) = options.fixed_epoch {
+            builder = builder.fixed_epoch(epoch);
+        }
+        let bash = builder.build();
+        let cancel = bash.cancellation_token();
+        for name in &options.commands {
+            registry.insert(
+                name.clone(),
+                Arc::new(HostCommand {
+                    name: name.clone(),
+                    link: link.clone(),
+                    stopped: Arc::clone(&stopped),
+                    cancel: Arc::clone(&cancel),
+                }),
+            );
+        }
+        Self {
+            bash,
+            options,
+            link,
+            stopped,
+            cancel,
+        }
+    }
+
+    fn outcome(&self, result: bashkit::Result<ExecResult>) -> Result<Output, ShellError> {
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err(ShellError::Stopped);
+        }
+        match result {
+            Ok(r) => Ok(Output {
+                stdout: r.stdout.into_bytes(),
+                stderr: r.stderr.into_bytes(),
+                exit_code: r.exit_code,
+            }),
+            Err(Error::ResourceLimit(LimitExceeded::Timeout(_)) | Error::Cancelled) => {
+                Err(ShellError::Timeout(self.options.timeout))
+            }
+            Err(Error::Parse {
+                message,
+                line,
+                column,
+            }) => Ok(failed(
+                2,
+                if line > 0 {
+                    format!("sh: line {line}, column {column}: syntax error: {message}\n")
+                } else {
+                    format!("sh: syntax error: {message}\n")
+                },
+            )),
+            Err(e @ (Error::ResourceLimit(_) | Error::Execution(_) | Error::CommandFailure(_))) => {
+                Ok(failed(1, format!("sh: {e}\n")))
+            }
+            Err(e) => Err(ShellError::Internal(e.to_string())),
+        }
+    }
+}
+
+fn failed(exit_code: i32, stderr: String) -> Output {
+    Output {
+        stdout: Vec::new(),
+        stderr: stderr.into_bytes(),
+        exit_code,
+    }
+}
+
+/// A command the host runs (`python`...).
+struct HostCommand {
+    name: String,
+    link: Link,
+    stopped: Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
+}
+
+#[async_trait]
+impl Builtin for HostCommand {
+    async fn execute(&self, ctx: BuiltinContext<'_>) -> bashkit::Result<ExecResult> {
+        let mut argv = vec![self.name.clone()];
+        argv.extend(ctx.args.iter().cloned());
+        let call = CommandCall {
+            argv,
+            stdin: ctx.stdin.map(|s| s.as_bytes().to_vec()).unwrap_or_default(),
+            cwd: ctx.cwd.to_string_lossy().into_owned(),
+            env: ctx.env.clone(),
+        };
+        match self.link.call(move |host| host.command(call)).flatten() {
+            Some(out) => Ok(ExecResult {
+                stdout: out.stdout.into(),
+                stderr: out.stderr.into(),
+                exit_code: out.exit_code,
+                ..ExecResult::default()
+            }),
+            None => {
+                self.stopped.store(true, Ordering::SeqCst);
+                self.cancel.store(true, Ordering::SeqCst);
+                Err(Error::Cancelled)
+            }
+        }
+    }
+}

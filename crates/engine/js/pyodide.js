@@ -313,6 +313,102 @@ async def run(code):
     finally:
         sys.stdout.flush()
         sys.stderr.flush()
+
+# Directories whose modules a shell command's run drops afterwards (the sandbox's own files), so
+# the next \`python\` sees edits as a new process would. Installed and standard modules stay loaded.
+USER_DIRS = ()
+
+# Our own frames and runpy's are left out of tracebacks.
+_HIDDEN = {"<exec>", "<frozen runpy>"}
+
+def _print_traceback(e):
+    import runpy
+    tb = e.__traceback__
+    while tb is not None and (
+        tb.tb_frame.f_code.co_filename in _HIDDEN
+        or tb.tb_frame.f_code.co_filename == runpy.__file__
+    ):
+        tb = tb.tb_next
+    traceback.print_exception(type(e), e, tb)
+
+# Options that change nothing here.
+_IGNORED = {"-u", "-B", "-E", "-s", "-S", "-I", "-q", "-O", "-OO", "-b", "-d", "-v"}
+
+def run_command(request):
+    """\`python ...\` from the shell: request is JSON {argv, stdin, cwd, env}. Returns the exit code."""
+    import builtins, io, json, os, runpy
+    req = json.loads(request)
+    args = list(req["argv"][1:])
+    saved = (sys.argv, sys.stdin, dict(os.environ), os.getcwd(), list(sys.path), set(sys.modules))
+    try:
+        os.chdir(req["cwd"])
+        os.environ.clear()
+        os.environ.update(req["env"])
+        sys.stdin = io.StringIO(req["stdin"])
+        kind = value = None
+        while args and args[0].startswith("-") and args[0] != "-":
+            opt = args.pop(0)
+            if opt in ("-c", "-m"):
+                if not args:
+                    print(f"Argument expected for the {opt} option", file=sys.stderr)
+                    return 2
+                kind, value = opt, args.pop(0)
+                break
+            if opt in ("-V", "--version"):
+                print("Python " + sys.version.split()[0])
+                return 0
+            if opt in ("-W", "-X"):
+                if args:
+                    args.pop(0)
+                continue
+            if opt in _IGNORED or opt.startswith(("-W", "-X")):
+                continue
+            print(f"unknown option {opt}", file=sys.stderr)
+            return 2
+        if kind is None:
+            if args and args[0] != "-":
+                kind, value = "file", args.pop(0)
+            else:
+                kind, value = "-c", sys.stdin.read()
+                args = args[1:]
+        if kind == "-c":
+            sys.argv = ["-c", *args]
+            sys.path.insert(0, "")
+            main = {"__name__": "__main__", "__builtins__": builtins}
+            exec(compile(value, "<string>", "exec"), main)
+        elif kind == "-m":
+            sys.argv = [value, *args]
+            sys.path.insert(0, os.getcwd())
+            runpy.run_module(value, run_name="__main__", alter_sys=True)
+        else:
+            path = os.path.abspath(value)
+            if not os.path.exists(path):
+                print(f"python: can't open file {path!r}: [Errno 2] No such file or directory", file=sys.stderr)
+                return 2
+            sys.argv = [value, *args]
+            sys.path.insert(0, os.path.dirname(path))
+            runpy.run_path(path, run_name="__main__")
+        return 0
+    except SystemExit as e:
+        return _exit_code(e)
+    except BaseException as e:
+        _print_traceback(e)
+        return 1
+    finally:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        argv, stdin, environ, cwd, path, modules = saved
+        sys.argv, sys.stdin, sys.path[:] = argv, stdin, path
+        os.environ.clear()
+        os.environ.update(environ)
+        try:
+            os.chdir(cwd)
+        except OSError:
+            pass
+        for name in set(sys.modules) - modules:
+            file = getattr(sys.modules[name], "__file__", None) or ""
+            if file.startswith(tuple(USER_DIRS)):
+                del sys.modules[name]
 `;
 
 // Start Pyodide with the VFS mounted: `writable` directories read-write, `sitePackages` read-only
@@ -324,12 +420,13 @@ export async function startPython({ sitePackages, writable, cwd }) {
   mountVfs(pyodide, sitePackages, sitePackages, { readOnly: true });
   const module = pyodide.runPython("import types; types.ModuleType('_trapezium')");
   pyodide.runPython(RUNNER, { globals: module.__dict__ });
+  module.USER_DIRS = pyodide.toPy(writable.map((dir) => `${dir.replace(/\/$/, "")}/`));
   const sys = pyodide.pyimport("sys");
   sys.modules.set("_trapezium", module);
   pyodide.runPython(
     `import os, site; site.addsitedir(${JSON.stringify(sitePackages)}); os.chdir(${JSON.stringify(cwd)})`,
   );
-  python = { pyodide, run: module.run };
+  python = { pyodide, run: module.run, runCommand: module.run_command };
 }
 
 // Run Python `code`; resolves to its exit code. `invalidateCaches` after packages were installed.
@@ -337,6 +434,13 @@ export async function runPython(code, { invalidateCaches = false } = {}) {
   if (!python) throw new Error("Python has not been started");
   if (invalidateCaches) python.pyodide.runPython("import importlib; importlib.invalidate_caches()");
   return await python.run(code);
+}
+
+// Run `python ...` for the shell: `request` is `{ argv, stdin, cwd, env }`. Returns its exit code.
+export function runPythonCommand(request, { invalidateCaches = false } = {}) {
+  if (!python) throw new Error("Python has not been started");
+  if (invalidateCaches) python.pyodide.runPython("import importlib; importlib.invalidate_caches()");
+  return python.runCommand(JSON.stringify(request));
 }
 
 // Load Pyodide packages by lock name (with `loadPackage`, which also sets up their shared

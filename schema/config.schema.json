@@ -489,6 +489,11 @@
           "type": "string"
         },
         {
+          "const": "shell_failed",
+          "description": "The shell interpreter failed (a bug in trapezium, not in the script).",
+          "type": "string"
+        },
+        {
           "const": "invalid_request",
           "description": "An unknown operation or malformed arguments (a binding bug).",
           "type": "string"

@@ -11,4 +11,4 @@ steps:
     stdout:
       contains: ["name", "ada", "91"]
 expect:
-  gap: [shell]
+  gap: [shell-installs]

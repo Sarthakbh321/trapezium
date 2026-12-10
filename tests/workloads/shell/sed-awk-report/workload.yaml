@@ -18,5 +18,4 @@ steps:
         east 100.00
         north 60.00
         south 67.50
-expect:
-  gap: [shell]
+expect: supported

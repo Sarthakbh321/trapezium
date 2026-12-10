@@ -1,0 +1,23 @@
+[package]
+name = "trapezium-shell"
+description = "trapezium shell: a bounded, bash-compatible interpreter and its commands over the virtual filesystem."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bashkit = { version = "0.23.0", default-features = false, features = ["jq"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt"] }
+trapezium-ipc = { version = "0.0.0", path = "../ipc" }
+
+[dev-dependencies]
+pretty_assertions = "1.4.1"
+trapezium-core = { path = "../core" }
+trapezium-vfs = { path = "../vfs" }

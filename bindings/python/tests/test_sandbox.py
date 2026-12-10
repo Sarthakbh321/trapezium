@@ -66,6 +66,16 @@ def test_guest_errors_are_exit_codes(sb: Sandbox) -> None:
     assert "boom" in r.stderr
 
 
+def test_shell_scripts_share_the_files_and_keep_their_session(sb: Sandbox) -> None:
+    sb.fs.write("logs/app.log", "x ERROR a\nx INFO b\nx ERROR c\n")
+    r = sb.shell("mkdir -p out && grep -c ERROR logs/app.log > out/n.txt && cd out && export N=1")
+    assert (r.stdout, r.stderr, r.exit_code) == ("", "", 0)
+    assert sb.fs.read_text("out/n.txt") == "2\n"
+    r = sb.shell("pwd; echo $N; cat n.txt; false")
+    assert (r.stdout, r.exit_code) == ("/workspace/out\n1\n2\n", 1)
+    sb.shell("cd /workspace")
+
+
 @pytest.mark.skipif(not HAVE_PYTHON, reason="run `pnpm pyodide:fetch`, then `pnpm build:native`")
 def test_python_keeps_state_between_runs(sb: Sandbox) -> None:
     sb.fs.write("nums.txt", "1\n2\n3\n")

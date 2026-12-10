@@ -69,6 +69,8 @@ refuses to use it unless config says otherwise.
 4. Host paths, env and network are opt-in, item by item, never via wildcards by default.
 5. Package installs never execute install scripts (`postinstall`, `setup.py`). Only prebuilt wheels and tarballs are used. Every artifact must match the hash its registry published (npm SHA-512 integrity, PyPI SHA-256, the SHA-256 in Pyodide's `pyodide-lock.json`), or it's refused. Pyodide loads its packages only from the host's asset store and can't fetch URLs, so a guest can load only files the host has verified. Archive entries are confined to their package directory: absolute paths, `..` and links are refused or skipped.
 
+6. Everything that interprets guest-controlled input runs in the worker, behind the lockdown: guest code, and since [ADR 0013](/docs/decisions/0013-shell-in-the-worker) the shell (bashkit). The host only answers host calls and installs. The shell's files are the same host calls guest code makes, so the same checks and VFS limits apply.
+
 ## Network
 
 - **Guest network:** off by default. When enabled, guest `fetch`/sockets become ops that run on the host
@@ -79,7 +81,7 @@ refuses to use it unless config says otherwise.
 
 ## Change rules for security-critical code
 
-Paths: `crates/worker`, `crates/lockdown-*`, `crates/core/src/policy`, `crates/core/src/calls.rs`,
+Paths: `crates/worker`, `crates/shell`, `crates/lockdown-*`, `crates/core/src/policy`, `crates/core/src/calls.rs`,
 `crates/ipc`, `crates/pkg`, `crates/vfs`. The VFS and the host-call handlers take guest-controlled
 writes, and the host parses guest-written files (module resolution, TypeScript), so those calls
 contain panics. Fuzzed by the `host_calls` target.

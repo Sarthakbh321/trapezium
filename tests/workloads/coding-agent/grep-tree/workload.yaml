@@ -27,5 +27,4 @@ steps:
   - sh: grep -rl TODO --include='*.ts' . | wc -l
     stdout:
       contains: ["2"]
-expect:
-  gap: [shell]
+expect: supported

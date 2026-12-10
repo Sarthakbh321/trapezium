@@ -118,6 +118,12 @@ struct RunArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ShellArgs {
+    script: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct InstallArgs {
     #[serde(default)]
     npm: Vec<String>,
@@ -163,6 +169,7 @@ fn dispatch(sb: &mut Sandbox, op: &str, args: &str, data: Vec<u8>) -> Result<Don
             let a: RunArgs = parse(op, args)?;
             value(sb.run(a.language, &a.code)?)
         }
+        "shell" => value(sb.shell(&parse::<ShellArgs>(op, args)?.script)?),
         "install" => {
             let a: InstallArgs = parse(op, args)?;
             value(sb.install(&a.npm, &a.pypi)?)

@@ -10,5 +10,4 @@ steps:
         /workspace/src/app
         dev
         hi
-expect:
-  gap: [shell]
+expect: supported

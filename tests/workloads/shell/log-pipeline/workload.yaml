@@ -13,5 +13,4 @@ steps:
     stdout:
       # uniq -c pads the counts, so match the lines rather than the bytes.
       contains: ["2 db timeout\n", "1 disk full\n"]
-expect:
-  gap: [shell]
+expect: supported

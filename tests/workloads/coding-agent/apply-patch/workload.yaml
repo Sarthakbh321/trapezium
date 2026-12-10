@@ -23,5 +23,4 @@ steps:
       print("fixed")
     stdout:
       contains: ["fixed"]
-expect:
-  gap: [shell]
+expect: supported

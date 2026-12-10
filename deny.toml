@@ -19,6 +19,8 @@ yanked = "deny"
 ignore = [
   # `paste` (proc-macro, build time only) is unmaintained; it comes in through `v8` (deno_core).
   { id = "RUSTSEC-2024-0436", reason = "build-time proc-macro via v8; no runtime code" },
+  # `chrono` is unmaintained (no known vulnerability); bashkit uses it for `date`.
+  { id = "RUSTSEC-2026-0543", reason = "unmaintained, not vulnerable; via bashkit (shell `date`)" },
 ]
 
 [licenses]
@@ -45,6 +47,8 @@ exceptions = [
   { crate = "cooked-waker", allow = ["MPL-2.0"] }, # via deno_core
   { crate = "version-ranges", allow = ["MPL-2.0"] }, # via pep508_rs
   # Mozilla's CA certificates as data; CDLA-Permissive-2.0 is a permissive data licence.
+  # The bzip2 licence is BSD-style (permissive), for a pure-Rust port of libbzip2.
+  { crate = "libbz2-rs-sys", allow = ["bzip2-1.0.6"] }, # via bashkit (shell archives)
   { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }, # via ureq
 ]
 

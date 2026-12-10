@@ -13,8 +13,11 @@ use std::sync::Arc;
 use trapezium_engine::{AssetSource, Engine, EngineError, HostCalls};
 use trapezium_ipc::{
     Call, CallError, ErrorCode, Frame, HostMsg, IpcError, LockdownReport, PROTOCOL_VERSION, Reply,
-    WorkerMsg, read_frame, write_frame,
+    ShellRequest, WorkerMsg, read_frame, write_frame,
 };
+use trapezium_shell::ShellThread;
+
+mod shell;
 
 #[derive(Debug, thiserror::Error)]
 enum WorkerError {
@@ -22,6 +25,8 @@ enum WorkerError {
     Ipc(#[from] IpcError),
     #[error(transparent)]
     Engine(#[from] EngineError),
+    #[error("failed to start the shell thread: {0}")]
+    Shell(std::io::Error),
 }
 
 struct Channel {
@@ -140,10 +145,12 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
         channel: Rc::clone(channel),
         next_id: Rc::new(Cell::new(0)),
     };
-    let mut engine = Engine::new(host.clone(), host)?;
+    let mut engine = Engine::new(host.clone(), host.clone())?;
     // Load and cache the time zone now: libc and V8 read zoneinfo files lazily, which the
     // locked-down worker can't open.
     engine.eval("trapezium:warmup", "new Date(0).toString()".to_owned())?;
+    // The shell's thread: none can be created once the worker is locked down.
+    let shell = ShellThread::spawn().map_err(WorkerError::Shell)?;
     let report = lockdown();
     channel.borrow_mut().send(
         &WorkerMsg::Ready {
@@ -202,6 +209,18 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                     result,
                     stdout: out.stdout,
                     stderr: out.stderr,
+                };
+                channel.borrow_mut().send(&done, &[])?;
+            }
+            HostMsg::Shell { id } => {
+                let done = match serde_json::from_slice::<ShellRequest>(&frame.body) {
+                    Ok(request) => shell::run(&shell, &request, &host, &mut engine, id),
+                    Err(e) => WorkerMsg::EvalDone {
+                        id,
+                        result: Err(format!("malformed shell request: {e}")),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    },
                 };
                 channel.borrow_mut().send(&done, &[])?;
             }
