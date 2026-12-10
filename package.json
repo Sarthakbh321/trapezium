@@ -29,7 +29,7 @@
     "format:check": "biome format . && cargo fmt --all --check && uv run --no-sync ruff format --check",
     "typecheck": "turbo run typecheck --output-logs=errors-only",
     "fix": "biome check --write . && cargo fmt --all && uv run --no-sync ruff format && uv run --no-sync ruff check --fix",
-    "security": "gitleaks git --redact --no-banner && pnpm audit && cargo deny check && uv run --no-sync pip-audit --skip-editable && uv run --no-sync zizmor .github/workflows",
+    "security": "gitleaks git --redact --no-banner && pnpm audit && cargo deny check && uv run --no-sync pip-audit --skip-editable && actionlint && uv run --no-sync zizmor .github/workflows",
     "docs:dev": "pnpm --filter @trapezium/docs-dev dev",
     "docs:user": "pnpm --filter @trapezium/docs dev",
     "docs:build": "turbo run build --filter=@trapezium/docs --filter=@trapezium/docs-dev",

@@ -42,7 +42,7 @@ Run from the repo root with Node from `.nvmrc` (`nvm use`).
 | `pnpm fuzz <target>`               | Fuzz a target for 60 s (`FUZZ_RUNS=N` = deterministic PR mode). See `fuzz/README.md`         |
 | `pnpm gen`                         | Regenerate schema, config types and the fixture registry lock (`cargo xtask gen`)            |
 | `pnpm workloads`                   | Validate the workload corpus (`tests/workloads`) and print the support summary               |
-| `pnpm security`                    | gitleaks, `pnpm audit`, `cargo deny`, pip-audit, zizmor                                      |
+| `pnpm security`                    | gitleaks, `pnpm audit`, `cargo deny`, pip-audit, actionlint, zizmor                          |
 | `pnpm format`                      | Format everything (biome, rustfmt, ruff). `format:check` only checks                         |
 | `pnpm fix`                         | Format, then auto-fix lint (biome, rustfmt, ruff)                                            |
 | `pnpm docs:dev` / `pnpm docs:user` | Developer docs (:4322) / user docs (:4321)                                                   |

@@ -178,8 +178,8 @@ jobs:
       # fuzz/rust-toolchain.toml pins the nightly; rustup installs it on first use there.
       - run: rustup show active-toolchain || rustup toolchain install
         working-directory: fuzz
+      # No guard here: the fuzz workspace doesn't build v8.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: scripts/ci-v8-cache-guard.sh # see the script: rust-cache drops librusty_v8.a
         with:
           workspaces: fuzz
       - run: cargo install cargo-fuzz --version 0.13.2 --locked
@@ -204,7 +204,7 @@ jobs:
           fetch-depth: 0 # gitleaks scans the whole history
       - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
-          tool: cargo-deny@0.20.2
+          tool: cargo-deny@0.20.2,actionlint@1.7.12
       - name: Install gitleaks (checksum-verified)
         env:
           GITLEAKS_VERSION: 8.30.1

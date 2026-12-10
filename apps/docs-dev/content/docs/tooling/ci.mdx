@@ -21,9 +21,9 @@ target for later phases.
 | **size** | Linux, macOS | Release worker + Pyodide core: `scripts/measure-size.sh` writes installed and compressed sizes to the job summary and fails above 60 MB compressed |
 | **coverage** | Linux | `pnpm coverage`: cargo-llvm-cov, vitest v8, coverage.py. Each fails below 90% lines. Reports are uploaded as an artifact. Code that runs after lockdown (`crates/lockdown-linux`, the worker binary) can't write coverage profiles, so it's excluded here and verified by the escape tests and the **lockdown** job |
 | **fuzz** | Linux | `FUZZ_RUNS=1000000 scripts/fuzz.sh <target>`: fixed seed and run count, so it is deterministic. Crashes are uploaded |
-| **supply-chain** | Linux | `pnpm security`: gitleaks (full history), pnpm audit, cargo-deny, pip-audit, zizmor |
+| **supply-chain** | Linux | `pnpm security`: gitleaks (full history), pnpm audit, cargo-deny, pip-audit, actionlint (workflow syntax), zizmor (workflow security) |
 
-Tool binaries are pinned: actions by SHA, cargo tools by version, gitleaks by version and SHA-256,
+Tool binaries are pinned: actions by SHA, cargo-deny and actionlint by version, gitleaks by version and SHA-256,
 and pip-audit and zizmor through `uv.lock`. There is no scheduled workflow yet.
 
 ## Target workflows

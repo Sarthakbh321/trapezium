@@ -28,7 +28,7 @@ pnpm check              # bindings, biome, typecheck, Node + Python tests, docs 
 pnpm check:rust         # fmt, clippy, Rust tests, generated-file drift
 pnpm test:conformance   # shared cases through Rust, Node and Python
 pnpm coverage           # coverage for Rust, Node and Python, failing under 90% lines
-pnpm security           # gitleaks, pnpm audit, cargo-deny, pip-audit, zizmor
+pnpm security           # gitleaks, pnpm audit, cargo-deny, pip-audit, actionlint, zizmor
 pnpm fuzz resolve_config  # 60 s of fuzzing (needs cargo-fuzz, see below)
 ```
 
@@ -52,7 +52,7 @@ Extra tools, installed once:
 | Tool | For | Install |
 |---|---|---|
 | cargo-llvm-cov | `pnpm coverage` | `cargo install cargo-llvm-cov --locked` |
-| cargo-deny, gitleaks | `pnpm security` | `brew install cargo-deny gitleaks` (or their release binaries) |
+| cargo-deny, gitleaks, actionlint | `pnpm security` | `brew install cargo-deny gitleaks actionlint` (or their release binaries) |
 | cargo-fuzz | `pnpm fuzz` | `cargo install cargo-fuzz --locked`. The nightly in `fuzz/rust-toolchain.toml` installs on first use |
 </Step>
 <Step>
