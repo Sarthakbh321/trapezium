@@ -172,7 +172,8 @@ class Sandbox:
     def shell(self, script: str) -> RunResult:
         """Run a bash script in the working directory (``grep``, ``sed``, ``awk``, ``jq``,
         pipes...). Runs in the sandbox, over its files. The working directory, variables and
-        functions carry over to the next call; ``python`` runs in the sandbox's Python."""
+        functions carry over to the next call; ``python`` runs in the sandbox's Python and
+        ``pip install`` / ``npm install`` work like :meth:`install`."""
         return RunResult(**self._handle.call("shell", {"script": script}))
 
     def install(
@@ -181,7 +182,8 @@ class Sandbox:
         """Install packages with their dependencies: npm packages into
         ``/workspace/node_modules``, Python packages from Pyodide's own builds (numpy, pandas,
         ...) or, for pure-Python ones, PyPI. Runs on the host and checks every file's hash;
-        install scripts never run."""
+        install scripts never run. Packages already installed in a version that satisfies the
+        request are left alone and not returned."""
         done = self._handle.call("install", {"npm": npm or [], "pypi": pypi or []})
         return [InstalledPackage(**p) for p in done]
 

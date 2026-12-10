@@ -1,0 +1,58 @@
+---
+title: "0014: pip and npm in scripts call the host's installer, and installs reuse what is installed"
+description: pip install and npm install in a shell script are a host call to the same installer as Sandbox.install, served only during scripts. Every install leaves alone packages already installed in a version that satisfies the request.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+With the shell in the worker ([ADR 0013](/docs/decisions/0013-shell-in-the-worker)), agents run
+`pip install pytest`, `pip install -r requirements.txt` and `npm install` in their scripts. The
+installer runs on the host ([ADR 0009](/docs/decisions/0009-host-side-modules-and-installs)), since
+it needs the network and checks every file's hash, and the worker has neither. 4 workloads waited on
+this (`shell-installs`). The installers also wrote every package again on each install, even one
+already installed in the requested version, unlike pip and npm.
+
+## Decision
+- **A host call.** `pip`/`pip3`/`python -m pip` and `npm` in a script send `Call::Install { npm,
+  pypi, cwd, upgrade }` (protocol 6). The host answers it with the same installer as
+  `Sandbox.install`, so the same rules hold: `packages.install`, the configured registries, hashes,
+  no install scripts. The guest chooses package names and nothing else. The host serves the call
+  only while it runs a shell request; at any other time it is refused.
+- **What the commands take.** `pip install <requirements...>`, `-r <file>` (read through the VFS),
+  `-U`/`--upgrade`, and harmless options (`-q`, `--user`, `--no-cache-dir`...); `npm install`,
+  `i`, `add`, `ci`, with package names or, without any, the `dependencies` and `devDependencies` of
+  `package.json` in the script's directory. npm installs into the script's directory's
+  `node_modules`. Other subcommands (`pip list`, `npm run`) fail with a message.
+- **A failed install is the command's.** No such package, no wheel for Pyodide, a conflict or
+  installs being off make the command exit 1 with pip's or npm's kind of message and the error code.
+  The script goes on, as it would with real pip.
+- **Usable right away.** The reply names the Pyodide packages to load and whether Python's import
+  caches are stale. The worker loads them before the script's next `python` command and refreshes
+  the caches, so `pip install x && python -c "import x"` works in one script. Afterwards the
+  sandbox records the packages as if `install()` had installed them: their files become worker
+  assets (for this worker and the next), and it knows which ones Python has loaded.
+- **Reuse.** The PyPI installer reads the `*.dist-info` directories in site-packages and leaves
+  alone a requirement an installed wheel satisfies; `-U` takes the newest release anyway. A wheel
+  replaced by another version loses its old metadata directory. The npm installer reads
+  `package.json` where Node would find a package and leaves alone a match, for requested packages
+  and for dependencies. Pyodide's own packages were already installed once per sandbox. pip reports
+  `Requirement already satisfied: name==version`; npm reports `up to date`. `Sandbox.install`
+  returns only what it installed.
+
+## Alternatives
+- **Install in the worker.** It would need the network and the registries' trust decisions inside
+  the sandbox, which the lockdown denies on purpose.
+- **Refuse installs in scripts**, pointing to `install()`. Agents write `pip install` without being
+  told, and the error would cost them a turn.
+- **Always reinstall.** Simpler, but slower, and it throws away files the guest edited in
+  site-packages for no reason. pip and npm don't.
+
+## Consequences
+- `pytest-module` and `install-then-import` are supported (40 of 54 planned workloads).
+  `npm-vitest` and `tsc-typecheck` now get through `npm install` and still wait on running package
+  binaries (`package-bins`).
+- A script's installs count against its time limit, network time included.
+- Reuse trusts the metadata in site-packages and `node_modules`, which guest code can write. A guest
+  that edits it can only make its own sandbox skip an install it asked for; the host never runs or
+  trusts that code.

@@ -10,5 +10,4 @@ steps:
       print(tabulate([["ada", 91], ["bob", 78]], headers=["name", "score"]))
     stdout:
       contains: ["name", "ada", "91"]
-expect:
-  gap: [shell-installs]
+expect: supported

@@ -69,7 +69,7 @@ refuses to use it unless config says otherwise.
 4. Host paths, env and network are opt-in, item by item, never via wildcards by default.
 5. Package installs never execute install scripts (`postinstall`, `setup.py`). Only prebuilt wheels and tarballs are used. Every artifact must match the hash its registry published (npm SHA-512 integrity, PyPI SHA-256, the SHA-256 in Pyodide's `pyodide-lock.json`), or it's refused. Pyodide loads its packages only from the host's asset store and can't fetch URLs, so a guest can load only files the host has verified. Archive entries are confined to their package directory: absolute paths, `..` and links are refused or skipped.
 
-6. Everything that interprets guest-controlled input runs in the worker, behind the lockdown: guest code, and since [ADR 0013](/docs/decisions/0013-shell-in-the-worker) the shell (bashkit). The host only answers host calls and installs. The shell's files are the same host calls guest code makes, so the same checks and VFS limits apply.
+6. Everything that interprets guest-controlled input runs in the worker, behind the lockdown: guest code, and since [ADR 0013](/docs/decisions/0013-shell-in-the-worker) the shell (bashkit). The host only answers host calls and installs. The shell's files are the same host calls guest code makes, so the same checks and VFS limits apply. `pip install` and `npm install` in a script are one more host call, to the same installer as `install()` and only while a script runs ([ADR 0014](/docs/decisions/0014-installs-from-scripts)): the guest still chooses package names only.
 
 ## Network
 

@@ -127,7 +127,8 @@ export class Sandbox implements AsyncDisposable {
   /**
    * Run a bash script in the working directory (`grep`, `sed`, `awk`, `jq`, pipes...). Runs in the
    * sandbox, over its files. The working directory, variables and functions carry over to the next
-   * call; `python` runs in the sandbox's Python.
+   * call; `python` runs in the sandbox's Python and `pip install` / `npm install` work like
+   * `install`.
    */
   async shell(script: string): Promise<RunResult> {
     const { ok } = await this.#call("shell", { script });
@@ -153,7 +154,8 @@ export class Sandbox implements AsyncDisposable {
   /**
    * Install packages with their dependencies: npm packages into `/workspace/node_modules`, Python
    * packages from Pyodide's own builds (numpy, pandas, ...) or, for pure-Python ones, PyPI. Runs on
-   * the host and checks every file's hash; install scripts never run.
+   * the host and checks every file's hash; install scripts never run. Packages already installed in
+   * a version that satisfies the request are left alone and not returned.
    */
   async install(packages: { npm?: string[]; pypi?: string[] }): Promise<InstalledPackage[]> {
     const { ok } = await this.#call("install", packages);

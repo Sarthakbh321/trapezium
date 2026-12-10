@@ -14,6 +14,7 @@
     "0010-guest-writes",
     "0011-public-sandbox-api",
     "0012-pyodide-packages",
-    "0013-shell-in-the-worker"
+    "0013-shell-in-the-worker",
+    "0014-installs-from-scripts"
   ]
 }

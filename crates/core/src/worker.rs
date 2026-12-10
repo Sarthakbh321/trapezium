@@ -14,8 +14,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use trapezium_ipc::{
-    Frame, HostMsg, IpcError, LockdownReport, PROTOCOL_VERSION, ShellRequest, WorkerMsg,
-    read_frame, write_frame,
+    Call, Frame, HostMsg, IpcError, LockdownReport, PROTOCOL_VERSION, Reply, ShellRequest,
+    WorkerMsg, read_frame, write_frame,
 };
 use trapezium_vfs::Vfs;
 
@@ -65,6 +65,20 @@ pub enum WorkerError {
     #[error("timed out after {0:?}; the worker was stopped")]
     Timeout(Duration),
 }
+
+/// A shell script's [`Call::Install`].
+#[derive(Clone, Copy, Debug)]
+pub struct InstallRequest<'a> {
+    pub npm: &'a [String],
+    pub pypi: &'a [String],
+    /// The script's working directory (npm installs into its `node_modules`).
+    pub cwd: &'a str,
+    pub upgrade: bool,
+}
+
+/// Answers a shell script's [`Call::Install`] with [`Reply::Installed`], given the VFS and the
+/// assets (where Pyodide's packages go).
+pub type Installer<'a> = dyn FnMut(&mut Vfs, &mut Assets, &InstallRequest<'_>) -> Reply + 'a;
 
 /// The result of running guest code.
 #[derive(Clone, Debug, PartialEq)]
@@ -238,10 +252,16 @@ impl Worker {
     /// # Errors
     ///
     /// Channel and protocol errors.
-    pub fn shell(&mut self, request: &ShellRequest) -> Result<EvalOutcome, WorkerError> {
+    ///
+    /// The script's installs ([`Call::Install`]) are answered by `install`.
+    pub fn shell(
+        &mut self,
+        request: &ShellRequest,
+        install: &mut Installer<'_>,
+    ) -> Result<EvalOutcome, WorkerError> {
         let id = self.next_id();
         let body = serde_json::to_vec(request).map_err(IpcError::Header)?;
-        self.run(id, &HostMsg::Shell { id }, &body)
+        self.run_with(id, &HostMsg::Shell { id }, &body, Some(install))
     }
 
     fn next_id(&mut self) -> u64 {
@@ -253,10 +273,20 @@ impl Worker {
     /// Send a request and serve the worker's asset and host-call requests until it's done, killing
     /// the worker if that takes longer than the time limit.
     fn run(&mut self, id: u64, msg: &HostMsg, body: &[u8]) -> Result<EvalOutcome, WorkerError> {
+        self.run_with(id, msg, body, None)
+    }
+
+    fn run_with(
+        &mut self,
+        id: u64,
+        msg: &HostMsg,
+        body: &[u8],
+        install: Option<&mut Installer<'_>>,
+    ) -> Result<EvalOutcome, WorkerError> {
         let watchdog = self
             .timeout
             .map(|limit| Watchdog::start(Arc::clone(&self.child), limit));
-        let result = self.serve(id, msg, body);
+        let result = self.serve(id, msg, body, install);
         match watchdog {
             Some(watchdog) => {
                 let limit = watchdog.limit;
@@ -270,7 +300,13 @@ impl Worker {
         }
     }
 
-    fn serve(&mut self, id: u64, msg: &HostMsg, body: &[u8]) -> Result<EvalOutcome, WorkerError> {
+    fn serve(
+        &mut self,
+        id: u64,
+        msg: &HostMsg,
+        body: &[u8],
+        mut install: Option<&mut Installer<'_>>,
+    ) -> Result<EvalOutcome, WorkerError> {
         write_frame(&mut self.tx, msg, body)?;
         loop {
             let frame = self.recv()?;
@@ -282,6 +318,33 @@ impl Worker {
                         found: found.is_some(),
                     };
                     write_frame(&mut self.tx, &reply, found.as_deref().unwrap_or_default())?;
+                }
+                WorkerMsg::Call {
+                    id: req,
+                    call:
+                        Call::Install {
+                            npm,
+                            pypi,
+                            cwd,
+                            upgrade,
+                        },
+                } if install.is_some() => {
+                    self.vfs.set_now(epoch_ms(self.clock.wall()));
+                    let request = InstallRequest {
+                        npm: &npm,
+                        pypi: &pypi,
+                        cwd: &cwd,
+                        upgrade,
+                    };
+                    let reply = match install.as_mut() {
+                        Some(f) => f(&mut self.vfs, &mut self.assets, &request),
+                        None => continue,
+                    };
+                    let reply = HostMsg::Reply {
+                        id: req,
+                        result: Ok(reply),
+                    };
+                    write_frame(&mut self.tx, &reply, &[])?;
                 }
                 WorkerMsg::Call { id: req, call } => {
                     self.vfs.set_now(epoch_ms(self.clock.wall()));

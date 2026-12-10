@@ -78,7 +78,7 @@ responses, is reported as _blocked_ until the API can drive it. On hosts without
 | Gap                 | Missing                                                                                                        | Planned                 |
 | ------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | `shell`             | The built-in shell                                                                                             | Done (phase 2)          |
-| `shell-installs`    | `pip install` / `npm install` from the shell                                                                   | Phase 2                 |
+| `shell-installs`    | `pip install` / `npm install` from the shell                                                                   | Done (phase 2)          |
 | `package-bins`      | Running a package's `bin` (`npx tsc`, `npm test`)                                                              | Phase 2, with the shell |
 | `child-process`     | `child_process` / `subprocess` routed to the sandbox's shell                                                   | Phase 2, with the shell |
 | `pyodide-build`     | A feature Pyodide's own build of a package leaves out (polars without Parquet)                                 | Upstream (Pyodide)      |

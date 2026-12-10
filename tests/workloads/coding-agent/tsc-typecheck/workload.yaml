@@ -16,4 +16,4 @@ steps:
     stdout:
       contains: ["src/index.ts", "TS2322", "typecheck failed"]
 expect:
-  gap: [shell-installs, package-bins]
+  gap: [package-bins]

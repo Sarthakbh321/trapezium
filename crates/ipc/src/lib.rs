@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -131,6 +131,18 @@ pub enum Call {
     Truncate { path: String, len: u64 },
     /// Set a modification time (`utimes`), in ms since the Unix epoch. Replies [`Reply::Done`].
     SetTimes { path: String, mtime_ms: u64 },
+    /// Install packages (`pip install`, `npm install` in a shell script): npm packages into
+    /// `<cwd>/node_modules`, Python packages into site-packages. The host serves it only while it
+    /// runs a [`HostMsg::Shell`] request, and only if installs are enabled. Replies
+    /// [`Reply::Installed`].
+    Install {
+        npm: Vec<String>,
+        pypi: Vec<String>,
+        cwd: String,
+        /// Take the newest releases even where an installed version satisfies a requirement
+        /// (`pip install -U`).
+        upgrade: bool,
+    },
 }
 
 /// A script for the worker's shell ([`HostMsg::Shell`]).
@@ -174,8 +186,11 @@ pub struct ShellResult {
     pub timed_out: bool,
     /// Python was started by this script.
     pub python_started: bool,
-    /// The [`PythonSetup::load`] packages were loaded and the caches refreshed.
-    pub python_ready: bool,
+    /// How many packages Python loaded, in order: first [`PythonSetup::load`], then those of
+    /// installs in the script.
+    pub python_loaded: u32,
+    /// Python's import caches are up to date with what is installed.
+    pub python_fresh: bool,
     /// The interpreter failed; the message is on stderr.
     pub failed: bool,
 }
@@ -239,6 +254,19 @@ pub enum Reply {
     Module { format: ModuleFormat },
     /// The change was made.
     Done {},
+    /// The result of [`Call::Install`]. A failed install (no such package, a conflict...) is
+    /// `error`, the message for the command to print; nothing was installed then.
+    Installed {
+        /// `name-version` of each package installed.
+        packages: Vec<String>,
+        /// `name==version` of each requested package that was already installed.
+        satisfied: Vec<String>,
+        /// Pyodide packages to load into Python before it next runs.
+        load: Vec<String>,
+        /// Python's import caches need refreshing (wheels were added to site-packages).
+        refresh: bool,
+        error: Option<String>,
+    },
 }
 
 /// Why a [`Call`] failed.

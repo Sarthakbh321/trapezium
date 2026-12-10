@@ -5,11 +5,14 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use pretty_assertions::assert_eq;
 use serde_json::json;
 use trapezium_core::config;
 use trapezium_core::sandbox::{ErrorCode, Language, RunResult, Runtime, Sandbox};
+use trapezium_pkg::HttpFetch;
+use trapezium_testkit::registry::FixtureRegistry;
 
 fn pyodide_dir() -> Option<PathBuf> {
     if let Ok(dir) = std::env::var("TRZ_PYODIDE_DIR") {
@@ -127,12 +130,9 @@ fn python_without_its_runtime_says_so() {
     assert!(r.stderr.contains("wasn't found"), "{}", r.stderr);
     let r = sh(&mut sb, "node -e 1");
     assert_eq!(r.exit_code, 127);
-    // Installs from a script come later; the message says what to use instead.
-    for command in ["pip install tabulate", "npm install zod"] {
-        let r = sh(&mut sb, command);
-        assert_eq!(r.exit_code, 1);
-        assert!(r.stderr.contains("install()"), "{}", r.stderr);
-    }
+    let r = sh(&mut sb, "pip list");
+    assert_eq!(r.exit_code, 1);
+    assert!(r.stderr.contains("only `pip install`"), "{}", r.stderr);
 }
 
 #[test]
@@ -188,4 +188,128 @@ fn a_script_past_the_time_limit_is_stopped_and_files_survive() {
     // A new worker, and a new session.
     let r = sh(&mut sb, "pwd && python -c 'print(2)'");
     assert_eq!(r.stdout, "/workspace\n2\n");
+}
+
+fn with_registry(
+    registry: &FixtureRegistry,
+    pyodide: Option<PathBuf>,
+    extra: serde_json::Value,
+) -> Sandbox {
+    let mut options = json!({
+        "deterministic": true,
+        "packages": { "registries": { "npm": registry.npm_url(), "pypi": registry.pypi_url() } },
+    });
+    if !cfg!(target_os = "linux") {
+        options["isolation"] = json!({ "minimum": "process" });
+    }
+    if let (Some(a), Some(b)) = (options.as_object_mut(), extra.as_object()) {
+        for (k, v) in b {
+            a.insert(k.clone(), v.clone());
+        }
+    }
+    let runtime = Runtime {
+        worker: env!("CARGO_BIN_EXE_trapezium-worker").into(),
+        pyodide,
+    };
+    Sandbox::with_fetch(
+        config::resolve(&options.to_string()).unwrap(),
+        runtime,
+        Arc::new(HttpFetch::new()),
+    )
+    .unwrap()
+}
+
+#[test]
+fn npm_install_in_a_script_uses_the_hosts_installer() {
+    let registry = FixtureRegistry::start().unwrap();
+    let mut sb = with_registry(&registry, None, json!({}));
+    let r = sh(
+        &mut sb,
+        "npm install @fixture/greet && ls node_modules/@fixture",
+    );
+    assert_eq!(
+        (r.exit_code, r.stdout.as_str()),
+        (0, "added 2 packages\ngreet\n"),
+        "{}",
+        r.stderr
+    );
+    let out = sb
+        .run(
+            Language::Typescript,
+            r#"import greet from "@fixture/greet"; console.log(greet("sh"));"#,
+        )
+        .unwrap();
+    assert_eq!(out.stdout, "hello,       sh\n", "{}", out.stderr);
+    // From package.json, into the script's directory.
+    let r = sh(
+        &mut sb,
+        "mkdir app && cd app && echo '{\"dependencies\":{\"fixture-pad\":\"*\"}}' > package.json \
+         && npm install && ls node_modules",
+    );
+    assert_eq!(r.stdout, "added 1 packages\nfixture-pad\n", "{}", r.stderr);
+    let r = sh(&mut sb, "cd /workspace && npm install @fixture/greet");
+    assert_eq!(r.stdout, "up to date\n", "{}", r.stderr);
+    // Failures are the command's.
+    let r = sh(&mut sb, "npm install fixture-missing; echo \"exit $?\"");
+    assert!(r.stdout.ends_with("exit 1\n"), "{}", r.stdout);
+    assert!(r.stderr.contains("ERROR:"), "{}", r.stderr);
+    let r = sh(&mut sb, "npm run build");
+    assert_eq!(r.exit_code, 1);
+}
+
+#[test]
+fn installs_in_scripts_follow_the_config() {
+    let registry = FixtureRegistry::start().unwrap();
+    let mut sb = with_registry(&registry, None, json!({ "packages": { "install": false } }));
+    let r = sh(&mut sb, "pip install fixture-greet");
+    assert_eq!(r.exit_code, 1);
+    assert!(r.stderr.contains("install_disabled"), "{}", r.stderr);
+}
+
+#[test]
+fn pip_install_in_a_script_is_importable_right_away() {
+    let Some(pyodide) = pyodide_dir() else { return };
+    let registry = FixtureRegistry::start().unwrap();
+    let mut sb = with_registry(&registry, Some(pyodide), json!({}));
+    sb.fs_write(
+        "requirements.txt",
+        b"# for the test\nfixture-greet\n".to_vec(),
+    )
+    .unwrap();
+    // Python runs before the install, so its import caches go stale and must be refreshed.
+    let r = sh(
+        &mut sb,
+        "python -c 'print(1)' && pip install -q -r requirements.txt && \
+         python -c 'import fixture_greet; print(fixture_greet.greet(\"sh\"))'",
+    );
+    assert_eq!(
+        r.stdout,
+        "1\nSuccessfully installed fixture-greet-0.1.0 fixture-pad-1.0.0\nhello,       sh\n",
+        "{}",
+        r.stderr
+    );
+    // What is installed is used, as pip does; -U installs again.
+    let r = sh(&mut sb, "python -m pip install fixture-greet");
+    assert_eq!(
+        (r.exit_code, r.stdout.as_str()),
+        (0, "Requirement already satisfied: fixture-greet==0.1.0\n"),
+        "{}",
+        r.stderr
+    );
+    let r = sh(&mut sb, "pip install -U fixture-greet");
+    assert_eq!(
+        r.stdout, "Successfully installed fixture-greet-0.1.0 fixture-pad-1.0.0\n",
+        "{}",
+        r.stderr
+    );
+    let out = sb
+        .run(
+            Language::Python,
+            "import fixture_greet\nprint(fixture_greet.greet('py'))",
+        )
+        .unwrap();
+    assert_eq!(out.stdout, "hello,       py\n", "{}", out.stderr);
+    let r = sh(&mut sb, "pip install fixture-native");
+    assert_eq!(r.exit_code, 1);
+    assert!(r.stderr.contains("no_compatible_wheel"), "{}", r.stderr);
 }

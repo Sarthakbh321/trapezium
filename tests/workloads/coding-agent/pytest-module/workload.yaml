@@ -27,5 +27,4 @@ steps:
   - sh: python -m pytest -q
     stdout:
       contains: ["2 passed"]
-expect:
-  gap: [shell-installs]
+expect: supported

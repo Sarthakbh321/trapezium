@@ -272,3 +272,91 @@ fn pypi_falls_back_to_a_release_pyodides_compiled_packages_satisfy() {
     assert!(matches!(err, PkgError::NotFound(_)), "{err}");
     assert!(err.to_string().contains("needs fixture-native>=3"), "{err}");
 }
+
+#[test]
+fn installed_packages_that_satisfy_a_request_are_left_alone() {
+    let registry = FixtureRegistry::start().unwrap();
+    let fetch = HttpFetch::new();
+    let env = pypi::pyodide_environment();
+    let site = pypi::SITE_PACKAGES;
+    let mut vfs = Vfs::new();
+
+    // PyPI: a second install of what is there writes nothing and says so.
+    let first = pypi::install_with(
+        &mut vfs,
+        &fetch,
+        &registry.pypi_url(),
+        site,
+        &["fixture-greet"],
+        &env,
+        None,
+        false,
+    )
+    .unwrap();
+    assert_eq!(first.wheels.len(), 2);
+    let marker = format!("{site}/fixture_greet/__init__.py");
+    vfs.write(&marker, b"edited".to_vec()).unwrap();
+    let again = pypi::install_with(
+        &mut vfs,
+        &fetch,
+        &registry.pypi_url(),
+        site,
+        &["fixture-greet>=0.1"],
+        &env,
+        None,
+        false,
+    )
+    .unwrap();
+    assert!(again.wheels.is_empty());
+    let names: Vec<&str> = again.satisfied.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["fixture-greet"]);
+    assert_eq!(text(&vfs, &marker), "edited");
+    // `upgrade` installs again.
+    let upgraded = pypi::install_with(
+        &mut vfs,
+        &fetch,
+        &registry.pypi_url(),
+        site,
+        &["fixture-greet"],
+        &env,
+        None,
+        true,
+    )
+    .unwrap();
+    assert_eq!(upgraded.wheels.len(), 2);
+    assert_ne!(text(&vfs, &marker), "edited");
+    // A version that doesn't satisfy the request is replaced, with its metadata.
+    vfs.create_dir_all(&format!("{site}/fixture_pad-0.9.0.dist-info"))
+        .unwrap();
+    vfs.remove_all(&format!("{site}/fixture_pad-1.0.0.dist-info"))
+        .unwrap();
+    let replaced = pypi::install_with(
+        &mut vfs,
+        &fetch,
+        &registry.pypi_url(),
+        site,
+        &["fixture-pad>=1"],
+        &env,
+        None,
+        false,
+    )
+    .unwrap();
+    assert_eq!(replaced.wheels[0].version, "1.0.0");
+    assert!(!vfs.exists(&format!("{site}/fixture_pad-0.9.0.dist-info")));
+    assert!(vfs.exists(&format!("{site}/fixture_pad-1.0.0.dist-info/METADATA")));
+
+    // npm: the same, by the version in the installed package.json.
+    let npm_url = registry.npm_url();
+    npm::install(&mut vfs, &fetch, &npm_url, "/w", &["fixture-pad@~1.0.0"]).unwrap();
+    let again = npm::install_detailed(&mut vfs, &fetch, &npm_url, "/w", &["fixture-pad"]).unwrap();
+    assert!(again.installed.is_empty());
+    assert_eq!(again.satisfied[0].version, "1.0.0");
+    let newer =
+        npm::install_detailed(&mut vfs, &fetch, &npm_url, "/w", &["fixture-pad@^1.1.0"]).unwrap();
+    assert_eq!(newer.installed[0].version, "1.1.0");
+    assert!(text(&vfs, "/w/node_modules/fixture-pad/index.js").contains("padEnd"));
+    // A dependency already installed in a matching version isn't fetched again.
+    let greet = npm::install(&mut vfs, &fetch, &npm_url, "/w", &["@fixture/greet"]).unwrap();
+    let names: Vec<&str> = greet.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["@fixture/greet"]);
+}

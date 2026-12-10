@@ -599,3 +599,38 @@ with open('data.bin', 'rb') as f:
     assert_eq!(out.stdout, "hello\nHELLO\n");
     assert_eq!(sb.fs_read("data.bin").unwrap(), b"HELLO world");
 }
+
+#[test]
+fn pyodide_packages_installed_by_a_script_load_before_its_next_python() {
+    let Some(full) = pyodide_dir() else { return };
+    if !full.join("six-1.17.0-py2.py3-none-any.whl").exists() {
+        eprintln!("skipped: run `pnpm pyodide:fetch pandas`");
+        return;
+    }
+    let config = options(json!({
+        "packages": { "registries": { "pyodide": PYODIDE_INDEX } },
+    }));
+    let core = core_only_pyodide(&full, "pyodide-shell");
+    let mut sb = Sandbox::with_fetch(
+        config,
+        runtime(Some(core.clone())),
+        Arc::new(DirIndex(full)),
+    )
+    .unwrap();
+    let out = sb
+        .shell("python -c 'print(1)' && pip install six && python -c 'import six; print(six.__name__)'")
+        .unwrap();
+    assert_eq!(
+        (out.exit_code, out.stdout.as_str()),
+        (0, "1\nSuccessfully installed six-1.17.0\nsix\n"),
+        "{}",
+        out.stderr
+    );
+    // The sandbox knows: run_python neither loads it again nor misses it, and a new worker gets it.
+    let out = sb
+        .run(Language::Python, "import six\nprint(six.PY3)")
+        .unwrap();
+    assert_eq!(out.stdout, "True\n", "{}", out.stderr);
+    assert_eq!(sb.install(&[], &["six".into()]).unwrap(), []);
+    let _ = std::fs::remove_dir_all(core);
+}

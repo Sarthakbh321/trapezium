@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
-use trapezium_ipc::{LockdownReport, PythonSetup, ShellRequest, ShellResult};
+use trapezium_ipc::{LockdownReport, PythonSetup, Reply, ShellRequest, ShellResult};
 use trapezium_pkg::pyodide::{Lock, LockPackage};
 use trapezium_pkg::{Fetch, HttpFetch, Installed, PkgError, npm, pyodide, pypi};
 use trapezium_vfs::{Kind, Limits, Vfs, VfsError};
@@ -539,7 +539,67 @@ impl Sandbox {
         // The worker stops the script at the limit itself; killing it is the backstop for a
         // command that doesn't return (Python in an endless loop).
         let limit = self.timeout() + SHELL_GRACE;
-        let outcome = self.with_worker(limit, |w| w.shell(&request))?;
+        let installer = self.installer();
+        let mut have: Vec<String> = self
+            .pyodide_packages
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+        let mut installed: Vec<InstallDone> = Vec::new();
+        let base = if self.python_started {
+            self.pyodide_loaded
+        } else {
+            0
+        };
+        let outcome = self.with_worker(limit, |w| {
+            w.shell(&request, &mut |vfs, assets, call| match installer.install(
+                vfs,
+                call.cwd,
+                call.npm,
+                call.pypi,
+                &have,
+                call.upgrade,
+            ) {
+                Ok(done) => {
+                    for p in &done.pyodide {
+                        assets.insert(
+                            format!("{PYODIDE_ASSETS}/{}", p.file_name),
+                            Arc::clone(&p.bytes),
+                        );
+                        have.push(p.name.clone());
+                    }
+                    let reply = Reply::Installed {
+                        packages: done
+                            .installed
+                            .iter()
+                            .map(|p| format!("{}-{}", p.name, p.version))
+                            .collect(),
+                        satisfied: done
+                            .satisfied
+                            .iter()
+                            .map(|p| format!("{}=={}", p.name, p.version))
+                            .collect(),
+                        load: done.pyodide.iter().map(|p| p.name.clone()).collect(),
+                        refresh: done.python_changed,
+                        error: None,
+                    };
+                    installed.push(done);
+                    reply
+                }
+                Err(e) => Reply::Installed {
+                    packages: Vec::new(),
+                    satisfied: Vec::new(),
+                    load: Vec::new(),
+                    refresh: false,
+                    error: Some(format!("{} ({})", e.message, code_name(e.code))),
+                },
+            })
+        });
+        // What the script installed stays installed, whatever happened after.
+        for done in installed {
+            self.record(done);
+        }
+        let outcome = outcome?;
         let result: ShellResult = match &outcome.result {
             Ok(value) => serde_json::from_value(value.clone()).map_err(|e| {
                 SandboxError::new(ErrorCode::WorkerFailed, format!("bad shell result: {e}"))
@@ -548,11 +608,12 @@ impl Sandbox {
         };
         if result.python_started {
             self.python_started = true;
-            self.pyodide_loaded = 0;
         }
-        if result.python_ready {
-            self.pyodide_loaded = self.pyodide_packages.len();
-            self.python_stale = false;
+        if self.python_started {
+            let base = if result.python_started { 0 } else { base };
+            let loaded = usize::try_from(result.python_loaded).unwrap_or(usize::MAX);
+            self.pyodide_loaded = (base + loaded).min(self.pyodide_packages.len());
+            self.python_stale = !result.python_fresh;
         }
         if result.timed_out {
             return Err(SandboxError::new(
@@ -633,7 +694,8 @@ impl Sandbox {
     }
 
     /// Install npm packages into `<cwd>/node_modules` and PyPI wheels into Python's site-packages,
-    /// with their dependencies. Runs on the host; no install scripts run.
+    /// with their dependencies. Runs on the host; no install scripts run. Packages already installed
+    /// in a version that satisfies the request are left alone and not returned.
     ///
     /// # Errors
     ///
@@ -645,84 +707,43 @@ impl Sandbox {
         npm_specs: &[String],
         pypi_specs: &[String],
     ) -> Result<Vec<InstalledPackage>, SandboxError> {
-        let PackagesConfig {
-            install,
-            registries,
-            ..
-        } = self.config.packages.clone();
-        if !install {
-            return Err(SandboxError::new(
-                ErrorCode::InstallDisabled,
-                "installing packages is disabled (packages.install)",
-            ));
-        }
-        let fetch = Arc::clone(&self.fetch);
+        let installer = self.installer();
+        let have: Vec<String> = self
+            .pyodide_packages
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
         let cwd = self.config.fs.cwd.clone();
-        let now = epoch_ms(self.clock.wall());
-        let (assets, lock) = match (&self.runtime.pyodide, pypi_specs.is_empty()) {
-            (Some(dir), false) => (Some(pyodide_assets(dir)?), Some(pyodide_lock(dir)?)),
-            _ => (None, None),
-        };
         let vfs = self.worker_mut()?.vfs_mut();
-        vfs.set_now(now);
-        let mut done = Vec::new();
-        let tag = |ecosystem, list: Vec<Installed>| {
-            list.into_iter().map(move |p| InstalledPackage {
-                ecosystem,
-                name: p.name,
-                version: p.version,
-            })
-        };
-        if !npm_specs.is_empty() {
-            let specs: Vec<&str> = npm_specs.iter().map(String::as_str).collect();
-            let list = npm::install(vfs, fetch.as_ref(), &registries.npm, &cwd, &specs)?;
-            done.extend(tag("npm", list));
+        let done = installer.install(vfs, &cwd, npm_specs, pypi_specs, &have, false)?;
+        Ok(self.record(done))
+    }
+
+    fn installer(&self) -> Installer {
+        Installer {
+            packages: self.config.packages.clone(),
+            fetch: Arc::clone(&self.fetch),
+            pyodide: self.runtime.pyodide.clone(),
+            now: epoch_ms(self.clock.wall()),
         }
-        if !pypi_specs.is_empty() {
-            let specs: Vec<&str> = pypi_specs.iter().map(String::as_str).collect();
-            let python = pypi::install_with_lock(
-                vfs,
-                fetch.as_ref(),
-                &registries.pypi,
-                pypi::SITE_PACKAGES,
-                &specs,
-                &pypi::pyodide_environment(),
-                lock.as_deref(),
-            )?;
-            done.extend(tag("pypi", python.wheels));
+    }
+
+    /// Keep what an install brought: Pyodide's packages as worker assets (for this worker and the
+    /// next), and a note that Python's import caches are stale.
+    fn record(&mut self, done: InstallDone) -> Vec<InstalledPackage> {
+        if done.python_changed {
             self.python_stale = true;
-            // Every file is fetched and verified before any is recorded.
-            let mut files = Vec::new();
-            for package in python.pyodide {
-                if self.pyodide_packages.iter().any(|p| p.name == package.name) {
-                    continue;
-                }
-                let bytes = pyodide_file(
-                    fetch.as_ref(),
-                    &registries.pyodide,
-                    assets.as_ref(),
-                    &package,
-                )?;
-                files.push((package, bytes));
-            }
-            for (package, bytes) in files {
-                self.worker_mut()?.add_asset(
-                    format!("{PYODIDE_ASSETS}/{}", package.file_name),
-                    Arc::clone(&bytes),
-                );
-                done.push(InstalledPackage {
-                    ecosystem: "pyodide",
-                    name: package.name.clone(),
-                    version: package.version.clone(),
-                });
-                self.pyodide_packages.push(PyodidePackage {
-                    name: package.name,
-                    file_name: package.file_name,
-                    bytes,
-                });
-            }
         }
-        Ok(done)
+        for package in done.pyodide {
+            if let Some(worker) = self.worker.as_mut() {
+                worker.add_asset(
+                    format!("{PYODIDE_ASSETS}/{}", package.file_name),
+                    Arc::clone(&package.bytes),
+                );
+            }
+            self.pyodide_packages.push(package);
+        }
+        done.installed
     }
 
     /// The bytes of a file.
@@ -988,6 +1009,129 @@ impl RunOutcome {
             stderr,
         }
     }
+}
+
+/// What an install needs, apart from the filesystem: it runs while the worker is borrowed (for a
+/// shell script's `pip install`), so it can't hold the sandbox.
+struct Installer {
+    packages: PackagesConfig,
+    fetch: Arc<dyn Fetch + Send + Sync>,
+    pyodide: Option<PathBuf>,
+    now: u64,
+}
+
+/// What an install did.
+struct InstallDone {
+    installed: Vec<InstalledPackage>,
+    /// Requested packages already installed in a version that satisfies the request.
+    satisfied: Vec<InstalledPackage>,
+    /// Pyodide's packages it brought, verified, dependencies first.
+    pyodide: Vec<PyodidePackage>,
+    /// Wheels or Pyodide packages were added for Python.
+    python_changed: bool,
+}
+
+impl Installer {
+    /// Install into `vfs`: npm packages into `<cwd>/node_modules`, Python packages into
+    /// site-packages, Pyodide's packages (except those in `have`) fetched and verified.
+    fn install(
+        &self,
+        vfs: &mut Vfs,
+        cwd: &str,
+        npm_specs: &[String],
+        pypi_specs: &[String],
+        have: &[String],
+        upgrade: bool,
+    ) -> Result<InstallDone, SandboxError> {
+        let PackagesConfig {
+            install,
+            registries,
+            ..
+        } = &self.packages;
+        if !install {
+            return Err(SandboxError::new(
+                ErrorCode::InstallDisabled,
+                "installing packages is disabled (packages.install)",
+            ));
+        }
+        let (assets, lock) = match (&self.pyodide, pypi_specs.is_empty()) {
+            (Some(dir), false) => (Some(pyodide_assets(dir)?), Some(pyodide_lock(dir)?)),
+            _ => (None, None),
+        };
+        vfs.set_now(self.now);
+        let mut done = InstallDone {
+            installed: Vec::new(),
+            satisfied: Vec::new(),
+            pyodide: Vec::new(),
+            python_changed: false,
+        };
+        let tag = |ecosystem, list: Vec<Installed>| {
+            list.into_iter().map(move |p| InstalledPackage {
+                ecosystem,
+                name: p.name,
+                version: p.version,
+            })
+        };
+        if !npm_specs.is_empty() {
+            let specs: Vec<&str> = npm_specs.iter().map(String::as_str).collect();
+            let npm =
+                npm::install_detailed(vfs, self.fetch.as_ref(), &registries.npm, cwd, &specs)?;
+            done.installed.extend(tag("npm", npm.installed));
+            done.satisfied.extend(tag("npm", npm.satisfied));
+        }
+        if !pypi_specs.is_empty() {
+            let specs: Vec<&str> = pypi_specs.iter().map(String::as_str).collect();
+            let python = pypi::install_with(
+                vfs,
+                self.fetch.as_ref(),
+                &registries.pypi,
+                pypi::SITE_PACKAGES,
+                &specs,
+                &pypi::pyodide_environment(),
+                lock.as_deref(),
+                upgrade,
+            )?;
+            done.python_changed = !python.wheels.is_empty() || !python.pyodide.is_empty();
+            done.installed.extend(tag("pypi", python.wheels));
+            done.satisfied.extend(tag("pypi", python.satisfied));
+            // Every file is fetched and verified before any is recorded.
+            for package in python.pyodide {
+                if have.contains(&package.name) {
+                    done.satisfied.push(InstalledPackage {
+                        ecosystem: "pyodide",
+                        name: package.name.clone(),
+                        version: package.version.clone(),
+                    });
+                    continue;
+                }
+                let bytes = pyodide_file(
+                    self.fetch.as_ref(),
+                    &registries.pyodide,
+                    assets.as_ref(),
+                    &package,
+                )?;
+                done.installed.push(InstalledPackage {
+                    ecosystem: "pyodide",
+                    name: package.name.clone(),
+                    version: package.version.clone(),
+                });
+                done.pyodide.push(PyodidePackage {
+                    name: package.name,
+                    file_name: package.file_name,
+                    bytes,
+                });
+            }
+        }
+        Ok(done)
+    }
+}
+
+/// An error code's name as the bindings see it (`package_not_found`).
+fn code_name(code: ErrorCode) -> String {
+    serde_json::to_value(code)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 fn closed() -> SandboxError {

@@ -66,6 +66,11 @@ pub fn serve(vfs: &mut Vfs, call: Call, body: &[u8]) -> Result<(Reply, Vec<u8>),
         Call::Rename { from, to } => done(vfs.rename(&from, &to)),
         Call::Truncate { path, len } => done(vfs.truncate(&path, len)),
         Call::SetTimes { path, mtime_ms } => done(vfs.set_modified(&path, mtime_ms)),
+        // Served by the sandbox while it runs a shell script (`Worker::shell`), never from here.
+        Call::Install { .. } => Err(CallError::new(
+            ErrorCode::Invalid,
+            "installs are only served while a shell script runs",
+        )),
         call => serve_read(vfs, call),
     }
 }
@@ -117,7 +122,8 @@ fn serve_read(vfs: &Vfs, call: Call) -> Result<(Reply, Vec<u8>), CallError> {
         | Call::RemoveAll { .. }
         | Call::Rename { .. }
         | Call::Truncate { .. }
-        | Call::SetTimes { .. } => Err(CallError::new(ErrorCode::Invalid, "not a read")),
+        | Call::SetTimes { .. }
+        | Call::Install { .. } => Err(CallError::new(ErrorCode::Invalid, "not a read")),
     }
 }
 

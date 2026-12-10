@@ -169,8 +169,8 @@ fn lookup_chain(dir: &str, top: &str) -> Vec<String> {
     chain
 }
 
-/// Install `specs` (and their dependencies) into `<prefix>/node_modules`, replacing any existing
-/// copies of the packages it writes.
+/// Install `specs` (and their dependencies) into `<prefix>/node_modules`. Returns the packages
+/// written; see [`install_detailed`].
 ///
 /// # Errors
 ///
@@ -182,6 +182,33 @@ pub fn install(
     prefix: &str,
     specs: &[&str],
 ) -> Result<Vec<Installed>, PkgError> {
+    install_detailed(vfs, fetch, registry, prefix, specs).map(|done| done.installed)
+}
+
+/// What [`install_detailed`] did.
+#[derive(Debug, Default)]
+pub struct NpmInstall {
+    /// Packages written (replacing other versions at their place).
+    pub installed: Vec<Installed>,
+    /// Requested packages already installed at the top in a matching version (left alone).
+    pub satisfied: Vec<Installed>,
+}
+
+/// Install `specs` (and their dependencies) into `<prefix>/node_modules`. A package already
+/// installed where Node would find it, in a version the request accepts, is left alone, as npm
+/// does; otherwise the package is written, replacing what was there.
+///
+/// # Errors
+///
+/// As [`install`].
+#[allow(clippy::too_many_lines)]
+pub fn install_detailed(
+    vfs: &mut Vfs,
+    fetch: &dyn Fetch,
+    registry: &str,
+    prefix: &str,
+    specs: &[&str],
+) -> Result<NpmInstall, PkgError> {
     let prefix = trapezium_vfs::normalize(prefix)?;
     let top = format!("{}/node_modules", prefix.trim_end_matches('/'));
     let mut resolver = Resolver {
@@ -197,22 +224,43 @@ pub fn install(
         .map(|s| parse_spec(s).map(|spec| (spec, None)))
         .collect::<Result<_, _>>()?;
 
+    let mut satisfied: Vec<Installed> = Vec::new();
     while let Some((spec, needed_by)) = queue.pop_front() {
         let target = match &needed_by {
-            // Top-level requests always go to the top and win over anything there.
-            None => format!("{top}/{}", spec.name),
+            // Top-level requests go to the top and win over anything there, unless what is
+            // there already satisfies them.
+            None => {
+                let target = format!("{top}/{}", spec.name);
+                if !placed.contains_key(&target)
+                    && let Some(version) = installed_version(vfs, &target)
+                    && satisfies(&mut resolver, &spec, &version)
+                {
+                    if !satisfied.iter().any(|s| s.path == target) {
+                        satisfied.push(Installed {
+                            name: spec.name.clone(),
+                            version: version.to_string(),
+                            path: target,
+                        });
+                    }
+                    continue;
+                }
+                target
+            }
             Some(dir) => {
                 let chain = lookup_chain(dir, &top);
                 let visible = chain
                     .iter()
                     .map(|nm| format!("{nm}/{}", spec.name))
-                    .find(|path| placed.contains_key(path));
+                    .find_map(|path| {
+                        let version = match placed.get(&path) {
+                            Some((_, v, _)) => Some(v.clone()),
+                            None => installed_version(vfs, &path),
+                        };
+                        version.map(|v| (path, v))
+                    });
                 match visible {
-                    Some(path) => {
-                        let ok = placed
-                            .get(&path)
-                            .is_some_and(|(_, v, _)| satisfies(&mut resolver, &spec, &v.clone()));
-                        if ok {
+                    Some((_, version)) => {
+                        if satisfies(&mut resolver, &spec, &version) {
                             continue;
                         }
                         // A different version is visible: nest under the package that needs it.
@@ -259,7 +307,17 @@ pub fn install(
             path: dir,
         });
     }
-    Ok(installed)
+    Ok(NpmInstall {
+        installed,
+        satisfied,
+    })
+}
+
+/// The version in `<dir>/package.json`, if a package is installed there.
+fn installed_version(vfs: &Vfs, dir: &str) -> Option<Version> {
+    let manifest = vfs.read(&format!("{dir}/package.json")).ok()?;
+    let json: serde_json::Value = serde_json::from_slice(&manifest).ok()?;
+    json.get("version")?.as_str()?.parse().ok()
 }
 
 /// Check the tarball against the registry's SHA-512 subresource integrity. Packages without one

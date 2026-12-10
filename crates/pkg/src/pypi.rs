@@ -252,6 +252,8 @@ pub fn install(
 pub struct PythonInstall {
     /// Wheels from the index, unpacked into `site_packages`.
     pub wheels: Vec<Installed>,
+    /// Requirements an installed wheel already satisfied (nothing was written for them).
+    pub satisfied: Vec<Installed>,
     /// Pyodide's packages to load (dependencies first), not downloaded yet: the caller fetches
     /// them with [`crate::pyodide::download`] and hands them to Pyodide.
     pub pyodide: Vec<LockPackage>,
@@ -266,7 +268,6 @@ pub struct PythonInstall {
 /// As [`install`]; [`PkgError::NotFound`] when the only build of a compiled package is Pyodide's
 /// and its version doesn't match; [`PkgError::Conflict`] when Pyodide's and the index's copies of
 /// a package would both be needed.
-#[allow(clippy::too_many_lines)]
 pub fn install_with_lock(
     vfs: &mut Vfs,
     fetch: &dyn Fetch,
@@ -276,7 +277,38 @@ pub fn install_with_lock(
     env: &MarkerEnvironment,
     lock: Option<&Lock>,
 ) -> Result<PythonInstall, PkgError> {
+    install_with(
+        vfs,
+        fetch,
+        index_url,
+        site_packages,
+        requirements,
+        env,
+        lock,
+        false,
+    )
+}
+
+/// [`install_with_lock`]. A requirement that a wheel already in `site_packages` satisfies is left
+/// alone (as pip does), unless `upgrade` (`pip install -U`), which takes the newest release.
+///
+/// # Errors
+///
+/// As [`install_with_lock`].
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+pub fn install_with(
+    vfs: &mut Vfs,
+    fetch: &dyn Fetch,
+    index_url: &str,
+    site_packages: &str,
+    requirements: &[&str],
+    env: &MarkerEnvironment,
+    lock: Option<&Lock>,
+    upgrade: bool,
+) -> Result<PythonInstall, PkgError> {
     let site_packages = trapezium_vfs::normalize(site_packages)?;
+    let present = installed_dists(vfs, &site_packages);
+    let mut satisfied: Vec<Installed> = Vec::new();
     let index = Index {
         fetch,
         url: url::Url::parse(&format!("{}/", index_url.trim_end_matches('/'))).map_err(|e| {
@@ -339,6 +371,19 @@ pub fn install_with_lock(
                     "{} {version} (Pyodide's) was chosen, but {req} is also required",
                     req.name
                 )));
+            }
+            continue;
+        }
+        if let Some(dist) = present.get(&req.name)
+            && !upgrade
+            && spec.is_none_or(|s| s.contains(&dist.version))
+        {
+            if !satisfied.iter().any(|s| s.name == req.name.to_string()) {
+                satisfied.push(Installed {
+                    name: req.name.to_string(),
+                    version: dist.version.to_string(),
+                    path: site_packages.clone(),
+                });
             }
             continue;
         }
@@ -440,6 +485,13 @@ pub fn install_with_lock(
         let Some(c) = chosen.remove(&name) else {
             continue;
         };
+        // Another version's metadata would make it look installed twice.
+        if let Some(old) = present.get(&name) {
+            let dir = format!("{site_packages}/{}", old.dir);
+            if vfs.exists(&dir) {
+                vfs.remove_all(&dir)?;
+            }
+        }
         unpack(vfs, &site_packages, &c.candidate.filename, &c.wheel)?;
         installed.push(Installed {
             name: name.to_string(),
@@ -449,8 +501,36 @@ pub fn install_with_lock(
     }
     Ok(PythonInstall {
         wheels: installed,
+        satisfied,
         pyodide,
     })
+}
+
+/// A wheel installed in site-packages: its version and its `*.dist-info` directory.
+struct Dist {
+    version: Version,
+    dir: String,
+}
+
+/// The wheels in `site_packages`, from their `<name>-<version>.dist-info` directories.
+fn installed_dists(vfs: &Vfs, site_packages: &str) -> HashMap<PackageName, Dist> {
+    let Ok(entries) = vfs.read_dir(site_packages) else {
+        return HashMap::new();
+    };
+    entries
+        .into_iter()
+        .filter_map(|e| {
+            let stem = e.name.strip_suffix(".dist-info")?;
+            let (name, version) = stem.split_once('-')?;
+            Some((
+                PackageName::from_str(name).ok()?,
+                Dist {
+                    version: Version::from_str(version).ok()?,
+                    dir: e.name.clone(),
+                },
+            ))
+        })
+        .collect()
 }
 
 fn queue_dependencies(
