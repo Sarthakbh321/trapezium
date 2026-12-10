@@ -1,0 +1,29 @@
+{
+  "name": "@trapezium/node-api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs --check"
+  },
+  "dependencies": {
+    "@noble/hashes": "catalog:",
+    "abort-controller": "catalog:",
+    "assert": "catalog:",
+    "browserify-zlib": "catalog:",
+    "buffer": "catalog:",
+    "event-target-shim": "catalog:",
+    "events": "catalog:",
+    "path-browserify": "catalog:",
+    "punycode": "catalog:",
+    "querystring-es3": "catalog:",
+    "readable-stream": "catalog:",
+    "string_decoder": "catalog:",
+    "url": "catalog:",
+    "util": "catalog:"
+  },
+  "devDependencies": {
+    "esbuild": "catalog:"
+  }
+}

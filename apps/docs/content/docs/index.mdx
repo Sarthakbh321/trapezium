@@ -3,7 +3,7 @@ title: trapezium
 description: An embeddable sandbox for AI agents, with files, shell, Python and JS/TS, real packages, and no containers, VMs or services.
 ---
 
-<Callout type="warn" title="Pre-release">Nothing is published yet. Files, the shell, Python, JavaScript/TypeScript and package installs (npm, PyPI, and Pyodide's builds of numpy, pandas, matplotlib and others) work from the repo. `node` inside shell scripts, network access for guest code and snapshots are coming.</Callout>
+<Callout type="warn" title="Pre-release">Nothing is published yet. Files, the shell, Python, JavaScript/TypeScript with Node's built-in modules (`fs`, `stream`, `zlib`, `events`, `crypto` hashes and more; no child processes or sockets yet) and package installs (npm, PyPI, and Pyodide's builds of numpy, pandas, matplotlib and others) work from the repo. `node` inside shell scripts, network access for guest code and snapshots are coming.</Callout>
 
 Give your agent a filesystem, a shell, and Python + JavaScript/TypeScript, with numpy, pandas and npm
 packages. It runs inside your app, with no VM, no Docker flags and no paid sandbox service.

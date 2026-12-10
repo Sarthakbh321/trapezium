@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build:native": "pnpm --filter trapezium build:native:debug && cargo build -q -p trapezium-worker && node scripts/link-runtime.mjs && uv sync --locked && uv run --no-sync maturin develop --uv -q -m bindings/python/Cargo.toml",
-    "gen": "cargo xtask gen",
+    "gen": "cargo xtask gen && pnpm --filter @trapezium/node-api build",
     "workloads": "cargo xtask workloads",
     "workloads:run": "uv run --no-sync python scripts/run-workloads.py",
     "check": "pnpm build:native && pnpm check:js && pnpm check:py && pnpm docs:build",

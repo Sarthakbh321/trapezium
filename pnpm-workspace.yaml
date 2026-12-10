@@ -14,6 +14,7 @@ catalog:
   "@fontsource/ibm-plex-mono": ^5.3.2
   "@fontsource/ibm-plex-sans": ^5.3.1
   "@napi-rs/cli": ^3.12.0
+  "@noble/hashes": ^2.5.0
   "@react-router/dev": ^8.5.3
   "@tailwindcss/vite": ^4.3.5
   "@types/mdx": ^2.0.14
@@ -21,6 +22,13 @@ catalog:
   "@types/react": ^19.3.3
   "@types/react-dom": ^19.3.0
   "@vitest/coverage-v8": ^5.1.2
+  abort-controller: ^3.0.0
+  assert: ^2.1.0
+  browserify-zlib: ^0.2.0
+  buffer: ^6.0.3
+  esbuild: ^0.28.2
+  event-target-shim: ^6.0.2
+  events: ^3.3.0
   fumadocs-core: ^16.20.1
   fumadocs-mdx: ^16.0.1
   fumadocs-ui: ^16.20.1
@@ -30,13 +38,20 @@ catalog:
   lucide-react: ^1.89.0
   mermaid: ^12.4.1
   next-themes: ^0.4.6
+  path-browserify: ^1.0.1
+  punycode: ^2.3.1
+  querystring-es3: ^0.2.1
   react: ^19.3.1
   react-dom: ^19.3.1
   react-router: ^8.5.3
+  readable-stream: ^4.8.0
   serve: ^14.2.8
+  string_decoder: ^1.4.0
   tailwindcss: ^4.3.5
   turbo: ^2.11.14
   typescript: ^7.0.2
+  url: ^0.11.4
+  util: ^0.12.5
   vite: ^8.4.2
   vitest: ^5.1.2
 

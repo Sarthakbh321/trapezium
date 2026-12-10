@@ -19,5 +19,5 @@ outputs:
     slides: 2
     charts: 1
     text: ["Weekly metrics"]
-expect:
-  gap: [node-builtins]
+# pptxgenjs's ES build is a .js file in a package without "type": ESM by syntax, as in Node.
+expect: supported

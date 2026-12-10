@@ -17,6 +17,4 @@ outputs:
   - path: dashboard.html
     kind: html
     text: ["Latency (ms)", "Plotly.newPlot"]
-# node:module (createRequire) is not in the spike's Node layer.
-expect:
-  gap: [node-builtins]
+expect: supported

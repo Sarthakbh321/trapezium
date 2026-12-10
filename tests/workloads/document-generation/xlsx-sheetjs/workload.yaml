@@ -19,6 +19,6 @@ outputs:
     kind: xlsx
     sheets: [Scores]
     cells: { "Scores!A1": name, "Scores!B3": 78 }
-# SheetJS's Node build requires node:stream.
+# SheetJS's Node entry point is CommonJS: `import * as XLSX` needs its named exports.
 expect:
-  gap: [node-builtins]
+  gap: [cjs-named-exports]

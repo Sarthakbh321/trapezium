@@ -20,5 +20,4 @@ outputs:
     cells: { "Budget!A2": Hosting, "Budget!B4": 135 }
     formulas: { "Budget!B4": "=SUM(B2:B3)" }
 # ExcelJS streams through Node's stream, events and zlib modules.
-expect:
-  gap: [node-builtins]
+expect: supported

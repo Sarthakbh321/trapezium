@@ -58,14 +58,19 @@ const BOOTSTRAP_SPECIFIER: &str = "ext:trapezium/bootstrap.js";
 /// The bootstrap, compiled into the binary. deno_core's `esm = [...]` records extension files by
 /// absolute path and reads them from disk at startup (unless a snapshot is used), which breaks once
 /// the worker runs anywhere but the build machine.
-static BOOTSTRAP: [ExtensionFileSource; 3] = [
+static BOOTSTRAP: [ExtensionFileSource; 4] = [
     ExtensionFileSource::new(
         BOOTSTRAP_SPECIFIER,
         deno_core::ascii_str_include!("../js/bootstrap.js"),
     ),
     ExtensionFileSource::new(
-        "ext:trapezium/node.js",
-        deno_core::ascii_str_include!("../js/node.js"),
+        "ext:trapezium/web.js",
+        deno_core::ascii_str_include!("../js/web.js"),
+    ),
+    // The Node API layer, bundled from packages/node-api (`pnpm gen`).
+    ExtensionFileSource::new(
+        "ext:trapezium/node-api.js",
+        deno_core::ascii_str_include!("../js/generated/node-api.js"),
     ),
     ExtensionFileSource::new(
         "ext:trapezium/pyodide.js",

@@ -2,7 +2,8 @@
 //!
 //! - `file:///…`: guest modules in the VFS. The host resolves them (Node's algorithm) and loads
 //!   them (TypeScript type-stripped). CommonJS modules are wrapped in an ES facade.
-//! - `node:<name>`: the built-in Node modules implemented in `js/node.js`.
+//! - `node:<name>`: the built-in Node modules bundled from packages/node-api
+//!   (`js/generated/node-api.js`).
 //! - `asset:///…`: the engine's read-only assets (Pyodide).
 
 use deno_core::{
@@ -10,133 +11,26 @@ use deno_core::{
     ModuleSource, ModuleSourceCode, ModuleSpecifier, ModuleType, ResolutionKind, resolve_import,
 };
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use deno_error::JsErrorBox;
 use trapezium_ipc::{Call, ModuleFormat, Reply, ResolveMode};
 
 use crate::{GUEST_CWD, SharedAssets, SharedCalls};
 
-/// How guest code reaches the engine's internal helpers (defined in `js/node.js`).
+/// How guest code reaches the engine's internal helpers (set by `js/bootstrap.js`).
 pub(crate) const INTERNAL: &str = "globalThis[Symbol.for(\"trapezium.internal\")]";
 
 /// The named exports of each built-in module, so `import { readFileSync } from "node:fs"` works.
-fn builtin_exports(name: &str) -> Option<&'static [&'static str]> {
-    Some(match name {
-        "fs" => &[
-            "constants",
-            "F_OK",
-            "R_OK",
-            "W_OK",
-            "X_OK",
-            "Stats",
-            "Dirent",
-            "existsSync",
-            "statSync",
-            "readFileSync",
-            "readdirSync",
-            "realpathSync",
-            "accessSync",
-            "writeFileSync",
-            "appendFileSync",
-            "mkdirSync",
-            "mkdtempSync",
-            "rmSync",
-            "rmdirSync",
-            "unlinkSync",
-            "renameSync",
-            "copyFileSync",
-            "cpSync",
-            "truncateSync",
-            "chmodSync",
-            "chownSync",
-            "utimesSync",
-            "symlinkSync",
-            "linkSync",
-            "readlinkSync",
-            "openSync",
-            "closeSync",
-            "readSync",
-            "writeSync",
-            "fstatSync",
-            "ftruncateSync",
-            "fsyncSync",
-            "fdatasyncSync",
-            "createWriteStream",
-            "createReadStream",
-            "WriteStream",
-            "ReadStream",
-            "lstatSync",
-            "lutimesSync",
-            "lchownSync",
-            "fchmodSync",
-            "futimesSync",
-            "promises",
-            "readFile",
-            "readdir",
-            "stat",
-            "lstat",
-            "realpath",
-            "access",
-            "writeFile",
-            "appendFile",
-            "mkdir",
-            "mkdtemp",
-            "rm",
-            "rmdir",
-            "unlink",
-            "rename",
-            "copyFile",
-            "cp",
-            "truncate",
-            "chmod",
-            "chown",
-            "utimes",
-            "symlink",
-            "link",
-            "readlink",
-            "open",
-            "close",
-            "fstat",
-            "ftruncate",
-            "fsync",
-            "write",
-            "read",
-            "exists",
-        ],
-        "path" => &[
-            "basename",
-            "delimiter",
-            "dirname",
-            "extname",
-            "format",
-            "isAbsolute",
-            "join",
-            "normalize",
-            "parse",
-            "posix",
-            "relative",
-            "resolve",
-            "sep",
-        ],
-        "buffer" => &["Buffer"],
-        "process" => &[
-            "argv", "cwd", "env", "nextTick", "platform", "version", "versions",
-        ],
-        "url" => &["fileURLToPath", "pathToFileURL"],
-        "util" => &[
-            "deprecate",
-            "format",
-            "inherits",
-            "inspect",
-            "promisify",
-            "types",
-            "TextDecoder",
-            "TextEncoder",
-        ],
-        _ => return None,
-    })
+/// Generated with the bundle by packages/node-api/build.mjs (`pnpm gen`).
+static BUILTIN_EXPORTS: LazyLock<HashMap<String, Vec<String>>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../js/generated/node-builtins.json")).unwrap_or_default()
+});
+
+fn builtin_exports(name: &str) -> Option<&'static [String]> {
+    BUILTIN_EXPORTS.get(name).map(Vec::as_slice)
 }
 
 /// Modules whose code the host sent with `RunCode`: they resolve to themselves and are never read

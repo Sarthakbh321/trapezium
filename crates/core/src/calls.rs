@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use oxc_resolver::{FileMetadata, FileSystem, ResolveError, ResolveOptions, ResolverGeneric};
 use trapezium_ipc::{
@@ -18,8 +18,15 @@ use trapezium_ipc::{
 };
 use trapezium_vfs::{Kind, Vfs, VfsError};
 
-/// Node's built-in modules that guests can import, with or without the `node:` prefix.
-pub const BUILTINS: &[&str] = &["buffer", "fs", "path", "process", "url", "util"];
+/// Node's built-in modules that guests can import, with or without the `node:` prefix: the
+/// modules the engine's Node API layer serves (generated with it by packages/node-api/build.mjs).
+pub static BUILTINS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(include_str!(
+        "../../engine/js/generated/node-builtins.json"
+    ))
+    .map(|modules| modules.keys().cloned().collect())
+    .unwrap_or_default()
+});
 
 fn vfs_error(e: &VfsError) -> CallError {
     let code = match e {
@@ -244,7 +251,7 @@ fn resolve(
     mode: ResolveMode,
 ) -> Result<String, CallError> {
     let bare = specifier.strip_prefix("node:").unwrap_or(specifier);
-    if BUILTINS.contains(&bare) {
+    if BUILTINS.iter().any(|b| b == bare) {
         return Ok(format!("node:{bare}"));
     }
     if specifier.starts_with("node:") {
@@ -283,27 +290,45 @@ fn resolve(
 }
 
 /// The nearest `package.json` `type` field above `path`: `Some(true)` for `"module"`,
-/// `Some(false)` for anything else, `None` if there is no `package.json`.
+/// `Some(false)` for `"commonjs"`, `None` if it has no `type` or there is no `package.json`.
 fn package_is_module(vfs: &Vfs, path: &str) -> Option<bool> {
     let mut dir = Path::new(path).parent();
     while let Some(d) = dir {
         let candidate = d.join("package.json");
         if let Some(bytes) = candidate.to_str().and_then(|p| vfs.read(p).ok()) {
             let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
-            return Some(json.get("type").and_then(|t| t.as_str()) == Some("module"));
+            return match json.get("type").and_then(|t| t.as_str()) {
+                Some("module") => Some(true),
+                Some("commonjs") => Some(false),
+                _ => None,
+            };
         }
         dir = d.parent();
     }
     None
 }
 
-/// Whether source without a `package.json` looks like an ES module: a line that starts with an
-/// `import` or `export` statement. (Node parses to decide; this is the spike's approximation.)
-fn looks_like_esm(source: &str) -> bool {
-    source.lines().map(str::trim_start).any(|line| {
-        (line.starts_with("import ") || line.starts_with("import{") || line.starts_with("export "))
-            && !line.starts_with("import(")
-    })
+/// Node's syntax detection, for a `.js` file whose package doesn't say: it's an ES module if it
+/// has `import` or `export` statements, otherwise CommonJS. Source that doesn't parse is left to
+/// the engine (as CommonJS) to report.
+fn has_module_syntax(source: &str) -> bool {
+    use swc_common::sync::Lrc;
+    use swc_common::{FileName, GLOBALS, Globals, SourceMap};
+    use swc_ecma_ast::{EsVersion, Program};
+    use swc_ecma_parser::{Syntax, parse_file_as_program};
+
+    let cm: Lrc<SourceMap> = Lrc::default();
+    let file = cm.new_source_file(Lrc::new(FileName::Anon), source.to_owned());
+    let parsed = GLOBALS.set(&Globals::new(), || {
+        parse_file_as_program(
+            &file,
+            Syntax::Es(swc_ecma_parser::EsSyntax::default()),
+            EsVersion::latest(),
+            None,
+            &mut Vec::new(),
+        )
+    });
+    matches!(parsed, Ok(Program::Module(m)) if !m.body.is_empty() && m.body.iter().any(|item| item.is_module_decl()))
 }
 
 fn load_module(vfs: &Vfs, path: &str) -> Result<(Reply, Vec<u8>), CallError> {
@@ -314,6 +339,12 @@ fn load_module(vfs: &Vfs, path: &str) -> Result<(Reply, Vec<u8>), CallError> {
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or_default();
+    // Types are stripped first: syntax detection looks at the JavaScript.
+    let code = if matches!(ext, "ts" | "mts" | "cts") {
+        strip_types(path, source)?
+    } else {
+        source
+    };
     let format = match ext {
         "json" => ModuleFormat::Json,
         "mjs" | "mts" => ModuleFormat::Esm,
@@ -321,14 +352,9 @@ fn load_module(vfs: &Vfs, path: &str) -> Result<(Reply, Vec<u8>), CallError> {
         _ => match package_is_module(vfs, path) {
             Some(true) => ModuleFormat::Esm,
             Some(false) => ModuleFormat::CommonJs,
-            None if looks_like_esm(&source) => ModuleFormat::Esm,
+            None if has_module_syntax(&code) => ModuleFormat::Esm,
             None => ModuleFormat::CommonJs,
         },
-    };
-    let code = if matches!(ext, "ts" | "mts" | "cts") {
-        strip_types(path, source)?
-    } else {
-        source
     };
     Ok((Reply::Module { format }, code.into_bytes()))
 }
@@ -459,7 +485,16 @@ mod tests {
         );
         assert_eq!(resolved(&vfs, "node:fs", m, ResolveMode::Import), "node:fs");
         assert_eq!(resolved(&vfs, "path", m, ResolveMode::Require), "node:path");
-        let err = resolve(&vfs, "child_process", m, ResolveMode::Require).unwrap_err();
+        // Every built-in the engine serves, including the stubs for capabilities it doesn't offer.
+        assert_eq!(
+            resolved(&vfs, "child_process", m, ResolveMode::Require),
+            "node:child_process"
+        );
+        assert_eq!(
+            resolved(&vfs, "fs/promises", m, ResolveMode::Import),
+            "node:fs/promises"
+        );
+        let err = resolve(&vfs, "node:sqlite", m, ResolveMode::Require).unwrap_err();
         assert_eq!(err.code, ErrorCode::Module);
         let err = resolve(&vfs, "missing", m, ResolveMode::Import).unwrap_err();
         assert!(
@@ -477,8 +512,23 @@ mod tests {
             ("/w/data.json", "{}"),
             ("/w/node_modules/m/package.json", r#"{"type":"module"}"#),
             ("/w/node_modules/m/i.js", "export default 1"),
-            ("/w/node_modules/c/package.json", r#"{}"#),
+            ("/w/node_modules/c/package.json", r#"{"type":"commonjs"}"#),
             ("/w/node_modules/c/i.js", "export default 1"),
+            // No `type`: decided by syntax, as Node does.
+            ("/w/node_modules/u/package.json", r#"{"name":"u"}"#),
+            (
+                "/w/node_modules/u/esm.js",
+                "const a = 1;\nexport default a;",
+            ),
+            (
+                "/w/node_modules/u/cjs.js",
+                "const x = require('x');\nmodule.exports = x;",
+            ),
+            (
+                "/w/node_modules/u/dynamic.js",
+                "module.exports = () => import('x');",
+            ),
+            ("/w/node_modules/u/broken.js", "export default ("),
         ]);
         let format = |p: &str| match load_module(&vfs, p).unwrap().0 {
             Reply::Module { format } => format,
@@ -489,6 +539,16 @@ mod tests {
         assert_eq!(format("/w/data.json"), ModuleFormat::Json);
         assert_eq!(format("/w/node_modules/m/i.js"), ModuleFormat::Esm);
         assert_eq!(format("/w/node_modules/c/i.js"), ModuleFormat::CommonJs);
+        assert_eq!(format("/w/node_modules/u/esm.js"), ModuleFormat::Esm);
+        assert_eq!(format("/w/node_modules/u/cjs.js"), ModuleFormat::CommonJs);
+        assert_eq!(
+            format("/w/node_modules/u/dynamic.js"),
+            ModuleFormat::CommonJs
+        );
+        assert_eq!(
+            format("/w/node_modules/u/broken.js"),
+            ModuleFormat::CommonJs
+        );
     }
 
     #[test]

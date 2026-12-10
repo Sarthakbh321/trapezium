@@ -10,7 +10,7 @@ description: One monorepo with a Rust core, Python and Node bindings, test suite
     <File name="shell/ — bashkit wrapper: the shell thread, its filesystem as host calls (runs in the worker)" />
     <File name="pkg/ — npm / PyPI / Pyodide installers, lockfiles, CAS cache" />
     <File name="ipc/ — versioned core⇄worker protocol" />
-    <File name="engine/ — deno_core host, ops, module loader; js/: bootstrap globals, node.js (Node API layer), pyodide.js (boot, VFS mount)" />
+    <File name="engine/ — deno_core host, ops, module loader; js/: web.js (web globals), bootstrap.js, pyodide.js (boot, VFS mount), generated/node-api.js (the Node API layer bundle)" />
     <File name="worker/ — worker binary: engine and shell thread, then lockdown; serves shell scripts" />
     <File name="lockdown-linux/ — seccomp, Landlock, rlimits" />
     <File name="lockdown-macos/ — Seatbelt" />
@@ -18,7 +18,6 @@ description: One monorepo with a Rust core, Python and Node bindings, test suite
     <File name="testkit/ — fake clock, fixture registry, fuzz properties, escape harness" />
   </Folder>
   <Folder name="guest">
-    <File name="node-api/ — (planned) TS implementation of node:* modules over ops; spike version in crates/engine/js/node.js" />
     <File name="pyodide-host/ — (planned) Pyodide bootstrap; spike version in crates/engine/js/pyodide.js" />
   </Folder>
   <Folder name="bindings">
@@ -52,7 +51,10 @@ description: One monorepo with a Rust core, Python and Node bindings, test suite
     <File name="docs/ — user docs (public)" />
     <File name="docs-dev/ — developer docs (noindex)" />
   </Folder>
-  <Folder name="packages"><File name="docs-kit/ — shared docs theme, MDX components, SEO/llms helpers" /></Folder>
+  <Folder name="packages">
+    <File name="docs-kit/ — shared docs theme, MDX components, SEO/llms helpers" />
+    <File name="node-api/ — the Node API layer: node:* built-ins (vendored npm ports + ours over ops), bundled by esbuild into crates/engine/js/generated/ (pnpm gen)" />
+  </Folder>
   <File name="Cargo.toml (workspace) · pnpm-workspace.yaml · pyproject.toml (uv workspace) · mise.toml" />
 </Files>
 

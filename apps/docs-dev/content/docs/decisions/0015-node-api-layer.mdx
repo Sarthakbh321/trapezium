@@ -1,0 +1,72 @@
+---
+title: "0015: The Node API layer vendors npm ports of Node's modules and keeps the OS-facing ones ours"
+description: node:* built-ins come from maintained npm ports of Node's own modules, bundled by esbuild into the engine, with fs, process, module and os ours over the engine's ops and stubs for what the sandbox doesn't offer. Packages without a type are ES modules by syntax.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+The spike's Node layer (`crates/engine/js/node.js`) offered six built-ins: `fs`, `path`, `buffer`,
+`process`, `url` and `util`. Anything else failed to resolve, so packages that only mention
+`stream`, `events`, `zlib` or `worker_threads` couldn't load. 6 workloads waited on this
+(`node-builtins`). The [roadmap](/docs/roadmap#node-api-layer) and
+[ADR 0004](/docs/decisions/0004-deno-core-own-ops) planned to vendor the pure-JS modules and keep
+the OS-facing ones ours, in `guest/node-api`.
+
+## Decision
+- **Vendored, not written.** The pure-JS modules come from maintained npm ports of Node's own:
+  `events`, `buffer`, `readable-stream` (Node's streams, ported by Node's streams team: `stream`,
+  `stream/promises`), `string_decoder`, `util`, `assert`, `path-browserify`, `url` (legacy
+  `url.parse`), `querystring-es3`, `punycode`, `browserify-zlib` (Node's `zlib` API over pako), and
+  `@noble/hashes` (audited) for `crypto`'s hashes, HMAC and PBKDF2. `abort-controller` and
+  `event-target-shim` provide `AbortController`, `AbortSignal`, `EventTarget` and `Event`, which
+  streams need and deno_core doesn't have. Our wrappers add only what the ports lack
+  (`util.format` with Node's current rules, `fs.promises`-style entry points, `zlib.constants`).
+- **Ours, over the engine's ops.** `fs` (the spike's, moved; file streams are now the vendored
+  `Readable`/`Writable`), `require` and `module` (`createRequire`, `builtinModules`, `isBuiltin`),
+  `process` (an `EventEmitter` with fixed values), `os` (fixed values), `timers` and
+  `timers/promises`, `crypto` (randomness from the engine's op), `async_hooks`
+  (`AsyncLocalStorage` for synchronous scopes), `diagnostics_channel`, `perf_hooks`, `tty`.
+  Nothing here reads the host.
+- **Stubs for what the sandbox doesn't offer.** `child_process`, `worker_threads`, `vm`, `http`,
+  `https`, `http2`, `net`, `tls`, `dgram`, `dns`, `cluster`, `inspector` and `v8`'s serializer
+  load, so packages that only mention them work, and every function and class in them throws
+  `ERR_NOT_SUPPORTED` ("… is not available in the sandbox") when used. Ciphers, signatures and
+  brotli do the same. The network modules become real with the network policy, `child_process`
+  with process routing to the shell.
+- **One bundle, generated.** The sources live in `packages/node-api` (plain JavaScript; the bundle
+  is what ships). `pnpm gen` runs esbuild, which writes `crates/engine/js/generated/node-api.js`
+  (ASCII, with every bundled package, version and licence listed at the top) and
+  `node-builtins.json` (each built-in's export names). The engine embeds both: the bundle as an
+  extension module, the names for the `node:*` ES module facades; the host's resolver serves the
+  same list. `pnpm test` fails if either file is out of date. Dependencies are pinned in the pnpm
+  catalog and lockfile, and `pnpm audit` covers them.
+- **Node's console.** `console.log` formats with `util.format` and `util.inspect`, as Node does,
+  rather than JSON.
+- **ES modules by syntax.** A `.js` file whose `package.json` has no `type` is an ES module if it
+  has `import` or `export` statements (Node 22's syntax detection, decided on the host with swc's
+  parser after types are stripped). `"type": "commonjs"` keeps it CommonJS. The spike looked for
+  lines starting with `import`, and only when there was no `package.json` at all.
+
+## Alternatives
+- **Deno's Node compatibility (`deno_node` and its JavaScript).** The most complete Node API
+  available, and its filesystem is pluggable. But its modules run on about ten more Deno extensions
+  whose ops reach the OS (files, sockets, processes) and are denied only by permission checks. ADR
+  0004 keeps those ops out of the engine altogether.
+- **Node's own `lib/*.js`.** It runs on Node's C++ bindings (`internalBinding`) and primordials;
+  reimplementing those is the work Deno and Bun did.
+- **unjs `unenv`.** Built for runtimes that already have Node's modules natively: its `stream`,
+  `zlib` and `crypto` are mostly "not implemented" placeholders.
+- **TypeScript in `guest/node-api`** (ADR 0004's plan). The code is mostly vendored, and the few
+  wrappers gain little from types; `packages/` is where the repo's JS packages already live.
+
+## Consequences
+- `plotlyjs-html`, `xlsx-exceljs` and `pptx-pptxgenjs` are supported (43 of 54 planned workloads).
+  `xlsx-sheetjs` turned out to wait on CommonJS named exports, like `pdf-jspdf`.
+- Each engine evaluates the bundle (846 KiB) at startup: about 22 ms in V8, measured in Node.
+  Evaluating each module on first use is left to phase 4b.
+- The ports track older Node versions in places: `util.inspect` is Node 8's, `readable-stream` is
+  Node 18's streams, `zlib` is Node 8's API. Gaps found by the workload corpus are fixed in the
+  wrappers or by updating a port.
+- `AsyncLocalStorage` doesn't carry its store across `await`; code that relies on that sees
+  `undefined` after the first turn.

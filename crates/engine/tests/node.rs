@@ -357,16 +357,232 @@ fn builtin_modules_export_every_property() {
             "t.js",
             r#"(async () => {
                 const { builtin } = globalThis[Symbol.for("trapezium.internal")];
+                const { builtinModules } = await import("node:module");
                 const out = {};
-                for (const name of ["buffer", "fs", "path", "process", "url", "util"]) {
+                for (const name of builtinModules) {
                     const ns = await import(`node:${name}`);
-                    const missing = Object.keys(builtin(name)).filter((k) => !(k in ns));
-                    if (missing.length > 0 && name !== "process") out[name] = missing;
+                    if (ns.default !== builtin(name)) out[name] = "default";
+                    const missing = Object.keys(builtin(name)).filter(
+                        (k) => /^[A-Za-z_$][\w$]*$/.test(k) && !(k in ns) && !k.startsWith("_"),
+                    );
+                    if (missing.length > 0) out[name] = missing;
                 }
-                return out;
+                return [builtinModules.length > 40, out];
             })()"#
                 .into(),
         )
         .unwrap();
-    assert_eq!(v, json!({}), "add these to builtin_exports in loader.rs");
+    assert_eq!(v, json!([true, {}]), "regenerate with `pnpm gen`");
+}
+
+#[test]
+fn vendored_builtins_behave_like_node() {
+    let mut e = engine(&[]);
+    let v = e
+        .eval(
+            "t.js",
+            r#"(async () => {
+                const { EventEmitter, once } = await import("node:events");
+                const { Readable, Transform, pipeline } = await import("node:stream");
+                const { pipeline: pipelineP } = await import("node:stream/promises");
+                const zlib = (await import("node:zlib")).default;
+                const crypto = (await import("node:crypto")).default;
+                const util = (await import("node:util")).default;
+                const assert = (await import("node:assert")).default;
+                const { StringDecoder } = await import("node:string_decoder");
+                const qs = (await import("node:querystring")).default;
+                const url = (await import("node:url")).default;
+
+                const em = new EventEmitter();
+                const got = once(em, "ping");
+                em.emit("ping", 7);
+
+                const upper = new Transform({
+                    transform(chunk, _enc, cb) { cb(null, chunk.toString().toUpperCase()); },
+                });
+                const chunks = [];
+                await pipelineP(Readable.from(["ab", "cd"]), upper, async function* (source) {
+                    for await (const c of source) chunks.push(c.toString());
+                });
+
+                const packed = zlib.gzipSync(Buffer.from("hello hello hello"));
+                const decoder = new StringDecoder("utf8");
+                const euro = Buffer.from("€");
+                let threw;
+                try { assert.deepStrictEqual({ a: [1] }, { a: [2] }); } catch (err) { threw = err.code; }
+                return [
+                    await got,
+                    chunks.join(""),
+                    typeof pipeline,
+                    packed[0] === 0x1f && packed[1] === 0x8b,
+                    zlib.gunzipSync(packed).toString(),
+                    zlib.inflateSync(zlib.deflateSync("x".repeat(100))).length,
+                    crypto.createHash("sha256").update("abc").digest("hex"),
+                    crypto.createHash("md5").update("abc").digest("base64"),
+                    crypto.createHmac("sha1", "key").update("data").digest("hex"),
+                    crypto.randomBytes(8).length,
+                    /^[0-9a-f-]{36}$/.test(crypto.randomUUID()),
+                    util.format("%s=%d %j", "n", 42, { a: 1 }, "tail", 3),
+                    util.inspect({ a: [1, 2], b: "x" }),
+                    util.isDeepStrictEqual([1, { b: 2 }], [1, { b: 2 }]),
+                    threw,
+                    decoder.write(euro.subarray(0, 2)) + decoder.write(euro.subarray(2)),
+                    qs.stringify({ a: 1, b: ["x", "y"] }),
+                    url.parse("https://h.example/p?q=1").pathname,
+                    url.fileURLToPath("file:///workspace/a%20b.txt"),
+                ];
+            })()"#
+                .into(),
+        )
+        .unwrap();
+    assert_eq!(
+        v,
+        json!([
+            [7],
+            "ABCD",
+            "function",
+            true,
+            "hello hello hello",
+            100,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "kAFQmDzST7DWlj99KOF/cg==",
+            "104152c5bfdca07bc633eebd46199f0255c9f49d",
+            8,
+            true,
+            "n=42 {\"a\":1} tail 3",
+            "{ a: [ 1, 2 ], b: 'x' }",
+            true,
+            "ERR_ASSERTION",
+            "€",
+            "a=1&b=x&b=y",
+            "/p",
+            "/workspace/a b.txt"
+        ])
+    );
+}
+
+#[test]
+fn fs_streams_module_and_globals() {
+    let (mut e, calls) = engine_with(&[("/workspace/in.txt", "line one\nline two\n")], Vfs::new());
+    let v = e
+        .eval(
+            "t.js",
+            r#"(async () => {
+                const fs = (await import("node:fs")).default;
+                const { pipeline } = await import("node:stream/promises");
+                const zlib = (await import("node:zlib")).default;
+                const { createRequire, isBuiltin } = await import("node:module");
+                const os = (await import("node:os")).default;
+                const { setTimeout: sleep } = await import("node:timers/promises");
+
+                await pipeline(fs.createReadStream("in.txt"), zlib.createGzip(), fs.createWriteStream("in.txt.gz"));
+                const back = zlib.gunzipSync(fs.readFileSync("in.txt.gz")).toString();
+
+                const out = fs.createWriteStream("out.txt");
+                out.write("a");
+                out.end("b");
+                await new Promise((resolve) => out.on("finish", resolve));
+
+                const require = createRequire("file:///workspace/main.js");
+                await sleep(1);
+                const immediate = await new Promise((resolve) => setImmediate(resolve, "now"));
+                const ac = new AbortController();
+                ac.abort();
+                return [
+                    back,
+                    fs.readFileSync("out.txt", "utf8"),
+                    require("path").basename("/x/y.z"),
+                    require.resolve("fs"),
+                    isBuiltin("node:zlib"),
+                    isBuiltin("left-pad"),
+                    os.platform(),
+                    os.EOL,
+                    immediate,
+                    ac.signal.aborted,
+                    typeof EventTarget,
+                ];
+            })()"#
+                .into(),
+        )
+        .unwrap();
+    assert_eq!(
+        v,
+        json!([
+            "line one\nline two\n",
+            "ab",
+            "y.z",
+            "fs",
+            true,
+            false,
+            "linux",
+            "\n",
+            "now",
+            true,
+            "function"
+        ])
+    );
+    assert!(calls.vfs().exists("/workspace/in.txt.gz"));
+}
+
+#[test]
+fn unavailable_builtins_load_but_fail_when_used() {
+    let mut e = engine(&[]);
+    let v = e
+        .eval(
+            "t.js",
+            r#"(async () => {
+                const out = [];
+                for (const [name, use] of [
+                    ["child_process", (m) => m.execSync("ls")],
+                    ["http", (m) => m.request("http://example.com")],
+                    ["net", (m) => new m.Socket()],
+                    ["worker_threads", (m) => new m.Worker("x.js")],
+                    ["vm", (m) => m.runInNewContext("1")],
+                    ["crypto", (m) => m.createCipheriv("aes-128-cbc", "k", "iv")],
+                ]) {
+                    const m = await import(`node:${name}`);
+                    try { use(m); out.push("ran"); } catch (e) { out.push(e.code); }
+                }
+                const { isMainThread } = await import("node:worker_threads");
+                const { STATUS_CODES } = await import("node:http");
+                return [out, isMainThread, STATUS_CODES[404]];
+            })()"#
+                .into(),
+        )
+        .unwrap();
+    assert_eq!(v, json!([vec!["ERR_NOT_SUPPORTED"; 6], true, "Not Found"]));
+}
+
+#[test]
+fn console_formats_like_node() {
+    let mut e = engine(&[]);
+    e.eval(
+        "t.js",
+        r#"console.log("n=%d", 5, { a: 1 }, [1, "x"], "s"); console.error(new Map([[1, 2]]).size)"#
+            .into(),
+    )
+    .unwrap();
+    let out = e.take_output();
+    assert_eq!(out.stdout, "n=5 { a: 1 } [ 1, 'x' ] s\n");
+    assert_eq!(out.stderr, "1\n");
+}
+
+#[test]
+fn packages_without_a_type_are_esm_by_syntax() {
+    let mut e = engine(&[
+        (
+            "/workspace/node_modules/dual/package.json",
+            r#"{"name":"dual","main":"index.js"}"#,
+        ),
+        (
+            "/workspace/node_modules/dual/index.js",
+            "import { basename } from 'node:path';\nexport default basename('/a/b.txt');",
+        ),
+        (
+            "/workspace/main.mjs",
+            "import b from 'dual';\nconsole.log(b);",
+        ),
+    ]);
+    e.run_module("/workspace/main.mjs").unwrap();
+    assert_eq!(e.take_output().stdout, "b.txt\n");
 }

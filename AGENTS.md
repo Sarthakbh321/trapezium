@@ -18,7 +18,8 @@ or Node. No containers, VMs or services. It must **just work**
   latest version is resolved. Never hand-write version numbers.
 - **Determinism:** gating tests never use the network, the real clock or unseeded randomness.
 - **Generated files** (`schema/`, `**/generated/`, `_config_types.py`, `registry.lock.json`) come from
-  `cargo xtask gen`. Don't edit them by hand.
+  `pnpm gen` (`cargo xtask gen`, plus the Node API layer bundle from `packages/node-api`). Don't
+  edit them by hand.
 - **Terminal output:** repo scripts and xtask print through the shared helpers (`xtask/src/ui.rs`,
   `scripts/lib/ui.sh`, `scripts/lib/ui.mjs`, `scripts/lib/ui.py`): headings, aligned tables, ✓ / ! / ✗ status lines,
   colour only on a terminal (`NO_COLOR` off, `FORCE_COLOR` / `CLICOLOR_FORCE` on). Machine-readable
@@ -40,7 +41,7 @@ Run from the repo root with Node from `.nvmrc` (`nvm use`).
 | `pnpm linux <cmd>`                 | Run a command in a Linux container (default seccomp), e.g. lockdown tests from macOS         |
 | `pnpm size`                        | Base package size (release worker + Pyodide core), fails above 60 MB compressed              |
 | `pnpm fuzz <target>`               | Fuzz a target for 60 s (`FUZZ_RUNS=N` = deterministic PR mode). See `fuzz/README.md`         |
-| `pnpm gen`                         | Regenerate schema, config types and the fixture registry lock (`cargo xtask gen`)            |
+| `pnpm gen`                         | Regenerate schema, config types, the fixture registry lock and the Node API layer bundle     |
 | `pnpm workloads`                   | Validate the workload corpus (`tests/workloads`) and print the support summary               |
 | `pnpm workloads:run [--all] [id]`  | Run the corpus through the Python API (needs Pyodide and the network for installs)           |
 | `pnpm security`                    | gitleaks, `pnpm audit`, `cargo deny`, pip-audit, actionlint, zizmor                          |

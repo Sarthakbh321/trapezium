@@ -89,7 +89,15 @@ fn modules_load_from_assets_and_the_vfs_only() {
     assert!(eval("import('https://example.com/x.js')").is_err());
     assert!(eval("import('/etc/hosts')").is_err());
     assert!(eval("import('file:///etc/hosts')").is_err());
-    assert!(eval("import('node:child_process')").is_err());
+    assert!(eval("import('node:sqlite')").is_err());
+    // Built-ins for capabilities the sandbox doesn't offer load, and fail when used.
+    let err = eval("import('node:child_process').then((cp) => cp.spawnSync('ls'))")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("node:child_process spawnSync() is not available in the sandbox"),
+        "{err}"
+    );
 }
 
 #[test]
