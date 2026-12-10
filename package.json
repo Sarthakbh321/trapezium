@@ -21,6 +21,8 @@
     "coverage:py": "uv run --no-sync pytest --cov --cov-report=term-missing --cov-report=xml:target/coverage/python.xml",
     "fuzz": "scripts/fuzz.sh",
     "lint": "biome check .",
+    "format": "biome format --write . && cargo fmt --all && uv run --no-sync ruff format",
+    "format:check": "biome format . && cargo fmt --all --check && uv run --no-sync ruff format --check",
     "typecheck": "turbo run typecheck --output-logs=errors-only",
     "fix": "biome check --write . && cargo fmt --all && uv run --no-sync ruff format && uv run --no-sync ruff check --fix",
     "security": "gitleaks git --redact --no-banner && pnpm audit && cargo deny check && uv run --no-sync pip-audit --skip-editable && uv run --no-sync zizmor .github/workflows",
@@ -30,8 +32,9 @@
     "prepare": "husky"
   },
   "lint-staged": {
-    "*.{ts,tsx,js,mjs,json,jsonc,css}": "biome check --write --no-errors-on-unmatched",
-    "*.rs": "rustfmt --edition 2024"
+    "*.{ts,tsx,js,mjs,json,jsonc,css,md}": "biome check --write --no-errors-on-unmatched",
+    "*.rs": "rustfmt --edition 2024",
+    "*.py": "uv run --no-sync ruff format --force-exclude"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",

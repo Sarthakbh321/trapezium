@@ -50,6 +50,12 @@ pnpm docs:user    # user docs on http://localhost:4321
 </Step>
 </Steps>
 
+## Editor
+
+`.vscode/` is committed. It sets the same formatters as `pnpm format`, so format-on-save matches
+the pre-commit hook: Biome for TS, JS, JSON, CSS and Markdown, rust-analyzer (rustfmt) for Rust, and
+Ruff for Python. Prettier is disabled. Install the recommended extensions when VS Code prompts you.
+
 ## Adding dependencies
 
 Always add through the CLI so the latest version resolves: `pnpm add --save-catalog <pkg>` (then
@@ -73,6 +79,6 @@ Both bindings pass JSON to `trapezium_core::envelope`, so behaviour lives in Rus
 
 | Hook | Runs |
 |---|---|
-| pre-commit | gitleaks on staged changes, lint-staged (biome, rustfmt) |
+| pre-commit | gitleaks on staged changes, then formats the staged files (biome for TS/JS/JSON/CSS/Markdown, rustfmt, ruff) and re-stages them |
 | commit-msg | commitlint (Conventional Commits) |
 | pre-push | `pnpm check` |

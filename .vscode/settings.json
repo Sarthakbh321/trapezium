@@ -1,0 +1,38 @@
+{
+  // Same formatters as `pnpm format` and the pre-commit hook. Per-language entries are needed
+  // because a per-language user setting (e.g. Prettier for [typescript]) beats a workspace default.
+  "editor.defaultFormatter": "biomejs.biome",
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": {
+    "source.fixAll.biome": "explicit",
+    "source.organizeImports.biome": "explicit"
+  },
+  "[javascript]": { "editor.defaultFormatter": "biomejs.biome" },
+  "[javascriptreact]": { "editor.defaultFormatter": "biomejs.biome" },
+  "[typescript]": { "editor.defaultFormatter": "biomejs.biome" },
+  "[typescriptreact]": { "editor.defaultFormatter": "biomejs.biome" },
+  "[json]": { "editor.defaultFormatter": "biomejs.biome" },
+  "[jsonc]": { "editor.defaultFormatter": "biomejs.biome" },
+  "[css]": { "editor.defaultFormatter": "biomejs.biome" },
+  "[markdown]": { "editor.defaultFormatter": "biomejs.biome" },
+  "[rust]": { "editor.defaultFormatter": "rust-lang.rust-analyzer" },
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.codeActionsOnSave": { "source.organizeImports.ruff": "explicit" }
+  },
+  // No TOML or MDX formatter in `pnpm format`; don't let an extension reformat them differently.
+  "[toml]": { "editor.formatOnSave": false },
+  "[mdx]": { "editor.formatOnSave": false },
+  "prettier.enable": false,
+  "rust-analyzer.check.command": "clippy",
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+  "js/ts.tsdk.path": "node_modules/typescript/lib",
+  "js/ts.tsdk.promptToUseWorkspaceVersion": true,
+  "search.exclude": {
+    "**/target": true,
+    "**/.turbo": true,
+    "pnpm-lock.yaml": true,
+    "uv.lock": true,
+    "fuzz/corpus": true
+  }
+}

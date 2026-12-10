@@ -1,0 +1,15 @@
+{
+  "recommendations": [
+    "biomejs.biome",
+    "rust-lang.rust-analyzer",
+    "charliermarsh.ruff",
+    "ms-python.python",
+    "vitest.explorer",
+    "tamasfe.even-better-toml"
+  ],
+  "unwantedRecommendations": [
+    "esbenp.prettier-vscode",
+    "dbaeumer.vscode-eslint",
+    "ms-python.black-formatter"
+  ]
+}
