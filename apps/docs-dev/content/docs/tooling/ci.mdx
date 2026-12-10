@@ -23,7 +23,7 @@ target for later phases.
 | **fuzz** | Linux | `FUZZ_RUNS=1000000 scripts/fuzz.sh <target>`: fixed seed and run count, so it is deterministic. Crashes are uploaded |
 | **supply-chain** | Linux | `pnpm security`: gitleaks (full history), pnpm audit, cargo-deny, pip-audit, actionlint (workflow syntax), zizmor (workflow security) |
 
-Tool binaries are pinned: actions by SHA, cargo-deny and actionlint by version, gitleaks by version and SHA-256,
+Tool binaries are pinned: actions by SHA, cargo-deny by version, gitleaks and actionlint by version and SHA-256,
 and pip-audit and zizmor through `uv.lock`. There is no scheduled workflow yet.
 
 ## Target workflows
