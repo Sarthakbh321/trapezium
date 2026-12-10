@@ -1,0 +1,30 @@
+description: Convert a CSV to Parquet with polars, then read it back lazily and aggregate
+tags: [python, polars, parquet, pyodide-package]
+packages:
+  pypi: [polars]
+files:
+  sales.csv: |
+    date,region,product,units,price
+    2026-01-03,north,widget,12,2.50
+    2026-01-04,south,gadget,5,10.00
+    2026-01-04,north,gadget,3,10.00
+    2026-01-05,east,widget,20,2.50
+    2026-01-06,south,widget,7,2.50
+    2026-01-07,east,gizmo,2,25.00
+steps:
+  - python: |
+      import polars as pl
+
+      pl.read_csv("sales.csv").write_parquet("sales.parquet")
+      out = (
+          pl.scan_parquet("sales.parquet")
+          .group_by("product")
+          .agg(pl.col("units").sum())
+          .sort("product")
+          .collect()
+      )
+      print(dict(zip(out["product"], out["units"])))
+    stdout:
+      contains: ["'gadget': 8", "'gizmo': 2", "'widget': 39"]
+expect:
+  gap: [guest-writes, pyodide-packages]

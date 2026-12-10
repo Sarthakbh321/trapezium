@@ -1,0 +1,14 @@
+description: Working directory and exported variables carry over between shell calls
+tags: [shell, state, env]
+files:
+  src/app/main.py: "print('hi')\n"
+steps:
+  - sh: cd src/app && export STAGE=dev
+  - sh: pwd && echo "$STAGE" && python main.py
+    stdout:
+      equals: |
+        /workspace/src/app
+        dev
+        hi
+expect:
+  gap: [shell]

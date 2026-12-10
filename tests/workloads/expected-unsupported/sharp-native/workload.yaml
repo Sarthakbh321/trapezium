@@ -1,0 +1,11 @@
+description: Resizing an image with sharp, which ships a native libvips addon
+tags: [javascript, npm, image, native]
+steps:
+  - sh: npm install sharp
+  - js: |
+      import sharp from "sharp";
+
+      await sharp({ create: { width: 10, height: 10, channels: 3, background: "red" } }).png().toFile("a.png");
+    error: native_addon
+expect:
+  unsupported: Native Node addons (.node files) cannot load; Pillow in Python or a pure-JS library can resize images

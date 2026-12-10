@@ -1,0 +1,17 @@
+description: Read an Excel workbook with openpyxl and compute the margin per month
+tags: [python, pypi, excel]
+packages:
+  pypi: [openpyxl]
+files:
+  q1.xlsx: {fixture: files/q1.xlsx}
+steps:
+  - python: |
+      from openpyxl import load_workbook
+
+      wb = load_workbook("q1.xlsx", read_only=True)
+      print(wb.sheetnames)
+      for month, revenue, costs in wb["Q1"].iter_rows(min_row=2, values_only=True):
+          print(month, revenue - costs)
+    stdout:
+      contains: ["['Q1', 'Notes']", "Jan 400", "Feb 600", "Mar 700"]
+expect: supported

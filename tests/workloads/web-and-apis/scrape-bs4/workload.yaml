@@ -1,0 +1,24 @@
+description: Scrape a page with requests and BeautifulSoup and print the table rows
+tags: [python, network, scraping, beautifulsoup]
+packages:
+  pypi: [requests, beautifulsoup4]
+network:
+  - url: https://docs.example.com/pricing
+    content_type: text/html
+    body: |
+      <html><body><h1>Pricing</h1><table id="plans">
+      <tr><th>Plan</th><th>Price</th></tr>
+      <tr><td>Free</td><td>$0</td></tr><tr><td>Team</td><td>$12</td></tr>
+      </table></body></html>
+steps:
+  - python: |
+      import requests
+      from bs4 import BeautifulSoup
+
+      soup = BeautifulSoup(requests.get("https://docs.example.com/pricing", timeout=10).text, "html.parser")
+      for row in soup.select("#plans tr")[1:]:
+          print(" | ".join(td.get_text() for td in row.find_all("td")))
+    stdout:
+      contains: ["Free | $0", "Team | $12"]
+expect:
+  gap: [network]

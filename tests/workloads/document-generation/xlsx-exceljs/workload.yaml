@@ -1,0 +1,24 @@
+description: Write an Excel workbook with styles and formulas using ExcelJS from Node
+tags: [javascript, excel, exceljs, document]
+packages:
+  npm: [exceljs]
+steps:
+  - js: |
+      import ExcelJS from "exceljs";
+
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("Budget");
+      ws.addRow(["Item", "Cost"]).font = { bold: true };
+      ws.addRow(["Hosting", 120]);
+      ws.addRow(["Domains", 15]);
+      ws.addRow(["Total", { formula: "SUM(B2:B3)", result: 135 }]);
+      await wb.xlsx.writeFile("budget.xlsx");
+outputs:
+  - path: budget.xlsx
+    kind: xlsx
+    sheets: [Budget]
+    cells: {"Budget!A2": Hosting, "Budget!B4": 135}
+    formulas: {"Budget!B4": "=SUM(B2:B3)"}
+# ExcelJS streams through Node's stream, events and zlib modules.
+expect:
+  gap: [guest-writes, node-builtins]

@@ -1,0 +1,20 @@
+description: Call a JSON API with requests on an allowlisted host and summarise the response
+tags: [python, network, requests, json]
+packages:
+  pypi: [requests]
+network:
+  - url: https://api.example.com/v1/orders?status=open
+    content_type: application/json
+    body: '{"orders": [{"id": 1, "total": 20}, {"id": 2, "total": 22.5}]}'
+steps:
+  - python: |
+      import requests
+
+      r = requests.get("https://api.example.com/v1/orders", params={"status": "open"}, timeout=10)
+      r.raise_for_status()
+      orders = r.json()["orders"]
+      print(len(orders), "open orders worth", sum(o["total"] for o in orders))
+    stdout:
+      contains: ["2 open orders worth 42.5"]
+expect:
+  gap: [network]

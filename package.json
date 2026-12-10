@@ -9,6 +9,7 @@
   "scripts": {
     "build:native": "pnpm --filter trapezium build:native:debug && uv sync --locked && uv run --no-sync maturin develop --uv -q -m bindings/python/Cargo.toml",
     "gen": "cargo xtask gen",
+    "workloads": "cargo xtask workloads",
     "check": "pnpm build:native && pnpm check:js && pnpm check:py && pnpm docs:build",
     "check:js": "pnpm lint && pnpm typecheck && pnpm test",
     "check:py": "uv run --no-sync ruff format --check && uv run --no-sync ruff check && uv run --no-sync pyright && uv run --no-sync pytest",

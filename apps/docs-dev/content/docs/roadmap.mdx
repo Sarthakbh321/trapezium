@@ -47,6 +47,7 @@ description: Phases, each gated by the tests that prove its requirements.
 | Node API core (`require`, CommonJS, `fs`/`path`/`buffer`/`process` reads), TS via swc, Node resolution via oxc | Done. `zod lodash date-fns` from a TS file in the worker |
 | Pyodide imports from the VFS (read-only Emscripten filesystem) | Done. `rich tabulate python-dateutil` from PyPI |
 | Size measurement (`pnpm size`, CI gate at 60 MB compressed) | Done: base 25.8 / 23.6 MB compressed, 67.7 / 60.7 MB installed (Linux x86_64 / macOS arm64) |
+| [Workload corpus](#workload-corpus) seeded (`tests/workloads`, validated by `cargo test`) | Done: 64 workloads. Most wait on guest writes (31), the shell (13) and Pyodide packages through the installer (12) |
 
 ## Node API layer
 
@@ -69,12 +70,15 @@ Realistic agent tasks, written as data, that tell us what share of real agent wo
 breaks. It complements package compatibility (does a package import?) and E2E agents (does the
 library plug into a framework?).
 
-**Format:** one `tests/workloads/<category>/<name>/workload.yaml` per task: input files, shell or
-code steps (what the agent would run), assertions (exit code, output, files produced), capability
-tags, and an expectation:
+**Format:** one `tests/workloads/<category>/<name>/workload.yaml` per task: input files, packages,
+recorded network responses, shell or code steps (what the agent would run), assertions (exit code,
+output, files produced), tags, and an expectation:
 - `supported`;
-- `unsupported(reason)`, which must fail with a clear, documented error and never hang or crash;
-- `gap(#issue)`.
+- `unsupported: reason`, which must fail with a clear, documented error and never hang or crash;
+- `gap: [...]`, naming the missing capabilities (`guest-writes`, `shell`, `pyodide-packages`…).
+
+The full format and the gap list are in `tests/workloads/README.md`. `cargo test` validates the
+corpus; `pnpm workloads` also prints the support summary.
 
 **Categories:**
 
@@ -105,7 +109,7 @@ scheduled job later.
 
 | Phase | Work |
 |---|---|
-| 1 (now) | Seed the corpus (~40 workloads) as a requirements list for phase 2 |
+| 1 (done) | Seed the corpus as a requirements list for phase 2: 64 workloads, 9 `supported` (each run through the worker), 45 `gap`, 10 `unsupported` |
 | 2 | Runner, gate and support matrix. The Python- and JS-only workloads can run through the worker earlier |
 | 3–4 | The corpus runs on macOS and Windows too |
 

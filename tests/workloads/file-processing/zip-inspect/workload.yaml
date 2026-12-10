@@ -1,0 +1,17 @@
+description: List and read members of a zip archive with zipfile, without extracting it
+tags: [python, zip, stdlib]
+files:
+  export.zip: {fixture: files/export.zip}
+steps:
+  - python: |
+      import csv
+      import io
+      import zipfile
+
+      with zipfile.ZipFile("export.zip") as z:
+          print(sorted(z.namelist()))
+          rows = list(csv.DictReader(io.TextIOWrapper(z.open("export/orders.csv"))))
+      print("orders total:", sum(float(r["total"]) for r in rows))
+    stdout:
+      contains: ["'export/notes/todo.md'", "'export/orders.csv'", "orders total: 67.49"]
+expect: supported

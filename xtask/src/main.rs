@@ -4,8 +4,11 @@
 //!   Python config types from the Rust config types (the single source of truth), and the
 //!   fixture registry lock (`tests/fixtures/registry/registry.lock.json`).
 //! - `cargo xtask gen --check`: fail if any generated file is out of date (used by CI).
+//! - `cargo xtask workloads`: validate the workload corpus (`tests/workloads`) and print the
+//!   support summary. `cargo test` runs the same validation.
 
 mod codegen;
+mod workloads;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -32,7 +35,12 @@ fn run() -> Result<()> {
     {
         ["gen"] => generate(false),
         ["gen", "--check"] => generate(true),
-        _ => bail!("usage: cargo xtask gen [--check]"),
+        ["workloads"] => {
+            let entries = workloads::load(&repo_root().join("tests/workloads"))?;
+            print!("{}", workloads::summary(&entries));
+            Ok(())
+        }
+        _ => bail!("usage: cargo xtask gen [--check] | cargo xtask workloads"),
     }
 }
 

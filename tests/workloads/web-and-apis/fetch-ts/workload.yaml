@@ -1,0 +1,16 @@
+description: Fetch JSON with the global fetch from TypeScript and type the result
+tags: [typescript, network, fetch, json]
+network:
+  - url: https://api.example.com/v1/status
+    content_type: application/json
+    body: '{"service": "billing", "healthy": true, "latency_ms": 41}'
+steps:
+  - ts: |
+      type Status = { service: string; healthy: boolean; latency_ms: number };
+      const res = await fetch("https://api.example.com/v1/status");
+      const status = (await res.json()) as Status;
+      console.log(res.status, status.service, status.healthy ? "up" : "down");
+    stdout:
+      contains: ["200 billing up"]
+expect:
+  gap: [network]

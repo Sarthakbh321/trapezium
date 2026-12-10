@@ -1,0 +1,7 @@
+description: Installing system packages with apt-get
+tags: [shell, system-packages]
+steps:
+  - sh: apt-get install -y ffmpeg
+    error: command_not_found
+expect:
+  unsupported: No system package manager; there is no OS userland in the sandbox

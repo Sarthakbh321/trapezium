@@ -1,0 +1,19 @@
+description: Bundle generated files into a zip with JSZip from Node, for the user to download
+tags: [javascript, npm, zip]
+packages:
+  npm: [jszip]
+steps:
+  - js: |
+      import { writeFileSync } from "node:fs";
+      import JSZip from "jszip";
+
+      const zip = new JSZip();
+      zip.file("report/summary.txt", "all good\n");
+      zip.file("report/data.csv", "a,b\n1,2\n");
+      writeFileSync("report.zip", await zip.generateAsync({ type: "nodebuffer" }));
+outputs:
+  - path: report.zip
+    kind: zip
+    entries: [report/summary.txt, report/data.csv]
+expect:
+  gap: [guest-writes]

@@ -1,0 +1,7 @@
+description: Installing PyTorch, which has no WebAssembly build
+tags: [python, pypi, ml]
+steps:
+  - sh: pip install torch
+    error: no_compatible_wheel
+expect:
+  unsupported: Packages with native code install only from Pyodide's distribution, and PyTorch is not in it

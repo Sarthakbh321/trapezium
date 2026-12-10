@@ -1,0 +1,14 @@
+description: pip install in one call, import the package in a later call
+tags: [python, pypi, shell, state]
+steps:
+  - sh: pip install tabulate
+    stdout:
+      contains: ["Successfully installed tabulate"]
+  - python: |
+      from tabulate import tabulate
+
+      print(tabulate([["ada", 91], ["bob", 78]], headers=["name", "score"]))
+    stdout:
+      contains: ["name", "ada", "91"]
+expect:
+  gap: [shell]

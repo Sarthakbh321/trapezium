@@ -1,0 +1,7 @@
+description: Running a container with docker
+tags: [shell, containers]
+steps:
+  - sh: docker run --rm alpine echo hi
+    error: command_not_found
+expect:
+  unsupported: No containers or VMs inside the sandbox, by design

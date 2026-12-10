@@ -1,0 +1,40 @@
+description: Build a three-slide deck with a title, bullets and a native bar chart using python-pptx
+tags: [python, pptx, python-pptx, document, chart]
+packages:
+  pypi: [python-pptx]
+steps:
+  - python: |
+      from pptx import Presentation
+      from pptx.chart.data import CategoryChartData
+      from pptx.enum.chart import XL_CHART_TYPE
+      from pptx.util import Inches
+
+      prs = Presentation()
+      title = prs.slides.add_slide(prs.slide_layouts[0])
+      title.shapes.title.text = "Q1 review"
+      title.placeholders[1].text = "Sales and outlook"
+
+      bullets = prs.slides.add_slide(prs.slide_layouts[1])
+      bullets.shapes.title.text = "Highlights"
+      body = bullets.placeholders[1].text_frame
+      body.text = "East doubled"
+      body.add_paragraph().text = "Gizmo launched"
+
+      chart = prs.slides.add_slide(prs.slide_layouts[5])
+      chart.shapes.title.text = "Revenue by region"
+      data = CategoryChartData()
+      data.categories = ["north", "south", "east"]
+      data.add_series("Revenue", (60, 67.5, 100))
+      chart.shapes.add_chart(
+          XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(1), Inches(1.5), Inches(8), Inches(5), data
+      )
+      prs.save("q1.pptx")
+outputs:
+  - path: q1.pptx
+    kind: pptx
+    slides: 3
+    charts: 1
+    text: ["Q1 review", "East doubled", "Revenue by region"]
+# python-pptx needs lxml and Pillow from Pyodide's distribution.
+expect:
+  gap: [guest-writes, pyodide-packages]

@@ -1,0 +1,20 @@
+description: Batch-rename and count files with find, xargs, globbing and a for loop
+tags: [shell, find, xargs, glob]
+files:
+  docs/a.txt: "alpha\n"
+  docs/b.txt: "beta\n"
+  docs/nested/c.txt: "gamma\n"
+  docs/skip.md: "# skip\n"
+steps:
+  - sh: find docs -name '*.txt' -print0 | xargs -0 cat | tr a-z A-Z
+    stdout:
+      contains: ["ALPHA", "BETA", "GAMMA"]
+  - sh: for f in docs/*.txt; do mv "$f" "${f%.txt}.bak"; done && ls docs
+    stdout:
+      equals: |
+        a.bak
+        b.bak
+        nested
+        skip.md
+expect:
+  gap: [shell, guest-writes]

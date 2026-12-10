@@ -1,0 +1,18 @@
+description: Filter and reshape JSON with jq, as agents do with API output
+tags: [shell, jq, json]
+files:
+  users.json: |
+    [{"name": "ada", "active": true, "roles": ["admin"]},
+     {"name": "bob", "active": false, "roles": []},
+     {"name": "cy", "active": true, "roles": ["dev", "ops"]}]
+steps:
+  - sh: |
+      jq -c '[.[] | select(.active) | {name, roles: (.roles | length)}]' users.json
+    stdout:
+      json: [{name: ada, roles: 1}, {name: cy, roles: 2}]
+  - sh: jq -r '.[].name' users.json | paste -sd, -
+    stdout:
+      equals: |
+        ada,bob,cy
+expect:
+  gap: [shell]

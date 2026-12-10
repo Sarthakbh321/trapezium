@@ -1,0 +1,31 @@
+description: Run a TypeScript script that validates a JSON config with zod and reports the errors
+tags: [typescript, npm, zod]
+packages:
+  npm: [zod]
+files:
+  config.json: |
+    {"port": "8080", "hosts": ["a.example", "b.example"], "debug": true}
+  check.ts: |
+    import { readFileSync } from "node:fs";
+    import { z } from "zod";
+
+    const Config = z.object({
+      port: z.number().int(),
+      hosts: z.array(z.string()).min(1),
+      debug: z.boolean(),
+    });
+    type Config = z.infer<typeof Config>;
+
+    const result = Config.safeParse(JSON.parse(readFileSync("config.json", "utf8")));
+    if (result.success) {
+      const config: Config = result.data;
+      console.log("ok", config.port);
+    } else {
+      for (const issue of result.error.issues) console.log(issue.path.join("."), issue.code);
+    }
+steps:
+  - ts: import "./check.ts";
+    stdout:
+      contains: ["port invalid_type"]
+      not_contains: ["ok"]
+expect: supported

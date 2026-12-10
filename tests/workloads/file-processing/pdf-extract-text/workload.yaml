@@ -1,0 +1,19 @@
+description: Extract the text of a two-page PDF invoice with pypdf and pull out the total
+tags: [python, pypi, pdf]
+packages:
+  pypi: [pypdf]
+files:
+  invoice.pdf: {fixture: files/invoice.pdf}
+steps:
+  - python: |
+      import re
+
+      from pypdf import PdfReader
+
+      reader = PdfReader("invoice.pdf")
+      text = "\n".join(page.extract_text() for page in reader.pages)
+      print("pages:", len(reader.pages))
+      print("total:", re.search(r"TOTAL DUE: ([0-9.]+)", text).group(1))
+    stdout:
+      contains: ["pages: 2", "total: 60.00"]
+expect: supported

@@ -1,0 +1,22 @@
+description: Extract a .tar.gz with tarfile, then scan the extracted logs
+tags: [python, tar, stdlib]
+files:
+  logs.tar.gz: {fixture: files/logs.tar.gz}
+steps:
+  - python: |
+      import pathlib
+      import tarfile
+
+      with tarfile.open("logs.tar.gz") as t:
+          t.extractall("extracted", filter="data")
+      errors = [
+          line
+          for path in sorted(pathlib.Path("extracted/logs").glob("*.log"))
+          for line in path.read_text().splitlines()
+          if line.startswith("ERROR")
+      ]
+      print(len(errors), "errors")
+    stdout:
+      contains: ["3 errors"]
+expect:
+  gap: [guest-writes]

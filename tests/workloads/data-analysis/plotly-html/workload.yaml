@@ -1,0 +1,17 @@
+description: Build an interactive plotly chart and save it as a standalone HTML file
+tags: [python, plotly, chart, html]
+packages:
+  pypi: [plotly]
+steps:
+  - python: |
+      import plotly.graph_objects as go
+
+      fig = go.Figure(go.Bar(x=["north", "south", "east"], y=[60, 67.5, 100]))
+      fig.update_layout(title="Revenue by region")
+      fig.write_html("revenue.html", include_plotlyjs=True)
+outputs:
+  - path: revenue.html
+    kind: html
+    text: ["Revenue by region", "Plotly.newPlot"]
+expect:
+  gap: [guest-writes]

@@ -1,0 +1,33 @@
+description: Render a matplotlib chart to PNG and embed it in a slide, a common report pipeline
+tags: [python, pptx, matplotlib, document, chart, pyodide-package]
+packages:
+  pypi: [matplotlib, python-pptx]
+steps:
+  - python: |
+      import matplotlib
+
+      matplotlib.use("Agg")
+      import matplotlib.pyplot as plt
+      from pptx import Presentation
+      from pptx.util import Inches
+
+      fig, ax = plt.subplots()
+      ax.plot([1, 2, 3, 4], [3, 5, 4, 7], marker="o")
+      ax.set_title("Weekly active users")
+      fig.savefig("wau.png", dpi=150)
+
+      prs = Presentation()
+      slide = prs.slides.add_slide(prs.slide_layouts[5])
+      slide.shapes.title.text = "Growth"
+      slide.shapes.add_picture("wau.png", Inches(1), Inches(1.5), width=Inches(8))
+      prs.save("growth.pptx")
+outputs:
+  - path: wau.png
+    kind: png
+  - path: growth.pptx
+    kind: pptx
+    slides: 1
+    images: 1
+    text: ["Growth"]
+expect:
+  gap: [guest-writes, pyodide-packages]

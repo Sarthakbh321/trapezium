@@ -1,0 +1,27 @@
+description: Convert a Markdown report (tables, code blocks) to an HTML page with Python-Markdown
+tags: [python, markdown, html, document]
+packages:
+  pypi: [markdown]
+files:
+  report.md: |
+    # Weekly report
+
+    | Metric | Value |
+    |---|---|
+    | Signups | 38 |
+
+    ```python
+    print("hi")
+    ```
+steps:
+  - python: |
+      import markdown
+
+      body = markdown.markdown(open("report.md").read(), extensions=["tables", "fenced_code"])
+      open("report.html", "w").write(f"<!doctype html><meta charset=utf-8>{body}")
+outputs:
+  - path: report.html
+    kind: html
+    text: ["<h1>Weekly report</h1>", "<td>38</td>", "<code"]
+expect:
+  gap: [guest-writes]

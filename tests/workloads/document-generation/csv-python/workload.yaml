@@ -1,0 +1,23 @@
+description: Export cleaned records to CSV with the csv module (quoting, a header, UTF-8)
+tags: [python, csv, stdlib, document]
+files:
+  people.json: |
+    [{"name": "Zoë", "city": "Paris, FR", "age": 31}, {"name": "Li", "city": "Xi'an", "age": 27}]
+steps:
+  - python: |
+      import csv
+      import json
+
+      people = json.load(open("people.json", encoding="utf-8"))
+      with open("people.csv", "w", newline="", encoding="utf-8") as f:
+          writer = csv.DictWriter(f, fieldnames=["name", "city", "age"])
+          writer.writeheader()
+          writer.writerows(sorted(people, key=lambda p: p["age"]))
+outputs:
+  - path: people.csv
+    kind: csv
+    columns: [name, city, age]
+    rows: 2
+    text: ["\"Paris, FR\"", "Zoë"]
+expect:
+  gap: [guest-writes]

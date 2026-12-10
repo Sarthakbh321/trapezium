@@ -1,0 +1,27 @@
+description: Aggregate with pandas and export the result to CSV and TSV
+tags: [python, csv, pandas, document, pyodide-package]
+packages:
+  pypi: [pandas]
+files:
+  sales.csv: |
+    region,units
+    north,12
+    south,5
+    north,3
+steps:
+  - python: |
+      import pandas as pd
+
+      out = pd.read_csv("sales.csv").groupby("region", as_index=False).units.sum()
+      out.to_csv("by_region.csv", index=False)
+      out.to_csv("by_region.tsv", index=False, sep="\t")
+outputs:
+  - path: by_region.csv
+    kind: csv
+    columns: [region, units]
+    rows: 2
+  - path: by_region.tsv
+    kind: text
+    text: ["north\t15"]
+expect:
+  gap: [guest-writes, pyodide-packages]

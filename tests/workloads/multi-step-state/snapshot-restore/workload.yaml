@@ -1,0 +1,16 @@
+description: Snapshot the sandbox, make a destructive change, restore and find the files back
+tags: [shell, state, snapshot]
+files:
+  data/keep.txt: "important\n"
+steps:
+  - snapshot: before-cleanup
+  - sh: rm -rf data && ls
+    stdout:
+      not_contains: ["data"]
+  - restore: before-cleanup
+  - sh: cat data/keep.txt
+    stdout:
+      equals: |
+        important
+expect:
+  gap: [shell, guest-writes, snapshots]

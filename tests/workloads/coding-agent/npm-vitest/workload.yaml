@@ -1,0 +1,25 @@
+description: npm install a project and run its vitest suite
+source: SWE-bench-style repo task (JS)
+tags: [typescript, npm, vitest, shell]
+files:
+  package.json: |
+    {"name": "slug", "type": "module", "scripts": {"test": "vitest run"}, "devDependencies": {"vitest": "*"}}
+  src/slug.ts: |
+    export function slug(s: string): string {
+      return s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    }
+  src/slug.test.ts: |
+    import { expect, test } from "vitest";
+    import { slug } from "./slug.ts";
+
+    test("slug", () => {
+      expect(slug("  Hello, World! ")).toBe("hello-world");
+    });
+steps:
+  - sh: npm install
+  - sh: npm test
+    stdout:
+      contains: ["1 passed"]
+# vitest runs tests in a pool of worker threads or child processes; the shell has to provide one.
+expect:
+  gap: [shell, package-bins, child-process, node-builtins, guest-writes]

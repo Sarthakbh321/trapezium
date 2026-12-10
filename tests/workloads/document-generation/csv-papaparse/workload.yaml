@@ -1,0 +1,19 @@
+description: Convert JSON rows to CSV with PapaParse from Node
+tags: [javascript, csv, papaparse, document]
+packages:
+  npm: [papaparse]
+steps:
+  - js: |
+      import { writeFileSync } from "node:fs";
+      import Papa from "papaparse";
+
+      const rows = [{ sku: "W-1", qty: 3, note: "fragile, top" }, { sku: "G-2", qty: 1, note: "" }];
+      writeFileSync("orders.csv", Papa.unparse(rows));
+outputs:
+  - path: orders.csv
+    kind: csv
+    columns: [sku, qty, note]
+    rows: 2
+    text: ["\"fragile, top\""]
+expect:
+  gap: [guest-writes]

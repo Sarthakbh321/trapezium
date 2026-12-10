@@ -1,0 +1,11 @@
+description: A multiprocessing pool, a common way to parallelise Python
+tags: [python, processes]
+steps:
+  - python: |
+      from multiprocessing import Pool
+
+      with Pool(4) as pool:
+          print(pool.map(abs, [-1, -2]))
+    error: process_spawn_denied
+expect:
+  unsupported: Guests cannot start processes or threads; Pyodide has no multiprocessing

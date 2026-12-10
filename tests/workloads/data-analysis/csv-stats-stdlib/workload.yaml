@@ -1,0 +1,30 @@
+description: Summarise a CSV with the standard library (csv, statistics) and print the result
+source: DS-1000-style question answered without third-party packages
+tags: [python, csv, stdlib]
+files:
+  sales.csv: |
+    date,region,product,units,price
+    2026-01-03,north,widget,12,2.50
+    2026-01-04,south,gadget,5,10.00
+    2026-01-04,north,gadget,3,10.00
+    2026-01-05,east,widget,20,2.50
+    2026-01-06,south,widget,7,2.50
+    2026-01-07,east,gizmo,2,25.00
+steps:
+  - python: |
+      import csv
+      import statistics
+      from collections import defaultdict
+
+      revenue = defaultdict(float)
+      units = []
+      with open("sales.csv", newline="") as f:
+          for row in csv.DictReader(f):
+              revenue[row["region"]] += int(row["units"]) * float(row["price"])
+              units.append(int(row["units"]))
+      for region in sorted(revenue):
+          print(f"{region}: {revenue[region]:.2f}")
+      print("median units:", statistics.median(units))
+    stdout:
+      contains: ["east: 100.00", "north: 60.00", "south: 67.50", "median units: 6.0"]
+expect: supported

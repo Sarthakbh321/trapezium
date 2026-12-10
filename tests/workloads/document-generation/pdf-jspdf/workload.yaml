@@ -1,0 +1,23 @@
+description: Generate a PDF from Node with jsPDF
+tags: [javascript, pdf, jspdf, document]
+packages:
+  npm: [jspdf]
+steps:
+  - js: |
+      import { writeFileSync } from "node:fs";
+      import { jsPDF } from "jspdf";
+
+      const doc = new jsPDF();
+      doc.text("Release notes 1.4", 20, 20);
+      doc.text("- Faster exports", 20, 30);
+      doc.addPage();
+      doc.text("Known issues: none", 20, 20);
+      writeFileSync("notes.pdf", Buffer.from(doc.output("arraybuffer")));
+outputs:
+  - path: notes.pdf
+    kind: pdf
+    pages: 2
+    text: ["Release notes 1.4", "Known issues: none"]
+# jsPDF's Node entry point is CommonJS, and agents import it by name.
+expect:
+  gap: [guest-writes, cjs-named-exports]

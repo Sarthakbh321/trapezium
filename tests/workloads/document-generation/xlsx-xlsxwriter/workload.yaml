@@ -1,0 +1,30 @@
+description: Write an Excel file with XlsxWriter (number formats, a formula column, a line chart)
+tags: [python, excel, xlsxwriter, document, chart]
+packages:
+  pypi: [xlsxwriter]
+steps:
+  - python: |
+      import xlsxwriter
+
+      wb = xlsxwriter.Workbook("trend.xlsx")
+      ws = wb.add_worksheet("Trend")
+      money = wb.add_format({"num_format": "#,##0.00"})
+      ws.write_row(0, 0, ["Month", "Revenue", "Growth"])
+      for row, (month, revenue) in enumerate([("Jan", 1200), ("Feb", 1500), ("Mar", 1700)], 1):
+          ws.write(row, 0, month)
+          ws.write_number(row, 1, revenue, money)
+          if row > 1:
+              ws.write_formula(row, 2, f"=B{row + 1}/B{row}-1")
+      chart = wb.add_chart({"type": "line"})
+      chart.add_series({"categories": "=Trend!$A$2:$A$4", "values": "=Trend!$B$2:$B$4"})
+      ws.insert_chart("E2", chart)
+      wb.close()
+outputs:
+  - path: trend.xlsx
+    kind: xlsx
+    sheets: [Trend]
+    cells: {"Trend!A4": Mar, "Trend!B3": 1500}
+    formulas: {"Trend!C3": "=B3/B2-1"}
+    charts: 1
+expect:
+  gap: [guest-writes]

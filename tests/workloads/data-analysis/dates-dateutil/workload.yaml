@@ -1,0 +1,25 @@
+description: Parse free-form timestamps with python-dateutil and bucket events by ISO week
+tags: [python, pypi, dates]
+packages:
+  pypi: [python-dateutil]
+files:
+  events.txt: |
+    Jan 5 2026 09:14 deploy
+    2026-01-06T17:40:00 rollback
+    12 January 2026 08:00 deploy
+    Tue, 13 Jan 2026 10:30:00 deploy
+steps:
+  - python: |
+      from collections import Counter
+      from dateutil import parser
+
+      weeks = Counter()
+      for line in open("events.txt"):
+          stamp, _, kind = line.rstrip().rpartition(" ")
+          week = parser.parse(stamp).isocalendar().week
+          weeks[(week, kind)] += 1
+      for (week, kind), n in sorted(weeks.items()):
+          print(f"week {week} {kind}: {n}")
+    stdout:
+      contains: ["week 2 deploy: 1", "week 2 rollback: 1", "week 3 deploy: 2"]
+expect: supported

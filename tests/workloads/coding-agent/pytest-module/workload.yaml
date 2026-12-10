@@ -1,0 +1,31 @@
+description: Install pytest and run the tests of a small module the agent wrote
+source: SWE-bench-style repo task
+tags: [python, pytest, shell, pypi]
+files:
+  calc.py: |
+    def add(a, b):
+        return a + b
+
+
+    def mean(values):
+        return sum(values) / len(values)
+  test_calc.py: |
+    import pytest
+
+    from calc import add, mean
+
+
+    def test_add():
+        assert add(2, 3) == 5
+
+
+    def test_mean_empty():
+        with pytest.raises(ZeroDivisionError):
+            mean([])
+steps:
+  - sh: pip install pytest
+  - sh: python -m pytest -q
+    stdout:
+      contains: ["2 passed"]
+expect:
+  gap: [shell, guest-writes]

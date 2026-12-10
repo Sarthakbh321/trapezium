@@ -1,0 +1,23 @@
+description: Build a deck with a table and a chart using PptxGenJS from Node
+tags: [javascript, pptx, pptxgenjs, document, chart]
+packages:
+  npm: [pptxgenjs]
+steps:
+  - js: |
+      import pptxgen from "pptxgenjs";
+
+      const pres = new pptxgen();
+      pres.addSlide().addText("Weekly metrics", { x: 1, y: 1, fontSize: 32 });
+      const slide = pres.addSlide();
+      slide.addChart(pres.ChartType.bar, [
+        { name: "Signups", labels: ["Mon", "Tue", "Wed"], values: [12, 19, 7] },
+      ], { x: 0.5, y: 0.5, w: 9, h: 4 });
+      await pres.writeFile({ fileName: "metrics.pptx" });
+outputs:
+  - path: metrics.pptx
+    kind: pptx
+    slides: 2
+    charts: 1
+    text: ["Weekly metrics"]
+expect:
+  gap: [guest-writes, node-builtins]

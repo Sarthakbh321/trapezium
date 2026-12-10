@@ -1,0 +1,15 @@
+description: Printing HTML to PDF with Puppeteer, which drives a headless Chrome
+tags: [javascript, npm, browser, pdf]
+packages:
+  npm: [puppeteer-core]
+steps:
+  - js: |
+      import puppeteer from "puppeteer-core";
+
+      const browser = await puppeteer.launch({ executablePath: "/usr/bin/chromium" });
+      const page = await browser.newPage();
+      await page.setContent("<h1>Report</h1>");
+      await page.pdf({ path: "report.pdf" });
+    error: process_spawn_denied
+expect:
+  unsupported: Headless browsers are separate native processes; use a PDF library (reportlab, fpdf2, jsPDF) instead

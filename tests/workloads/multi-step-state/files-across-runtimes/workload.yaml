@@ -1,0 +1,16 @@
+description: Python writes a file in one call, TypeScript reads it in the next
+tags: [python, typescript, state, files]
+steps:
+  - python: |
+      import json
+
+      json.dump({"step": 1, "items": ["a", "b"]}, open("state.json", "w"))
+  - ts: |
+      import { readFileSync } from "node:fs";
+
+      const state: { step: number; items: string[] } = JSON.parse(readFileSync("state.json", "utf8"));
+      console.log(state.items.length, "items from step", state.step);
+    stdout:
+      contains: ["2 items from step 1"]
+expect:
+  gap: [guest-writes]

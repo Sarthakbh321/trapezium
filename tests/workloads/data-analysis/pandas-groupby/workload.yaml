@@ -1,0 +1,25 @@
+description: Load a CSV with pandas, group by region and print revenue, the most common analysis call
+source: DS-1000
+tags: [python, pandas, pyodide-package]
+packages:
+  pypi: [pandas]
+files:
+  sales.csv: |
+    date,region,product,units,price
+    2026-01-03,north,widget,12,2.50
+    2026-01-04,south,gadget,5,10.00
+    2026-01-04,north,gadget,3,10.00
+    2026-01-05,east,widget,20,2.50
+    2026-01-06,south,widget,7,2.50
+    2026-01-07,east,gizmo,2,25.00
+steps:
+  - python: |
+      import pandas as pd
+
+      df = pd.read_csv("sales.csv", parse_dates=["date"])
+      df["revenue"] = df.units * df.price
+      print(df.groupby("region").revenue.sum().sort_values(ascending=False).to_json())
+    stdout:
+      json: {east: 100.0, south: 67.5, north: 60.0}
+expect:
+  gap: [pyodide-packages]

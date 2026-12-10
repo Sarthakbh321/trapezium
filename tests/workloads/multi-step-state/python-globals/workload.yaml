@@ -1,0 +1,13 @@
+description: Python variables and imports persist between calls, like a notebook
+tags: [python, state, repl]
+steps:
+  - python: |
+      import json
+
+      totals = {"north": 60}
+  - python: |
+      totals["south"] = 67.5
+      print(json.dumps(totals, sort_keys=True))
+    stdout:
+      json: {north: 60, south: 67.5}
+expect: supported

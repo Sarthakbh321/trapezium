@@ -1,0 +1,22 @@
+description: Write a file from a heredoc, use env vars, && / || chains, $(...) and exit codes
+tags: [shell, heredoc, env]
+steps:
+  - sh: |
+      export GREETING=hello
+      cat > note.txt <<EOF
+      $GREETING from $(echo trapezium)
+      EOF
+      test -s note.txt && echo written || echo missing
+      grep -q nope note.txt || echo "no match: $?"
+      cat note.txt
+    stdout:
+      equals: |
+        written
+        no match: 1
+        hello from trapezium
+  - sh: false; echo "status $?"
+    stdout:
+      equals: |
+        status 1
+expect:
+  gap: [shell, guest-writes]

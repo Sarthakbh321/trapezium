@@ -1,0 +1,22 @@
+description: Write a self-contained HTML dashboard that inlines plotly.js from node_modules
+tags: [javascript, plotly, html, document, chart]
+packages:
+  npm: [plotly.js-dist-min]
+steps:
+  - js: |
+      import { readFileSync, writeFileSync } from "node:fs";
+      import { createRequire } from "node:module";
+
+      const require = createRequire(import.meta.url);
+      const plotly = readFileSync(require.resolve("plotly.js-dist-min"), "utf8");
+      const data = [{ type: "scatter", x: [1, 2, 3], y: [4, 1, 6], name: "latency" }];
+      writeFileSync("dashboard.html", `<!doctype html><title>Latency</title>
+      <div id="chart"></div><script>${plotly}</script>
+      <script>Plotly.newPlot("chart", ${JSON.stringify(data)}, {title: "Latency (ms)"});</script>`);
+outputs:
+  - path: dashboard.html
+    kind: html
+    text: ["Latency (ms)", "Plotly.newPlot"]
+# node:module (createRequire) is not in the spike's Node layer.
+expect:
+  gap: [guest-writes, node-builtins]

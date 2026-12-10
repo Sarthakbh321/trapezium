@@ -1,0 +1,28 @@
+description: Generate a two-page PDF report with a table using reportlab platypus
+tags: [python, pdf, reportlab, document]
+packages:
+  pypi: [reportlab]
+steps:
+  - python: |
+      from reportlab.lib import colors
+      from reportlab.lib.pagesizes import A4
+      from reportlab.lib.styles import getSampleStyleSheet
+      from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
+
+      styles = getSampleStyleSheet()
+      table = Table([["Region", "Revenue"], ["east", "100.00"], ["south", "67.50"], ["north", "60.00"]])
+      table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey)]))
+      SimpleDocTemplate("report.pdf", pagesize=A4).build([
+          Paragraph("Quarterly sales report", styles["Title"]),
+          table,
+          PageBreak(),
+          Paragraph("Appendix: method", styles["Heading2"]),
+      ])
+outputs:
+  - path: report.pdf
+    kind: pdf
+    pages: 2
+    text: ["Quarterly sales report", "east", "100.00", "Appendix: method"]
+# reportlab depends on Pillow, which comes from Pyodide's distribution.
+expect:
+  gap: [guest-writes, pyodide-packages]

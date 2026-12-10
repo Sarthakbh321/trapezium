@@ -1,0 +1,17 @@
+description: Count error kinds in a log with a grep | cut | sort | uniq -c | sort -rn pipeline
+source: Terminal-Bench
+tags: [shell, pipes, text]
+files:
+  app.log: |
+    2026-01-05T10:00:01 INFO start
+    2026-01-05T10:00:02 ERROR db timeout
+    2026-01-05T10:00:03 ERROR disk full
+    2026-01-05T10:00:04 WARN slow request
+    2026-01-05T10:00:05 ERROR db timeout
+steps:
+  - sh: grep ERROR app.log | cut -d' ' -f3- | sort | uniq -c | sort -rn
+    stdout:
+      # uniq -c pads the counts, so match the lines rather than the bytes.
+      contains: ["2 db timeout\n", "1 disk full\n"]
+expect:
+  gap: [shell]

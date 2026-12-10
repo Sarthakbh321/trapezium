@@ -1,0 +1,23 @@
+description: Make a thumbnail of a PNG with Pillow
+tags: [python, pillow, image, pyodide-package]
+packages:
+  pypi: [pillow]
+files:
+  photo.png: {fixture: files/photo.png}
+steps:
+  - python: |
+      from PIL import Image
+
+      with Image.open("photo.png") as im:
+          print(im.size)
+          im.thumbnail((128, 128))
+          im.save("thumb.png")
+    stdout:
+      contains: ["(320, 240)"]
+outputs:
+  - path: thumb.png
+    kind: png
+    width: 128
+    height: 96
+expect:
+  gap: [guest-writes, pyodide-packages]

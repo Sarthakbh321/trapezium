@@ -1,0 +1,33 @@
+description: Plot revenue per region with matplotlib and save a PNG for the user
+tags: [python, matplotlib, pyodide-package, chart]
+packages:
+  pypi: [matplotlib, pandas]
+files:
+  sales.csv: |
+    date,region,product,units,price
+    2026-01-03,north,widget,12,2.50
+    2026-01-04,south,gadget,5,10.00
+    2026-01-04,north,gadget,3,10.00
+    2026-01-05,east,widget,20,2.50
+    2026-01-06,south,widget,7,2.50
+    2026-01-07,east,gizmo,2,25.00
+steps:
+  - python: |
+      import matplotlib
+
+      matplotlib.use("Agg")
+      import matplotlib.pyplot as plt
+      import pandas as pd
+
+      df = pd.read_csv("sales.csv")
+      by_region = (df.units * df.price).groupby(df.region).sum()
+      fig, ax = plt.subplots(figsize=(8, 6), dpi=100)
+      by_region.plot.bar(ax=ax, title="Revenue by region")
+      fig.savefig("revenue.png")
+outputs:
+  - path: revenue.png
+    kind: png
+    width: 800
+    height: 600
+expect:
+  gap: [guest-writes, pyodide-packages]

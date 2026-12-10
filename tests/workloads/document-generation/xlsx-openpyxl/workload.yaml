@@ -1,0 +1,36 @@
+description: Write a formatted Excel report with formulas, a frozen header and a bar chart using openpyxl
+tags: [python, excel, openpyxl, document, chart]
+packages:
+  pypi: [openpyxl]
+steps:
+  - python: |
+      from openpyxl import Workbook
+      from openpyxl.chart import BarChart, Reference
+      from openpyxl.styles import Font
+
+      wb = Workbook()
+      ws = wb.active
+      ws.title = "Sales"
+      ws.append(["Region", "Units", "Price", "Revenue"])
+      for i, (region, units, price) in enumerate(
+          [("north", 15, 4), ("south", 12, 5), ("east", 22, 4.5)], start=2
+      ):
+          ws.append([region, units, price, f"=B{i}*C{i}"])
+      ws["A5"], ws["D5"] = "Total", "=SUM(D2:D4)"
+      for cell in ws[1]:
+          cell.font = Font(bold=True)
+      ws.freeze_panes = "A2"
+      chart = BarChart()
+      chart.add_data(Reference(ws, min_col=4, min_row=1, max_row=4), titles_from_data=True)
+      chart.set_categories(Reference(ws, min_col=1, min_row=2, max_row=4))
+      ws.add_chart(chart, "F2")
+      wb.save("sales.xlsx")
+outputs:
+  - path: sales.xlsx
+    kind: xlsx
+    sheets: [Sales]
+    cells: {"Sales!A2": north, "Sales!B4": 22, "Sales!A5": Total}
+    formulas: {"Sales!D2": "=B2*C2", "Sales!D5": "=SUM(D2:D4)"}
+    charts: 1
+expect:
+  gap: [guest-writes]

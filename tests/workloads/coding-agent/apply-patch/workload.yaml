@@ -1,0 +1,27 @@
+description: Apply a unified diff with patch, then rerun the failing check
+source: SWE-bench (agents emit diffs)
+tags: [python, patch, shell]
+files:
+  greet.py: |
+    def greet(name):
+        return "Hello " + name
+  fix.diff: |
+    --- a/greet.py
+    +++ b/greet.py
+    @@ -1,2 +1,2 @@
+     def greet(name):
+    -    return "Hello " + name
+    +    return f"Hello, {name}!"
+steps:
+  - sh: patch -p1 < fix.diff
+    stdout:
+      contains: ["patching file greet.py"]
+  - python: |
+      from greet import greet
+
+      assert greet("Ada") == "Hello, Ada!", greet("Ada")
+      print("fixed")
+    stdout:
+      contains: ["fixed"]
+expect:
+  gap: [shell, guest-writes]

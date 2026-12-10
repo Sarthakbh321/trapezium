@@ -1,0 +1,19 @@
+description: Type-check a TypeScript project with tsc --noEmit and read the diagnostics
+tags: [typescript, npm, tsc, shell]
+files:
+  package.json: |
+    {"name": "app", "private": true}
+  tsconfig.json: |
+    {"compilerOptions": {"strict": true, "noEmit": true, "target": "es2022", "module": "nodenext"}}
+  src/index.ts: |
+    export function total(prices: number[]): number {
+      return prices.reduce((a, b) => a + b, 0);
+    }
+    const label: string = total([1, 2]);
+steps:
+  - sh: npm install --save-dev typescript
+  - sh: npx tsc -p . || echo "typecheck failed"
+    stdout:
+      contains: ["src/index.ts", "TS2322", "typecheck failed"]
+expect:
+  gap: [shell, package-bins, guest-writes]

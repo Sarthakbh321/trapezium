@@ -1,0 +1,10 @@
+description: Starting a dev server that listens on a port
+tags: [javascript, network, server]
+steps:
+  - js: |
+      import http from "node:http";
+
+      http.createServer((_, res) => res.end("hi")).listen(3000);
+    error: listen_denied
+expect:
+  unsupported: Guests cannot accept connections; nothing outside the sandbox could reach them

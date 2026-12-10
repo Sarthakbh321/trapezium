@@ -1,0 +1,12 @@
+description: Exporting a plotly figure to PNG, which needs kaleido and a headless Chrome
+tags: [python, plotly, chart, browser]
+packages:
+  pypi: [plotly, kaleido]
+steps:
+  - python: |
+      import plotly.graph_objects as go
+
+      go.Figure(go.Bar(x=["a", "b"], y=[1, 2])).write_image("chart.png")
+    error: process_spawn_denied
+expect:
+  unsupported: Static export runs Chrome; save HTML with write_html, or draw the PNG with matplotlib

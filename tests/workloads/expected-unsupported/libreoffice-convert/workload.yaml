@@ -1,0 +1,7 @@
+description: Converting a .docx to PDF with LibreOffice
+tags: [shell, documents, pdf]
+steps:
+  - sh: soffice --headless --convert-to pdf notes.docx
+    error: command_not_found
+expect:
+  unsupported: LibreOffice is a native application; generate the PDF directly with a PDF library

@@ -1,0 +1,23 @@
+description: Generate an invoice PDF with fpdf2
+tags: [python, pdf, fpdf2, document]
+packages:
+  pypi: [fpdf2]
+steps:
+  - python: |
+      from fpdf import FPDF
+
+      pdf = FPDF()
+      pdf.add_page()
+      pdf.set_font("helvetica", size=14)
+      pdf.cell(text="Invoice 2026-0042", new_x="LMARGIN", new_y="NEXT")
+      for item, amount in [("Widgets", 30), ("Gadgets", 30)]:
+          pdf.cell(text=f"{item}: {amount:.2f}", new_x="LMARGIN", new_y="NEXT")
+      pdf.cell(text="Total: 60.00 EUR")
+      pdf.output("invoice.pdf")
+outputs:
+  - path: invoice.pdf
+    kind: pdf
+    pages: 1
+    text: ["Invoice 2026-0042", "Widgets: 30.00", "Total: 60.00 EUR"]
+expect:
+  gap: [guest-writes, pyodide-packages]

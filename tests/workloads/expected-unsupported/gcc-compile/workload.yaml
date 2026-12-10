@@ -1,0 +1,10 @@
+description: Compiling C with gcc (agents try this for native builds)
+tags: [shell, native, compiler]
+files:
+  hello.c: |
+    int main(void) { return 0; }
+steps:
+  - sh: gcc hello.c -o hello
+    error: command_not_found
+expect:
+  unsupported: No native toolchain; guests are Python and JavaScript only

@@ -1,0 +1,22 @@
+description: Reshape a CSV with sed and awk (strip header, sum a column per key, printf)
+source: Terminal-Bench
+tags: [shell, sed, awk, csv]
+files:
+  sales.csv: |
+    date,region,product,units,price
+    2026-01-03,north,widget,12,2.50
+    2026-01-04,south,gadget,5,10.00
+    2026-01-04,north,gadget,3,10.00
+    2026-01-05,east,widget,20,2.50
+    2026-01-06,south,widget,7,2.50
+    2026-01-07,east,gizmo,2,25.00
+steps:
+  - sh: |
+      sed 1d sales.csv | awk -F, '{ rev[$2] += $4 * $5 } END { for (r in rev) printf "%s %.2f\n", r, rev[r] }' | sort
+    stdout:
+      equals: |
+        east 100.00
+        north 60.00
+        south 67.50
+expect:
+  gap: [shell]

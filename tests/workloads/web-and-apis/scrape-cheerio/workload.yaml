@@ -1,0 +1,20 @@
+description: Scrape links from a page with fetch and cheerio
+tags: [javascript, network, scraping, cheerio]
+packages:
+  npm: [cheerio]
+network:
+  - url: https://blog.example.com/
+    content_type: text/html
+    body: |
+      <ul class="posts"><li><a href="/a">Shipping faster</a></li><li><a href="/b">Postmortem</a></li></ul>
+steps:
+  - js: |
+      import * as cheerio from "cheerio";
+
+      const $ = cheerio.load(await (await fetch("https://blog.example.com/")).text());
+      $(".posts a").each((_, a) => console.log($(a).attr("href"), $(a).text()));
+    stdout:
+      contains: ["/a Shipping faster", "/b Postmortem"]
+# cheerio's entry point also pulls in undici (net, http) for fromURL.
+expect:
+  gap: [network, node-builtins]

@@ -1,0 +1,23 @@
+description: Turn an array of objects into an .xlsx with SheetJS (xlsx)
+tags: [javascript, excel, sheetjs, document]
+packages:
+  npm: [xlsx]
+steps:
+  - js: |
+      import { writeFileSync } from "node:fs";
+      import * as XLSX from "xlsx";
+
+      const ws = XLSX.utils.json_to_sheet([
+        { name: "ada", score: 91 },
+        { name: "bob", score: 78 },
+      ]);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Scores");
+      writeFileSync("scores.xlsx", XLSX.write(wb, { type: "buffer", bookType: "xlsx" }));
+outputs:
+  - path: scores.xlsx
+    kind: xlsx
+    sheets: [Scores]
+    cells: {"Scores!A1": name, "Scores!B3": 78}
+expect:
+  gap: [guest-writes]

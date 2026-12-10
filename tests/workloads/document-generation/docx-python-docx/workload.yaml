@@ -1,0 +1,23 @@
+description: Write a Word document with headings, a bulleted list and a table using python-docx
+tags: [python, docx, python-docx, document]
+packages:
+  pypi: [python-docx]
+steps:
+  - python: |
+      from docx import Document
+
+      doc = Document()
+      doc.add_heading("Incident report", level=1)
+      doc.add_paragraph("Database timeouts between 10:00 and 10:05.")
+      for step in ["Raised pool size", "Added retry with backoff"]:
+          doc.add_paragraph(step, style="List Bullet")
+      table = doc.add_table(rows=1, cols=2)
+      table.rows[0].cells[0].text, table.rows[0].cells[1].text = "Errors", "2"
+      doc.save("incident.docx")
+outputs:
+  - path: incident.docx
+    kind: docx
+    text: ["Incident report", "Raised pool size", "Errors"]
+# python-docx needs lxml from Pyodide's distribution.
+expect:
+  gap: [guest-writes, pyodide-packages]

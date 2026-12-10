@@ -1,0 +1,21 @@
+description: Read a YAML config with js-yaml and print it as JSON with one field changed
+tags: [javascript, npm, yaml, json]
+packages:
+  npm: [js-yaml]
+files:
+  config.yaml: |
+    service: billing
+    replicas: 2
+    env:
+      LOG_LEVEL: info
+steps:
+  - js: |
+      import { readFileSync } from "node:fs";
+      import * as yaml from "js-yaml";
+
+      const config = yaml.load(readFileSync("config.yaml", "utf8"));
+      config.replicas += 1;
+      console.log(JSON.stringify(config));
+    stdout:
+      json: {service: billing, replicas: 3, env: {LOG_LEVEL: info}}
+expect: supported
