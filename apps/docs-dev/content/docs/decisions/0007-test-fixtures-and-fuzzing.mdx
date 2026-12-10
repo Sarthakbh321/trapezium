@@ -1,0 +1,45 @@
+---
+title: "0007: Fixture packages as sources; fuzz properties shared with a stable replay"
+description: How the hermetic registry and fuzzing stay deterministic, reviewable and on the stable toolchain.
+---
+
+**Status:** Accepted · 2026-12-10
+
+## Decision
+
+**Fixture registry.** Fixture npm packages and wheels are committed as plain source files in
+`tests/fixtures/registry`. `trapezium_testkit::registry` packs them into tarballs and wheels with
+fixed timestamps, modes, file order and gzip header, so the same sources produce byte-identical
+artifacts on every OS. `cargo xtask gen` writes their SHA-256 hashes to `registry.lock.json`. The
+drift check in CI runs on Linux and macOS, so it also proves packing is deterministic across
+platforms. `FixtureRegistry` serves the artifacts on `127.0.0.1` with an ephemeral port, and won't
+start if the packed artifacts don't match the lock. The artifacts were checked once by hand against
+real npm, pip and uv clients.
+
+**Fuzzing.** Each fuzz property is a plain function in `trapezium_testkit::fuzz`. The cargo-fuzz
+targets in `fuzz/` are one-line wrappers around them. They build on a pinned nightly in their own
+workspace, so the main workspace stays on stable. A stable test (`fuzz_replay.rs`) runs the same
+properties over the committed seeds, the regressions and every conformance input. The PR fuzz job
+uses a fixed seed and run count, so it is deterministic too. Random, time-boxed fuzzing is a local
+tool (`pnpm fuzz`) for now. A scheduled job can be added later.
+
+## Alternatives
+
+- **Commit packed `.tgz` and `.whl` binaries:** they can't be reviewed in a diff and gitleaks can't
+  read them. Rejected.
+- **Start Verdaccio or pypiserver in tests:** these are extra runtimes, slow to start and not
+  hash-pinned. Rejected.
+- **Time-boxed fuzzing on PRs:** this makes the merge gate random. Rejected for gating.
+- **Move the whole workspace to nightly:** less stable, and it would hide stable-only breakage.
+  Rejected.
+
+## Consequences
+
+- Adding a fixture means adding a directory and running `cargo xtask gen`.
+- Bumping `flate2`, `tar` or `zip` can change the packed bytes. `gen --check` flags it, and
+  `cargo xtask gen` re-pins the hashes.
+- Every crash the fuzzer finds is committed to `fuzz/regressions/<target>/` and is then replayed
+  on stable forever.
+- The Node and Python test suites will need the registry from a separate process. `cargo run -p
+  trapezium-testkit --example serve_registry` already does this; turn it into a proper binary when
+  phase 2 needs it.

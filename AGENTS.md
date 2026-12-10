@@ -16,7 +16,7 @@ JavaScript/TypeScript execution with real packages, used from Python or Node. It
 - **Dependencies:** add them with the CLI (`pnpm add --save-catalog`, `cargo add`, `uv add`) so the
   latest version is resolved. Never hand-write version numbers.
 - **Determinism:** gating tests never use the network, the real clock or unseeded randomness.
-- **Generated files** (`schema/`, `**/generated/`, `_config_types.py`) come from
+- **Generated files** (`schema/`, `**/generated/`, `_config_types.py`, `registry.lock.json`) come from
   `cargo xtask gen`. Don't edit them by hand.
 
 ## Commands
@@ -30,8 +30,10 @@ Run from the repo root with Node from `.nvmrc` (`nvm use`).
 | `pnpm check`                       | `build:native`, then biome, typecheck, Node tests, ruff + pyright + pytest, both docs builds |
 | `pnpm check:rust`                  | `cargo fmt --check`, clippy `-D warnings`, `cargo test`, generated-file drift check          |
 | `pnpm test:conformance`            | The shared conformance cases through Rust, Node and Python                                   |
-| `pnpm gen`                         | Regenerate schema and config types from `crates/core/src/config` (`cargo xtask gen`)         |
-| `pnpm security`                    | Secret scan, `pnpm audit`, `cargo deny`                                                      |
+| `pnpm coverage`                    | Rust, Node and Python coverage; fails under 90% lines                                        |
+| `pnpm fuzz <target>`               | Fuzz a target for 60 s (`FUZZ_RUNS=N` = deterministic PR mode). See `fuzz/README.md`         |
+| `pnpm gen`                         | Regenerate schema, config types and the fixture registry lock (`cargo xtask gen`)            |
+| `pnpm security`                    | gitleaks, `pnpm audit`, `cargo deny`, pip-audit, zizmor                                      |
 | `pnpm fix`                         | Auto-fix formatting and lint (biome, rustfmt, ruff)                                          |
 | `pnpm docs:dev` / `pnpm docs:user` | Developer docs (:4322) / user docs (:4321)                                                   |
 | `pnpm docs:build`                  | Build both docs sites (static)                                                               |

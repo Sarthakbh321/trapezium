@@ -1,0 +1,25 @@
+[package]
+name = "trapezium-fuzz"
+description = "cargo-fuzz targets. Not part of the main workspace: needs the nightly toolchain pinned in rust-toolchain.toml."
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace, so the main one stays on stable.
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+trapezium-testkit = { path = "../crates/testkit" }
+
+[[bin]]
+name = "resolve_config"
+path = "fuzz_targets/resolve_config.rs"
+test = false
+doc = false
+bench = false

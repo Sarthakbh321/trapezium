@@ -15,7 +15,7 @@ description: One monorepo with a Rust core, Python and Node bindings, test suite
     <File name="lockdown-linux/ — seccomp, Landlock, rlimits" />
     <File name="lockdown-macos/ — Seatbelt" />
     <File name="lockdown-windows/ — tokens, job objects, AppContainer" />
-    <File name="testkit/ — fake clock, fake registry, escape harness, fixtures" />
+    <File name="testkit/ — fake clock, fixture registry, fuzz properties, escape harness" />
   </Folder>
   <Folder name="guest">
     <File name="node-api/ — TS implementation of node:* modules over ops" />
@@ -30,9 +30,13 @@ description: One monorepo with a Rust core, Python and Node bindings, test suite
     <File name="escapes/ — adversarial suite" />
     <File name="compat/ — package compatibility lists and runner" />
     <File name="e2e/ — Docker, kind, serverless and example-agent harnesses" />
-    <File name="fixtures/registry/ — hermetic npm + wheel fixtures (hash-pinned)" />
+    <File name="fixtures/registry/ — fixture npm packages + wheels as sources; registry.lock.json pins packed hashes" />
   </Folder>
-  <Folder name="fuzz" />
+  <Folder name="fuzz">
+    <File name="fuzz_targets/ — cargo-fuzz entry points (own workspace, pinned nightly)" />
+    <File name="seeds/ · regressions/ · dict/ — committed inputs, replayed by cargo test" />
+  </Folder>
+  <Folder name="scripts"><File name="fuzz.sh — run a fuzz target (time budget or fixed seed + run count)" /></Folder>
   <Folder name="benches" />
   <Folder name="schema"><File name="config.schema.json (generated, committed, drift-checked)" /></Folder>
   <Folder name="apps">

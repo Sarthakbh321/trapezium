@@ -1,0 +1,7 @@
+{
+  "name": "fixture-pad",
+  "version": "1.0.0",
+  "summary": "Test fixture: left-pads a string.",
+  "requires_python": ">=3.10",
+  "requires_dist": []
+}

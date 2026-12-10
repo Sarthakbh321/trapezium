@@ -7,3 +7,4 @@ Cargo.lock linguist-generated=true -diff
 uv.lock linguist-generated=true -diff
 schema/** linguist-generated=true
 **/generated/** linguist-generated=true
+tests/fixtures/registry/registry.lock.json linguist-generated=true

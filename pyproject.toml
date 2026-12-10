@@ -7,7 +7,7 @@ members = ["bindings/python"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
-extend-exclude = ["bindings/python/python/trapezium/_config_types.py"]
+extend-exclude = ["bindings/python/python/trapezium/_config_types.py", "tests/fixtures"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "PT"]
@@ -21,10 +21,22 @@ pythonVersion = "3.10"
 testpaths = ["bindings/python/tests"]
 addopts = "-q -p no:randomly"
 
+[tool.coverage.run]
+source = ["trapezium"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = false
+
 [dependency-groups]
 dev = [
     "maturin>=1.16.0",
+    "pip-audit>=2.10.1",
     "pyright>=1.1.414",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
+    "zizmor>=1.30.1",
 ]

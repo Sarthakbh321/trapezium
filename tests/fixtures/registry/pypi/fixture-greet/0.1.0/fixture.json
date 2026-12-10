@@ -1,0 +1,7 @@
+{
+  "name": "fixture-greet",
+  "version": "0.1.0",
+  "summary": "Test fixture: a package with a dependency.",
+  "requires_python": ">=3.10",
+  "requires_dist": ["fixture-pad>=1.0"]
+}

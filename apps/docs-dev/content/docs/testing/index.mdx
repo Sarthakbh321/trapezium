@@ -11,7 +11,7 @@ maps every product requirement to the tests that prove it.
 | **Static** | Code style, types, lint, no `unsafe` without `// SAFETY:` notes | rustfmt, clippy `-D warnings`, biome, tsc, ruff, pyright strict | Every PR |
 | **Unit** | Each module behaves as specified | cargo-nextest, vitest, pytest | Every PR |
 | **Property / model-based** | VFS matches a reference model. Path resolution never escapes the root. Shell parse→print→parse round-trips. Config merge laws hold | proptest (state machines), fast-check, hypothesis (`derandomize` in CI) | Every PR (fixed seeds). Nightly (random seeds, failures saved as regressions) |
-| **Fuzz** | Parsers and decoders never panic or overflow: shell, IPC frames, tar/wheel/npm-tarball extraction, config, path resolver | cargo-fuzz (libFuzzer) | PR: corpus replay (deterministic). Nightly: 1 h per target. Later: OSS-Fuzz |
+| **Fuzz** | Parsers and decoders never panic or overflow: shell, IPC frames, tar/wheel/npm-tarball extraction, config, path resolver | cargo-fuzz (libFuzzer). Properties live in `trapezium_testkit::fuzz` | PR: stable replay of seeds, regressions and conformance inputs, plus 1M runs with a fixed seed (both deterministic). Later: long runs, OSS-Fuzz |
 | **Conformance** | Rust, Python and Node behave *identically* | One set of YAML cases (`tests/conformance`), three runners | Every PR |
 | **Integration** | Real worker + real V8 + real Pyodide + real lockdown, through each binding | pytest, vitest, cargo test | Every PR (Linux x64, macOS arm64). Full OS matrix on merge |
 | **Adversarial / escape** | Every threat in the threat model is blocked | `tests/escapes` ([details](/docs/testing/adversarial)) | Every PR (gating) |

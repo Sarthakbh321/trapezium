@@ -1,7 +1,8 @@
 //! Repo tasks. Run from anywhere in the repo:
 //!
 //! - `cargo xtask gen`: regenerate the config schema, defaults, presets and the TypeScript and
-//!   Python config types from the Rust config types (the single source of truth).
+//!   Python config types from the Rust config types (the single source of truth), and the
+//!   fixture registry lock (`tests/fixtures/registry/registry.lock.json`).
 //! - `cargo xtask gen --check`: fail if any generated file is out of date (used by CI).
 
 mod codegen;

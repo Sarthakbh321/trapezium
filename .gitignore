@@ -24,6 +24,7 @@ __pycache__/
 .ruff_cache/
 .coverage
 htmlcov/
+coverage/
 
 # Editors / OS
 .DS_Store
@@ -34,3 +35,10 @@ htmlcov/
 .env
 .env.*
 !.env.example
+
+# Fuzzing: the working corpus and crash artifacts are local. Commit minimized crashes to
+# fuzz/regressions/<target>/ instead.
+fuzz/corpus/
+fuzz/artifacts/
+fuzz/coverage/
+fuzz/target/

@@ -5,7 +5,7 @@ description: Phases, each gated by the tests that prove its requirements.
 
 | Phase | Scope | Exit gate |
 |---|---|---|
-| **0. Foundations** (in progress) | Scaffold the monorepo, toolchain, CI skeleton (`pr.yml` static + unit), both docs sites, config schema + codegen, testkit (fake clock, fixture registry) | `pnpm check` green locally and in CI. Docs build |
+| **0. Foundations** (done) | Scaffold the monorepo, toolchain, CI skeleton (`pr.yml` static + unit), both docs sites, config schema + codegen, testkit (fake clock, fixture registry) | `pnpm check` green locally and in CI. Docs build |
 | **1. Spike (2 weeks)** | deno_core host + Pyodide + snapshot. Node API core (fs/path/buffer). Seccomp/Landlock worker in Docker, kind and Lambda. Size measurement | [Spike exit criteria](/docs/research/findings#spike-exit-criteria). ADRs 0002/0003 accepted or revised |
 | **2. Linux MVP** | VFS, shell, installer (npm + PyPI/Pyodide), JS/TS + Python guests, policy, limits, both bindings, escape suite v1, conformance v1, E2E install matrix | R1–R8 gating tests green on Linux. First alpha on PyPI and npm |
 | **3. macOS** | Seatbelt lockdown, macOS wheels and packages, macOS escape suite | Gates green on macOS |
@@ -22,5 +22,7 @@ description: Phases, each gated by the tests that prove its requirements.
 | Node and Python bindings (`resolveConfig` / `resolve_config`) | Done |
 | Conformance suite (29 cases) through Rust, Node and Python | Done |
 | Testkit: fake clock | Done |
-| Testkit: hermetic fixture registry | Not started (needed in phase 2) |
-| Coverage, fuzzing, supply-chain jobs in CI | Not started |
+| Testkit: hermetic fixture registry (npm + PyPI, hash-pinned, checked against real npm, pip and uv) | Done |
+| Coverage gates (Rust, Node, Python ≥ 90% lines) | Done |
+| Fuzzing: `resolve_config` target, stable replay test, deterministic PR job | Done |
+| Supply-chain CI job (gitleaks, cargo-deny, pnpm audit, pip-audit, zizmor) | Done |

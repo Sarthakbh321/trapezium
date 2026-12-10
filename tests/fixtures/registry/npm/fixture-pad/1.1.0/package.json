@@ -1,0 +1,7 @@
+{
+  "name": "fixture-pad",
+  "version": "1.1.0",
+  "description": "Test fixture: left-pads a string. 1.1.0 adds padEnd.",
+  "main": "index.js",
+  "license": "Apache-2.0"
+}

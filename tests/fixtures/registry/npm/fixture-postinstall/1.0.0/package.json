@@ -1,0 +1,11 @@
+{
+  "name": "fixture-postinstall",
+  "version": "1.0.0",
+  "description": "Test fixture: has install scripts that the sandbox must never run.",
+  "main": "index.js",
+  "license": "Apache-2.0",
+  "scripts": {
+    "preinstall": "node -e \"require('fs').writeFileSync('PREINSTALL_RAN', '')\"",
+    "postinstall": "node -e \"require('fs').writeFileSync('POSTINSTALL_RAN', '')\""
+  }
+}

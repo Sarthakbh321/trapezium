@@ -7,7 +7,23 @@ description: GitHub Actions workflows, runner matrix, merge gates. CI only calls
 failure locally with the same command. Actions are pinned by commit SHA. Workflows are linted by
 `zizmor`. Jobs use least-privilege `permissions:`.
 
-## Workflows
+## Today
+
+What runs now, in `.github/workflows/ci.yml` (every PR and push to `main`). The table below it is the
+target for later phases.
+
+| Job | Runs on | Command |
+|---|---|---|
+| **check** | Linux, macOS | `pnpm check`: native build, biome, tsc, vitest, ruff, pyright, pytest, both docs builds |
+| **rust** | Linux, macOS | fmt, clippy `-D warnings`, `cargo test` (includes the fixture registry and fuzz replay tests), `cargo xtask gen --check` |
+| **coverage** | Linux | `pnpm coverage`: cargo-llvm-cov, vitest v8, coverage.py. Each fails below 90% lines. Reports are uploaded as an artifact |
+| **fuzz** | Linux | `FUZZ_RUNS=1000000 scripts/fuzz.sh <target>`: fixed seed and run count, so it is deterministic. Crashes are uploaded |
+| **supply-chain** | Linux | `pnpm security`: gitleaks (full history), pnpm audit, cargo-deny, pip-audit, zizmor |
+
+Tool binaries are pinned: actions by SHA, cargo tools by version, gitleaks by version and SHA-256,
+and pip-audit and zizmor through `uv.lock`. There is no scheduled workflow yet.
+
+## Target workflows
 
 | Workflow | Trigger | Jobs |
 |---|---|---|

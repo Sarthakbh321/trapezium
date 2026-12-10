@@ -1,0 +1,10 @@
+{
+  "name": "@fixture/greet",
+  "version": "1.0.0",
+  "description": "Test fixture: a scoped package with a dependency.",
+  "main": "index.js",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "fixture-pad": "^1.0.0"
+  }
+}

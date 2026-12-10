@@ -20,6 +20,7 @@ catalog:
   "@types/node": ^24.19.4
   "@types/react": ^19.3.3
   "@types/react-dom": ^19.3.0
+  "@vitest/coverage-v8": ^5.1.2
   fumadocs-core: ^16.20.1
   fumadocs-mdx: ^16.0.1
   fumadocs-ui: ^16.20.1
