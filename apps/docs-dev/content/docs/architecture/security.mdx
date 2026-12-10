@@ -1,0 +1,85 @@
+---
+title: Security model
+description: Threat model, isolation layers, per-platform enforcement and the rules every change must keep.
+---
+
+## Threat model
+
+**The adversary** is code running in the sandbox: LLM-generated, prompt-injected, or a malicious package
+installed by the guest. Assume it is actively hostile and knows our source.
+
+**What we protect:**
+1. The host: its filesystem, env vars, credentials, network position and other processes.
+2. Other sandboxes in the same host process.
+3. The host's availability: CPU, memory, disk and file descriptors.
+
+**What we guarantee by default:**
+- No read or write to the host filesystem.
+- No network from guest code.
+- No host env vars.
+- No process spawning on the host.
+- Bounded CPU time, memory, output and VFS size.
+
+**Out of scope (documented, not defended):**
+- Hardware side channels such as Spectre and Rowhammer.
+- Kernel 0-days that are reachable through our tiny syscall allowlist.
+- A malicious host app.
+- Data the developer explicitly mounts or allows.
+
+For hostile multi-tenant SaaS workloads at large scale we recommend one sandbox per worker process
+(the default), plus OS-level separation between tenants.
+
+## Layers
+
+| # | Layer | Stops | Bypass requires |
+|---|---|---|---|
+| 1 | **Capability-only runtime**: guests get no ambient authority. Every effect is an op, and the core checks each op against policy | Everything, by construction | A bug in an op handler or the policy engine |
+| 2 | **V8 isolate**, plus **WASM** for Python | Memory-safety escapes from guest code | A V8 or Pyodide memory-corruption bug |
+| 3 | **Worker process OS lockdown** | A compromised engine touching the host: files, sockets, exec | An OS-sandbox bypass or kernel bug via allowlisted syscalls |
+| 4 | **Resource limits**: V8 heap cap, `TerminateExecution`, WASM memory max, rlimits / job objects, output and VFS quotas | DoS | — |
+| 5 | **Supply chain**: hash-pinned engine artifacts, signed releases, provenance | Tampered runtime | — |
+
+Layer 3 is what makes V8's large attack surface acceptable. Chrome protects its renderer processes the
+same way.
+
+## Per-platform lockdown (worker process)
+
+| Platform | Mechanism | Notes |
+|---|---|---|
+| Linux | `PR_SET_NO_NEW_PRIVS` + **seccomp-bpf allowlist** (`SECCOMP_RET_KILL_PROCESS` on violation) + **Landlock** deny-all FS/net (ABI-probed, best-effort extra) + `RLIMIT_*` + `PR_SET_PDEATHSIG` | All allowed under Docker's default profile ([findings](/docs/research/findings#docker-default-seccomp-profile)). The allowlist is derived from Chromium's renderer baseline policy. File-opening syscalls (`open*`, `execve`, `socket`, `connect`) are denied after init |
+| macOS | Seatbelt `(deny default)` profile applied via `sandbox_init` before the engine starts | Deprecated-but-stable API, also used by Chrome, Claude Code and Codex. Tested on each macOS release |
+| Windows | Restricted token + low integrity + job object (memory, CPU, no child processes) + AppContainer with no capabilities | Phase 4 |
+| Edge runtimes (no subprocess) | `isolation: "in-process"`. Layer 3 absent | Must be chosen explicitly. Reported in `sandbox.capabilities()` |
+
+**Lockdown sequence:** spawn the worker with a clean env and only fds 0–2 plus the IPC pipe, then:
+1. Load the engine artifacts.
+2. Map the V8 snapshot.
+3. Apply Landlock.
+4. Apply seccomp.
+5. Signal "ready".
+
+No guest code runs before step 4. A worker that fails to fully apply lockdown exits, and the core
+refuses to use it unless config says otherwise.
+
+## Fail-closed rules
+
+1. If the configured minimum isolation can't be met, `Sandbox()` raises a clear error. It never silently downgrades.
+2. Unknown config keys are errors. Typos must not weaken security.
+3. A new op ships with a policy check and an adversarial test, or it doesn't merge.
+4. Host paths, env and network are opt-in, item by item, never via wildcards by default.
+5. Package installs never execute install scripts (`postinstall`, `setup.py`). Only prebuilt wheels and tarballs are used.
+
+## Network
+
+- **Guest network:** off by default. When enabled, guest `fetch`/sockets become ops that run on the host
+  against an allowlist (host, port, method), with DNS resolution on the host. Private, link-local and
+  metadata ranges are blocked (e.g. `169.254.169.254`) unless explicitly allowed.
+- **Package installs:** happen on the host with a separate allowlist (default: the npm registry, PyPI and
+  the Pyodide package index). The guest chooses package *names* only. Responses are hash-verified.
+
+## Change rules for security-critical code
+
+Paths: `crates/worker`, `crates/lockdown-*`, `crates/core/src/policy`, `crates/ipc`, `crates/pkg`.
+- They require CODEOWNERS review from a security maintainer.
+- They require 100% branch coverage plus a mutation-testing score gate.
+- Engine (V8 / deno_core / Pyodide) upgrades go through a dedicated lane that runs the full escape suite and fuzz replay.

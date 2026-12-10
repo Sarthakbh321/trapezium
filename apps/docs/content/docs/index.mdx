@@ -1,0 +1,37 @@
+---
+title: trapezium
+description: A secure, in-memory sandbox for AI agents, with files, shell, Python and JS/TS, real packages, and no setup.
+---
+
+<Callout type="warn" title="Pre-release">This describes the planned API. Nothing is published yet.</Callout>
+
+Give your agent a filesystem, a shell, and Python + JavaScript/TypeScript, with numpy, pandas and npm
+packages. It runs inside your app, with no VM, no Docker flags and no paid sandbox service.
+
+<Tabs items={["Python", "TypeScript"]}>
+  <Tab value="Python">
+```python
+from trapezium import Sandbox
+
+with Sandbox() as sb:
+    sb.shell("pip install pandas")
+    result = sb.run_python("import pandas as pd; print(pd.DataFrame({'a': [1, 2]}).sum())")
+    print(result.stdout)
+```
+  </Tab>
+  <Tab value="TypeScript">
+```ts
+import { Sandbox } from "trapezium";
+
+await using sb = await Sandbox.create();
+await sb.shell("npm install zod");
+const result = await sb.runJs(`import { z } from "zod"; console.log(z.number().parse(42));`);
+console.log(result.stdout);
+```
+  </Tab>
+</Tabs>
+
+## Secure by default
+
+No host files, no network, no host env vars, bounded CPU, memory and output. Everything is
+configurable when you need more. Security and configuration guides are coming with the first release.

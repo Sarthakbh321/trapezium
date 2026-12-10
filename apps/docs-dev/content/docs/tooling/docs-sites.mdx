@@ -1,0 +1,45 @@
+---
+title: Docs sites
+description: Two statically prerendered Fumadocs sites (user and developer) sharing a docs-kit package.
+---
+
+## Two sites, one kit
+
+| Site | Path | Audience | Indexed | Dev port |
+|---|---|---|---|---|
+| User docs | `apps/docs` | Developers using trapezium from Python or TS | Yes: sitemap, canonical, OG | 4321 |
+| Developer docs | `apps/docs-dev` | Contributors and agents working on trapezium | No: `noindex` + `Disallow: /` | 4322 |
+
+Both are **Fumadocs on React Router 8 + Vite**, fully prerendered to static files (`ssr: false` and
+`prerender` over every `.mdx`), deployable to any static host. Shared theme, MDX components
+(Mermaid, Callout, Cards, Steps, Tabs, Files), static search and the SEO and `llms.txt` helpers live in
+`packages/docs-kit`. MDX is compiled with `remarkMdxMermaid` (see `source.config.ts`), so
+` ```mermaid ` fences become diagrams.
+
+Routes per site: `/docs/*`, `/api/search` (static), `/llms.txt`, `/llms-full.txt`, `/llms.mdx/docs/*`
+(per-page markdown), `/sitemap.xml`, `/robots.txt`.
+
+## Library-specific additions
+
+| Addition | How |
+|---|---|
+| **Language tabs everywhere** | Every user-docs example has `<Tabs items={["Python", "TypeScript"]}>`. A lint rule fails the build if one is missing |
+| **Executable snippets** | `pnpm docs:snippets` extracts every ```python / ```ts block from user docs and runs it against the built bindings in CI. Blocks marked `skip-run` must give a reason |
+| **Generated API reference** | TS: TypeDoc JSON → `fumadocs-typescript` type tables. Python: griffe → generated MDX. Rust internals link to rustdoc |
+| **Generated config reference** | Rendered from `schema/config.schema.json` (keys, types, defaults, rationale), so it can't drift from the code |
+| **Compatibility page** | Rendered from the nightly compat results (package × version × pass/fail) |
+| **Security page (public)** | The threat model and the seccomp allowlist, rendered from source |
+| **ADRs** | `apps/docs-dev/content/docs/decisions/NNNN-*.mdx` (Status · date, Decision, Alternatives, Consequences) |
+
+## User docs outline
+
+`Getting started` (install, quickstart, agent framework recipes) · `Guides` (files, shell, Python, JS/TS,
+packages, network, limits, snapshots, host mounts, human-in-the-loop policies) · `Configuration`
+(generated) · `API reference` (generated) · `Security` · `Compatibility` · `Deploying` (per platform) ·
+`FAQ` / `Troubleshooting`.
+
+```sh
+pnpm docs:dev     # developer docs on :4322
+pnpm docs:user    # user docs on :4321
+pnpm docs:build   # build both
+```

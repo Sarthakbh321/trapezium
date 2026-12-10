@@ -1,0 +1,564 @@
+{
+  "$defs": {
+    "Backend": {
+      "description": "Execution backend.",
+      "oneOf": [
+        {
+          "const": "engine",
+          "description": "V8 + Pyodide over the in-memory filesystem. Works everywhere.",
+          "type": "string"
+        },
+        {
+          "const": "native",
+          "description": "Real binaries in OS namespaces. Only where the host allows it.",
+          "type": "string"
+        }
+      ]
+    },
+    "CacheMode": {
+      "description": "Package cache location.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "User cache directory, then the temp directory, then memory (works on read-only filesystems).",
+          "type": "string"
+        },
+        {
+          "const": "memory",
+          "description": "In memory only.",
+          "type": "string"
+        },
+        {
+          "const": "disk",
+          "description": "On disk at `cache_dir`.",
+          "type": "string"
+        }
+      ]
+    },
+    "Fs": {
+      "additionalProperties": false,
+      "description": "The sandbox filesystem.",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/FsBackend",
+          "default": "memory",
+          "description": "Storage backend."
+        },
+        "cwd": {
+          "default": "/workspace",
+          "description": "Working directory for commands. Must be absolute.",
+          "type": "string"
+        },
+        "max_bytes": {
+          "default": 1073741824,
+          "description": "Maximum total bytes stored.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_files": {
+          "default": 200000,
+          "description": "Maximum number of files and directories.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mounts": {
+          "default": [],
+          "description": "Host directories made visible inside the sandbox. None by default.",
+          "items": {
+            "$ref": "#/$defs/Mount"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "FsBackend": {
+      "description": "Filesystem storage backend.",
+      "oneOf": [
+        {
+          "const": "memory",
+          "description": "Everything lives in memory; nothing touches the host.",
+          "type": "string"
+        }
+      ]
+    },
+    "Isolation": {
+      "additionalProperties": false,
+      "description": "Isolation from the host.",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/Backend",
+          "default": "engine",
+          "description": "Execution backend."
+        },
+        "minimum": {
+          "$ref": "#/$defs/IsolationLevel",
+          "default": "locked",
+          "description": "The weakest isolation accepted. Creating a sandbox fails if it can't be met."
+        },
+        "mode": {
+          "$ref": "#/$defs/IsolationMode",
+          "default": "auto",
+          "description": "How guest code is isolated."
+        }
+      },
+      "type": "object"
+    },
+    "IsolationLevel": {
+      "description": "Isolation strength, strongest first.",
+      "oneOf": [
+        {
+          "const": "locked",
+          "description": "Worker process with OS lockdown (seccomp/Landlock, Seatbelt, AppContainer).",
+          "type": "string"
+        },
+        {
+          "const": "process",
+          "description": "Worker process without OS lockdown.",
+          "type": "string"
+        },
+        {
+          "const": "in_process",
+          "description": "Same process as the host.",
+          "type": "string"
+        }
+      ]
+    },
+    "IsolationMode": {
+      "description": "How guest code is isolated.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "A worker process with the strongest OS lockdown the host supports.",
+          "type": "string"
+        },
+        {
+          "const": "process",
+          "description": "A worker process without OS lockdown (debugging only).",
+          "type": "string"
+        },
+        {
+          "const": "in_process",
+          "description": "Inside the host process (for edge runtimes that can't spawn processes).",
+          "type": "string"
+        }
+      ]
+    },
+    "JavaScriptRuntime": {
+      "additionalProperties": false,
+      "description": "JavaScript/TypeScript guest settings.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Whether JavaScript/TypeScript is available.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Limits": {
+      "additionalProperties": false,
+      "description": "Resource limits.",
+      "properties": {
+        "max_concurrent_execs": {
+          "default": 4,
+          "description": "Maximum executions running at once in one sandbox.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_mb": {
+          "default": 1024,
+          "description": "Memory limit per sandbox, in MiB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "output_bytes": {
+          "default": 1048576,
+          "description": "Maximum bytes captured per output stream; the rest is truncated with a marker.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timeout_s": {
+          "default": 60,
+          "description": "Wall-clock limit per execution, in seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "LoadMode": {
+      "description": "When a runtime starts.",
+      "oneOf": [
+        {
+          "const": "lazy",
+          "description": "On first use. Keeps sandboxes that never run Python fast.",
+          "type": "string"
+        },
+        {
+          "const": "eager",
+          "description": "When the sandbox is created.",
+          "type": "string"
+        }
+      ]
+    },
+    "Mount": {
+      "additionalProperties": false,
+      "description": "A host directory visible inside the sandbox.",
+      "properties": {
+        "host_path": {
+          "description": "Absolute path on the host.",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/MountMode",
+          "default": "ro",
+          "description": "Access mode."
+        },
+        "sandbox_path": {
+          "description": "Absolute path inside the sandbox.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host_path",
+        "sandbox_path"
+      ],
+      "type": "object"
+    },
+    "MountMode": {
+      "description": "Access mode for a mount.",
+      "oneOf": [
+        {
+          "const": "ro",
+          "description": "Read-only.",
+          "type": "string"
+        },
+        {
+          "const": "cow",
+          "description": "Copy-on-write: writes stay in the sandbox, the host is never modified.",
+          "type": "string"
+        },
+        {
+          "const": "rw",
+          "description": "Read-write: writes reach the host.",
+          "type": "string"
+        }
+      ]
+    },
+    "Network": {
+      "additionalProperties": false,
+      "description": "Network access for guest code.",
+      "properties": {
+        "allow": {
+          "default": [],
+          "description": "`host:port` entries allowed when `mode` is `allowlist`. `*.example.com:443` matches subdomains.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "block_private_ranges": {
+          "default": true,
+          "description": "Block private, loopback, link-local and cloud-metadata addresses even if allowed.",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/NetworkMode",
+          "default": "off",
+          "description": "Network mode."
+        }
+      },
+      "type": "object"
+    },
+    "NetworkMode": {
+      "description": "Network mode for guest code.",
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "No network.",
+          "type": "string"
+        },
+        {
+          "const": "allowlist",
+          "description": "Only the hosts in `network.allow`.",
+          "type": "string"
+        },
+        {
+          "const": "on",
+          "description": "Any public host.",
+          "type": "string"
+        }
+      ]
+    },
+    "Packages": {
+      "additionalProperties": false,
+      "description": "Package installation.",
+      "properties": {
+        "cache": {
+          "$ref": "#/$defs/CacheMode",
+          "default": "auto",
+          "description": "Where downloaded packages are cached."
+        },
+        "cache_dir": {
+          "default": null,
+          "description": "Cache directory when `cache` is `disk`. `null` picks the user cache directory.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "install": {
+          "default": true,
+          "description": "Allow `pip install` / `npm install` through the host-side installer.",
+          "type": "boolean"
+        },
+        "registries": {
+          "$ref": "#/$defs/Registries",
+          "default": {
+            "npm": "https://registry.npmjs.org",
+            "pyodide": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/",
+            "pypi": "https://pypi.org/simple"
+          },
+          "description": "Package registries."
+        },
+        "scripts": {
+          "$ref": "#/$defs/ScriptsPolicy",
+          "default": "never",
+          "description": "Install scripts (`postinstall`, `setup.py`). Never run."
+        }
+      },
+      "type": "object"
+    },
+    "Pool": {
+      "additionalProperties": false,
+      "description": "Pre-warmed worker pool.",
+      "properties": {
+        "size": {
+          "default": 1,
+          "description": "Number of idle workers kept ready, process-wide. `0` disables pre-warming.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "Preset": {
+      "description": "A named set of overrides applied over the defaults, before the user's own options.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "The defaults, unchanged.",
+          "type": "string"
+        },
+        {
+          "const": "offline",
+          "description": "No package installs; only bundled or preloaded packages.",
+          "type": "string"
+        },
+        {
+          "const": "strict",
+          "description": "Offline, 256 MiB memory and a 15 s timeout.",
+          "type": "string"
+        },
+        {
+          "const": "datascience",
+          "description": "numpy, pandas and matplotlib preloaded; 2 GiB memory.",
+          "type": "string"
+        },
+        {
+          "const": "dev_agent",
+          "description": "Network allowlisted to GitHub and the package registries; 300 s timeout; 4 GiB filesystem.",
+          "type": "string"
+        }
+      ]
+    },
+    "PythonRuntime": {
+      "additionalProperties": false,
+      "description": "Python guest settings.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Whether Python is available.",
+          "type": "boolean"
+        },
+        "load": {
+          "$ref": "#/$defs/LoadMode",
+          "default": "lazy",
+          "description": "When the interpreter starts."
+        },
+        "preload": {
+          "default": [],
+          "description": "Packages imported into the startup snapshot, e.g. `[\"numpy\", \"pandas\"]`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Registries": {
+      "additionalProperties": false,
+      "description": "Package registry URLs.",
+      "properties": {
+        "npm": {
+          "default": "https://registry.npmjs.org",
+          "description": "npm registry.",
+          "type": "string"
+        },
+        "pyodide": {
+          "default": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/",
+          "description": "Pyodide package index.",
+          "type": "string"
+        },
+        "pypi": {
+          "default": "https://pypi.org/simple",
+          "description": "PyPI simple index.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Runtimes": {
+      "additionalProperties": false,
+      "description": "Guest languages.",
+      "properties": {
+        "javascript": {
+          "$ref": "#/$defs/JavaScriptRuntime",
+          "default": {
+            "enabled": true
+          },
+          "description": "JavaScript and TypeScript (V8)."
+        },
+        "python": {
+          "$ref": "#/$defs/PythonRuntime",
+          "default": {
+            "enabled": true,
+            "load": "lazy",
+            "preload": []
+          },
+          "description": "Python (CPython via Pyodide)."
+        }
+      },
+      "type": "object"
+    },
+    "ScriptsPolicy": {
+      "description": "Install-script policy.",
+      "oneOf": [
+        {
+          "const": "never",
+          "description": "Install scripts never run; only prebuilt wheels and tarballs are used.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "trapezium sandbox configuration. User options are any subset of these keys plus an optional `preset`.",
+  "properties": {
+    "deterministic": {
+      "default": false,
+      "description": "Fixed clock and seeded randomness for reproducible runs (tests, evals).",
+      "type": "boolean"
+    },
+    "env": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {
+        "HOME": "/workspace",
+        "LANG": "C.UTF-8",
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "description": "Environment variables visible to guest code. Merged over the defaults.",
+      "type": "object"
+    },
+    "fs": {
+      "$ref": "#/$defs/Fs",
+      "default": {
+        "backend": "memory",
+        "cwd": "/workspace",
+        "max_bytes": 1073741824,
+        "max_files": 200000,
+        "mounts": []
+      },
+      "description": "The sandbox filesystem."
+    },
+    "isolation": {
+      "$ref": "#/$defs/Isolation",
+      "default": {
+        "backend": "engine",
+        "minimum": "locked",
+        "mode": "auto"
+      },
+      "description": "How the sandbox is isolated from the host."
+    },
+    "limits": {
+      "$ref": "#/$defs/Limits",
+      "default": {
+        "max_concurrent_execs": 4,
+        "memory_mb": 1024,
+        "output_bytes": 1048576,
+        "timeout_s": 60
+      },
+      "description": "Resource limits."
+    },
+    "network": {
+      "$ref": "#/$defs/Network",
+      "default": {
+        "allow": [],
+        "block_private_ranges": true,
+        "mode": "off"
+      },
+      "description": "Network access for guest code."
+    },
+    "packages": {
+      "$ref": "#/$defs/Packages",
+      "default": {
+        "cache": "auto",
+        "cache_dir": null,
+        "install": true,
+        "registries": {
+          "npm": "https://registry.npmjs.org",
+          "pyodide": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/",
+          "pypi": "https://pypi.org/simple"
+        },
+        "scripts": "never"
+      },
+      "description": "Package installation (`pip install`, `npm install`)."
+    },
+    "pool": {
+      "$ref": "#/$defs/Pool",
+      "default": {
+        "size": 1
+      },
+      "description": "Pre-warmed worker pool."
+    },
+    "runtimes": {
+      "$ref": "#/$defs/Runtimes",
+      "default": {
+        "javascript": {
+          "enabled": true
+        },
+        "python": {
+          "enabled": true,
+          "load": "lazy",
+          "preload": []
+        }
+      },
+      "description": "Guest languages available inside the sandbox."
+    }
+  },
+  "title": "Config",
+  "type": "object"
+}

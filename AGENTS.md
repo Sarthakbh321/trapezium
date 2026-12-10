@@ -1,0 +1,35 @@
+# trapezium
+
+An open-source, in-memory sandbox library for AI agents: a filesystem, a shell, and Python +
+JavaScript/TypeScript execution with real packages, used from Python or Node. It must **just work**
+(no system setup, deploys anywhere) and **security is never traded away**.
+
+## Read first, keep current
+
+- The developer docs in `apps/docs-dev/content/docs/` are the source of truth: requirements (R1–R8),
+  architecture, security model, configuration, testing, CI and decisions (ADRs).
+- Update the affected dev docs in the same change as the code. Significant decisions get a new ADR
+  in `decisions/`. User-visible changes update `apps/docs/content/docs/`.
+
+## Rules
+
+- **Dependencies:** add them with the CLI (`pnpm add --save-catalog`, `cargo add`, `uv add`) so the
+  latest version is resolved. Never hand-write version numbers.
+- **Determinism:** gating tests never use the network, the real clock or unseeded randomness.
+- **Generated files** (`schema/`, `**/generated/`, `_config_types.py`) come from
+  `cargo xtask gen`. Don't edit them by hand.
+
+## Commands
+
+Run from the repo root with Node from `.nvmrc` (`nvm use`).
+
+| Command                            | What it does                                                                        |
+| ---------------------------------- | ----------------------------------------------------------------------------------- |
+| `pnpm install`                     | Install JS dependencies and git hooks                                               |
+| `pnpm check`                       | Lint (biome), typecheck, build both docs sites                                      |
+| `pnpm check:rust`                  | `cargo fmt --check`, clippy `-D warnings`, `cargo test`, generated-file drift check |
+| `pnpm security`                    | Secret scan, `pnpm audit`, `cargo deny`                                             |
+| `pnpm fix`                         | Auto-fix formatting and lint                                                        |
+| `pnpm docs:dev` / `pnpm docs:user` | Developer docs (:4322) / user docs (:4321)                                          |
+| `pnpm docs:build`                  | Build both docs sites (static)                                                      |
+| `cargo xtask gen`                  | Regenerate schema and config types from `crates/core/src/config`                    |

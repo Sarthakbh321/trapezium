@@ -1,0 +1,51 @@
+{
+  "datascience": {
+    "limits": {
+      "memory_mb": 2048
+    },
+    "runtimes": {
+      "python": {
+        "load": "eager",
+        "preload": [
+          "numpy",
+          "pandas",
+          "matplotlib"
+        ]
+      }
+    }
+  },
+  "default": {},
+  "dev_agent": {
+    "fs": {
+      "max_bytes": 4294967296
+    },
+    "limits": {
+      "timeout_s": 300
+    },
+    "network": {
+      "allow": [
+        "github.com:443",
+        "api.github.com:443",
+        "codeload.github.com:443",
+        "registry.npmjs.org:443",
+        "pypi.org:443",
+        "files.pythonhosted.org:443"
+      ],
+      "mode": "allowlist"
+    }
+  },
+  "offline": {
+    "packages": {
+      "install": false
+    }
+  },
+  "strict": {
+    "limits": {
+      "memory_mb": 256,
+      "timeout_s": 15
+    },
+    "packages": {
+      "install": false
+    }
+  }
+}

@@ -1,0 +1,12 @@
+---
+title: Releases & supply chain
+description: One version across crates, PyPI and npm. Signed, attested, reproducible.
+---
+
+- **One version** for every crate and package. A release PR bumps all of them, and the tag triggers `release.yml`.
+- **Publish:** PyPI via trusted publishing (OIDC, no tokens). npm with `--provenance`. crates.io for the Rust crates.
+- **Artifacts:** a CycloneDX SBOM per artifact, SLSA build provenance, sigstore signatures.
+  The engine artifacts (V8 snapshot, Pyodide, bundled packages) are listed with hashes in `engine.lock`.
+- **Reproducibility:** CI builds every release twice and compares hashes.
+- **Security releases:** V8 and Pyodide CVEs trigger a patch release. Target: within 72 h of the upstream fix for critical issues.
+  We publish advisories through GitHub Security Advisories, and `SECURITY.md` describes private disclosure.

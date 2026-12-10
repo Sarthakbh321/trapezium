@@ -1,0 +1,21 @@
+---
+title: "0001: Monorepo with a Rust core and thin bindings"
+description: Security-critical logic is written once in Rust, and Python and Node get identical behaviour through PyO3 and napi-rs.
+---
+
+**Status:** Proposed · 2026-12-10
+
+## Decision
+One repository. All behaviour lives in Rust crates. `bindings/python` (PyO3 + maturin) and
+`bindings/node` (napi-rs) are thin. A shared conformance suite proves they behave the same. There's one
+version and one release for every package.
+
+## Alternatives
+- **Two repos (one per language):** security-critical code would be written twice and drift apart. Rejected.
+- **Pure TS + pure Python implementations:** same duplication problem, plus no access to V8 or OS lockdown from Python. Rejected.
+- **Go or C++ core:** worse binding ergonomics, and V8 embedding in Rust (rusty_v8) is the best maintained. Rejected.
+
+## Consequences
+- Contributors need Rust, Node and Python (pinned via mise).
+- Prebuilt binaries are needed for every platform (CI matrix).
+- One CI and one issue tracker. A fix lands in both languages at once.

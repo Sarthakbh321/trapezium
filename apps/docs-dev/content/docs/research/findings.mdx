@@ -1,0 +1,63 @@
+---
+title: Research findings
+description: Verified facts the design depends on, with sources, plus what is still unverified and how the spike settles it.
+---
+
+Researched 2026-12-10. **Confirmed** = read in a primary source. **Unverified** = must be settled by the spike.
+
+## Docker default seccomp profile
+
+Source: [`moby/profiles` seccomp/default.json](https://raw.githubusercontent.com/moby/profiles/main/seccomp/default.json)
+
+| Fact | Status | Impact |
+|---|---|---|
+| Default action `SCMP_ACT_ERRNO` (EPERM). Allowlist model | Confirmed | — |
+| `seccomp`, `prctl` allowed unconditionally | Confirmed | ✅ Our worker can install its own seccomp filter in default Docker |
+| `landlock_create_ruleset` / `add_rule` / `restrict_self` allowed unconditionally | Confirmed | ✅ Landlock is usable in default Docker (if the kernel supports it) |
+| `mmap`, `mprotect`, `memfd_create`, `pkey_alloc`, `pkey_mprotect` allowed | Confirmed | ✅ V8 JIT and code-space protection work |
+| `unshare`, `mount`, `clone3`, `setns` require `CAP_SYS_ADMIN`. `clone` with namespace flags is blocked. `pivot_root` is absent | Confirmed | ❌ Namespace-based sandboxing (bubblewrap-style) fails in default Docker. Confirms [ADR 0003](/docs/decisions/0003-unprivileged-worker-lockdown) |
+
+## Other platforms
+
+| Fact | Status | Source |
+|---|---|---|
+| Ubuntu 24.04 restricts unprivileged user namespaces via AppArmor. bwrap is not exempt | Confirmed | [Ubuntu discourse](https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007), [LP #2069526](https://bugs.launchpad.net/ubuntu/+source/apparmor/+bug/2069526) |
+| Codex's bwrap sandbox fails on Railway (no CLONE_NEWUSER) | Confirmed | [Railway thread](https://station.railway.com/questions/codex-sandbox-fails-bubblewrap-cannot-c-71a2988d) |
+| AWS Lambda permits user-space seccomp filters | **Unverified**. No AWS documentation found | Spike: run the lockdown probe in a real Lambda function |
+| Lambda kernel supports Landlock | **Unverified** | Same probe. Landlock is best-effort, so this isn't blocking |
+| macOS `sandbox-exec` / Seatbelt still works on Sequoia and Tahoe. Officially deprecated, with no replacement for CLI tools | Confirmed (multiple projects) | [Apple forums](https://developer.apple.com/forums/thread/661939), [gastown research](https://gastown.dev/docs/research/macos-sandbox-exec) |
+
+## Python guest: Pyodide
+
+| Fact | Status | Source |
+|---|---|---|
+| Current release **314.0.8** (Nov 2026), **Python 3.14.2** | Confirmed | [changelog](https://pyodide.org/en/stable/project/changelog.html) |
+| ~285 packages incl. numpy 2.4.6, pandas 3.0.2, scipy 1.18, scikit-learn 1.8, matplotlib 3.10.8, Pillow 12.2, pyarrow 22, polars 1.33, duckdb 1.5.1, lxml 6.1 | Confirmed | [packages list](https://pyodide.org/en/stable/usage/packages-in-pyodide.html) |
+| Officially supports non-browser JS hosts (Node). MEMFS default FS. `packageCacheDir` for Node | Confirmed | [usage](https://pyodide.org/en/stable/usage/index.html), [JS API](https://pyodide.org/en/stable/usage/api/js-api.html) |
+| PEP 783 accepted: Emscripten/Pyodide wheels can be uploaded to PyPI | Confirmed | [announcement](https://discuss.python.org/t/pep-783-emscripten-packaging-is-accepted/107393) |
+| Public memory-snapshot API | **Not found** in current docs | We build snapshots at the engine level (WASM linear memory + JS state), with Cloudflare's workerd as the reference design. A pre-warmed worker pool is the fallback |
+| Cloudflare: snapshots cut Python cold start ~10× (≈10 s → ≈1 s with FastAPI/httpx/pydantic) | Confirmed (vendor) | [changelog](https://developers.cloudflare.com/changelog/post/2025-12-08-python-cold-start-improvements/), [blog](https://blog.cloudflare.com/python-workers-advancements) |
+| Exact host APIs Pyodide needs from a bare V8 embedder (beyond WebAssembly, TextEncoder/Decoder, timers) | **Unverified** | Spike week 1 |
+| Whether `run_until_complete` needs JSPI / stack switching in our host | **Unverified** | Spike week 1. V8 15.x supports JSPI |
+| CPython on WASI as an alternative: numpy experimental, pandas "sorta works", wasi-wheels unmaintained | Confirmed | [BA Zulip](https://bytecodealliance.github.io/zulip-archive/stream/394175-SIG-Guest-Languages/topic/Compile.20python.20binary.20packages.20for.20componentize-py.html) → rejected ([ADR 0002](/docs/decisions/0002-v8-pyodide-engine)) |
+
+## JS engine: V8, deno_core, Node compatibility
+
+| Fact | Status | Source |
+|---|---|---|
+| `v8` crate (rusty_v8) **158.1.0**, V8 15.8, MIT, prebuilt static libs | Confirmed | [rusty_v8](https://github.com/denoland/rusty_v8) |
+| V8 heap sandbox (`v8_enable_sandbox`) is experimental in rusty_v8: no prebuilt, no CI, ~1 TB virtual reservation | Confirmed | rusty_v8 README → not used initially |
+| `deno_core` repo archived (Apr 2026) and merged into `denoland/deno`. The crate is still published (0.414.0, Dec 2026), MIT, 2–3 releases/month with routine breaking changes | Confirmed | [deno_core](https://github.com/denoland/deno_core), crates.io |
+| `deno_fs` defines a pluggable `FileSystem` trait (`FileSystemRc`), and `deno_node` takes it as an option | Confirmed | `ext/fs/interface.rs`, `ext/node/lib.rs` |
+| `ext/node` also registers many ops that hit the real OS (os info, process kill, UDP, DNS, TLS, child IPC, inspector) | Confirmed | `ext/node/lib.rs` → we don't include `ext/node` wholesale ([ADR 0004](/docs/decisions/0004-deno-core-own-ops)) |
+| `libdeno` (agentsyaml): unofficial, first published Aug 2026. `rustyscript`: last release Aug 2025, node mode "does not preserve sandbox" | Confirmed | crates.io → don't depend on either |
+| Size: deno_core embedding adds ~40 MB (2024 report). Minimal Deno ~33–38 MB on Linux, with ICU >10 MB | Confirmed (dated) | [Deno Q&A](https://questions.deno.com/m/1204433075623428176) → measure in the spike. Consider small-ICU |
+| WebAssembly in V8 `--jitless` (interpreter) | **Unverified** | Not required. JIT stays on, and seccomp allows `mprotect` |
+
+## Spike exit criteria
+
+1. Pyodide 314 boots inside our deno_core host with only our ops, and `import pandas` works.
+2. Engine-level snapshot restores a pandas-ready interpreter in < 300 ms (or the pool fallback is accepted).
+3. A worker with the seccomp allowlist + Landlock runs JS and Python in default Docker, kind `restricted` and a real Lambda function.
+4. `npm install zod lodash date-fns` into the VFS, and running a TS file that imports them works.
+5. Measured per-platform package size ≤ 60 MB base.

@@ -1,0 +1,28 @@
+---
+title: Testing strategy
+description: The test layers, what each proves, the tools used, and when each runs.
+---
+
+Each layer below exists to prove something specific. The [requirements matrix](/docs/testing/requirements-matrix)
+maps every product requirement to the tests that prove it.
+
+| Layer | Proves | Tools | Runs |
+|---|---|---|---|
+| **Static** | Code style, types, lint, no `unsafe` without `// SAFETY:` notes | rustfmt, clippy `-D warnings`, biome, tsc, ruff, pyright strict | Every PR |
+| **Unit** | Each module behaves as specified | cargo-nextest, vitest, pytest | Every PR |
+| **Property / model-based** | VFS matches a reference model. Path resolution never escapes the root. Shell parse→print→parse round-trips. Config merge laws hold | proptest (state machines), fast-check, hypothesis (`derandomize` in CI) | Every PR (fixed seeds). Nightly (random seeds, failures saved as regressions) |
+| **Fuzz** | Parsers and decoders never panic or overflow: shell, IPC frames, tar/wheel/npm-tarball extraction, config, path resolver | cargo-fuzz (libFuzzer) | PR: corpus replay (deterministic). Nightly: 1 h per target. Later: OSS-Fuzz |
+| **Conformance** | Rust, Python and Node behave *identically* | One set of YAML cases (`tests/conformance`), three runners | Every PR |
+| **Integration** | Real worker + real V8 + real Pyodide + real lockdown, through each binding | pytest, vitest, cargo test | Every PR (Linux x64, macOS arm64). Full OS matrix on merge |
+| **Adversarial / escape** | Every threat in the threat model is blocked | `tests/escapes` ([details](/docs/testing/adversarial)) | Every PR (gating) |
+| **Policy** | Every config option has an on and an off test. Defaults are what the docs say | Generated from the schema: CI fails if a key has no test | Every PR |
+| **Package compatibility** | R3: real packages work | `tests/compat`: pinned list (numpy, pandas, scipy, sklearn, matplotlib, polars, duckdb; top npm libs: zod, lodash, date-fns, axios-in-allowlist, cheerio…). Each runs its own smoke script | PR: core 30. Nightly: top 500 npm + all Pyodide packages, published as a compat page |
+| **E2E install** | R4/R5: built wheels and npm tarballs work from a clean install with zero setup | Docker matrix (Debian, Ubuntu 24.04, Alpine/musl, Amazon Linux 2023, distroless), **default** seccomp; kind with `restricted` Pod Security; macOS; Windows | On merge and release |
+| **E2E agents** | The library works inside real agent frameworks | Example apps (AI SDK, OpenAI Agents SDK, Claude Agent SDK, LangGraph) driven by a **scripted fake LLM** | On merge |
+| **Deploy canaries** | R5 on real clouds: Lambda, Cloud Run, Fly, Vercel functions, Render | Deploy the example app and run the conformance smoke against it | Nightly. Release-blocking, not PR-blocking (needs cloud creds) |
+| **Performance** | No regressions in cold start, exec latency, memory | iai-callgrind instruction counts (deterministic, gating) + criterion wall-clock (tracked, non-gating) | PR (instruction counts). Nightly (wall-clock dashboard) |
+| **Coverage** | Tests reach the code | cargo-llvm-cov (incl. through bindings), vitest v8, coverage.py, merged in Codecov | Every PR. Gates: 90% overall. 100% branch coverage on security-critical paths |
+| **Mutation** | Tests actually check behaviour | cargo-mutants on security-critical crates, Stryker (TS), mutmut (Python) | Nightly. Score gate on security-critical crates |
+| **Docs** | Every code sample runs. No broken links. Config reference matches the schema | Snippet extractor runs every ```python / ```ts block in user docs, link checker | Every PR |
+| **API surface** | No accidental breaking changes | cargo-public-api, api-extractor, griffe | Every PR (diff must be acknowledged) |
+| **Supply chain** | No known-vulnerable or unlicensed deps, no leaked secrets, safe workflows | cargo-deny, pnpm audit, pip-audit, osv-scanner, gitleaks, zizmor, CodeQL, Scorecard | Every PR + weekly |

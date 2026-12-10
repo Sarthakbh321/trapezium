@@ -1,0 +1,25 @@
+---
+title: "0002: V8 + Pyodide as the guest engine"
+description: An embedded V8 runs JS/TS natively and Python via Pyodide, giving both guest languages real package ecosystems.
+---
+
+**Status:** Proposed, pending spike · 2026-12-10
+
+## Decision
+Embed V8 in the worker. JS/TS runs directly in V8, and Python runs as Pyodide (CPython 3.14 → WASM) inside the
+same V8. Startup uses a pre-warmed worker pool first, with engine-level WASM memory snapshots as an optimisation.
+
+## Alternatives
+| Option | Why not |
+|---|---|
+| wasmtime + CPython-WASI + QuickJS/SpiderMonkey-WASI | numpy/pandas on WASI are experimental with unmaintained wheel builds. JS has no JIT and weak Node compatibility. Fails R3 |
+| Pyodide in wasmtime | Pyodide needs a JS host (Emscripten glue) |
+| Language subsets (Monty, QuickJS-only) | No third-party packages. Fails R3 |
+| Namespaces/bubblewrap running real CPython and Node | Fails R4/R5 (blocked in default Docker, Lambda, Ubuntu 24.04). Kept as an opt-in `native` backend |
+| Embed workerd | Proven design, but a C++/Bazel server runtime that's hard to embed in a library. Used as a reference instead |
+
+## Consequences
+- Python packages are limited to Pyodide-built and pure-Python wheels. No PyTorch or TensorFlow. Documented.
+- Larger attack surface (V8). This is mitigated by [ADR 0003](/docs/decisions/0003-unprivileged-worker-lockdown) and fast engine patching.
+- There's no public Pyodide snapshot API, so we own snapshot code (workerd is the reference).
+- Package size: about 40–60 MB base, plus the data-science extra.

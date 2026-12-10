@@ -1,0 +1,34 @@
+---
+title: Determinism rules
+description: How we keep every gating test reproducible, and what we do when something isn't.
+---
+
+A gating test must give the same result on every run on every supported machine. A flaky test is
+treated as a bug with the same priority as a failing one. We don't quarantine or auto-retry gating
+tests.
+
+## Sources of non-determinism and how each is removed
+
+| Source | Rule |
+|---|---|
+| **Network** | Gating tests never touch the internet. Package tests use `tests/fixtures/registry`: a local npm registry and PyPI/Pyodide index served by `testkit` from hash-pinned fixtures. Real-registry tests run only in nightly compat |
+| **Time** | Core code takes a `Clock` trait. Tests use `FakeClock`. Timeouts are tested by advancing the fake clock, plus one wide-margin real-time integration test per limit |
+| **Randomness** | The sandbox has a `deterministic` mode (fixed clock, seeded PRNGs for guest `Math.random` / `random`). Property tests use fixed seeds on PRs. Failures are saved as regression files (`proptest-regressions/`, hypothesis DB) and committed |
+| **CPU-time limits** | Infinite-loop tests assert *termination with `TimeoutError`*, never *how fast*. CPU budgets use generous bounds |
+| **Concurrency** | Shell pipelines use a deterministic scheduler in test mode. Ordering-sensitive output is asserted per stream, not interleaved |
+| **Toolchains** | Pinned by `mise.toml`, `rust-toolchain.toml` and lockfiles. Engine artifacts (V8, Pyodide, packages) pinned by SHA-256 in `engine.lock` |
+| **Environment** | Tests run with a scrubbed env and `TZ=UTC`, `LANG=C.UTF-8`, and temp dirs from the harness |
+| **Performance** | Gating perf checks use instruction counts (iai-callgrind), not wall-clock |
+| **External services** | LLMs in agent E2E tests are a scripted fake. Cloud canaries are nightly and non-gating for PRs |
+
+## Detecting non-determinism
+
+- **Flake hunt (nightly):** run the PR suite 20× with shuffled test order (`nextest --partition`, `vitest --sequence.shuffle`,
+  `pytest-randomly`) and random seeds. Any divergence opens an issue automatically.
+- **Reproducible builds:** release artifacts are built twice in CI and compared by hash.
+
+## Real-world (non-deterministic) checks
+
+Some things can only be checked against the real world: real registries, real clouds, red-team LLM attacks.
+They run nightly and report to dashboards. **Every failure they find is turned into a deterministic
+regression test** before the fix merges.

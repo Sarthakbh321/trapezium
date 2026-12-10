@@ -1,0 +1,56 @@
+{
+  "deterministic": false,
+  "env": {
+    "HOME": "/workspace",
+    "LANG": "C.UTF-8",
+    "PATH": "/usr/local/bin:/usr/bin:/bin",
+    "TZ": "UTC"
+  },
+  "fs": {
+    "backend": "memory",
+    "cwd": "/workspace",
+    "max_bytes": 1073741824,
+    "max_files": 200000,
+    "mounts": []
+  },
+  "isolation": {
+    "backend": "engine",
+    "minimum": "locked",
+    "mode": "auto"
+  },
+  "limits": {
+    "max_concurrent_execs": 4,
+    "memory_mb": 1024,
+    "output_bytes": 1048576,
+    "timeout_s": 60
+  },
+  "network": {
+    "allow": [],
+    "block_private_ranges": true,
+    "mode": "off"
+  },
+  "packages": {
+    "cache": "auto",
+    "cache_dir": null,
+    "install": true,
+    "registries": {
+      "npm": "https://registry.npmjs.org",
+      "pyodide": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/",
+      "pypi": "https://pypi.org/simple"
+    },
+    "scripts": "never"
+  },
+  "pool": {
+    "size": 1
+  },
+  "runtimes": {
+    "javascript": {
+      "enabled": true
+    },
+    "python": {
+      "enabled": true,
+      "load": "lazy",
+      "preload": []
+    }
+  }
+}

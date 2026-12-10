@@ -1,0 +1,18 @@
+---
+title: "0006: Deterministic, hermetic gating tests"
+description: Gating tests use no network, a fake clock, fixed seeds and instruction-count perf. Real-world checks run nightly and feed regressions back.
+---
+
+**Status:** Proposed · 2026-12-10
+
+## Decision
+Every PR-gating test is hermetic and deterministic ([rules](/docs/testing/determinism)). Real-world checks
+(real registries, clouds, red-team LLM, wall-clock perf) run nightly. Each failure they find becomes a
+deterministic regression test before its fix merges.
+
+## Alternatives
+- **Retries and quarantine for flaky tests:** hides real bugs in a security product. Rejected.
+- **Real registries in PR tests:** slow and flaky. Rejected for gating.
+
+## Consequences
+We maintain a fixture registry, a fake clock, a deterministic sandbox mode and a test-only lockdown probe build.

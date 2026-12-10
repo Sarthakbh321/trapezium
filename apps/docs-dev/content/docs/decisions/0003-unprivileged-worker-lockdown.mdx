@@ -1,0 +1,26 @@
+---
+title: "0003: A locked-down worker process with no privileges, not namespaces"
+description: Because all resources live host-side, the worker can be locked to a tiny syscall set using mechanisms that need no privileges anywhere.
+---
+
+**Status:** Proposed, pending spike · 2026-12-10
+
+## Decision
+The engine runs in a spawned worker process that owns no resources. Files, network and installs are IPC
+ops served by the core. Before running guest code, the worker applies:
+- **Linux:** seccomp-bpf allowlist + `no_new_privs` + Landlock (best effort) + rlimits.
+- **macOS:** Seatbelt deny-all.
+- **Windows:** restricted token + job object + AppContainer.
+
+`isolation.minimum = "locked"` by default: fail closed when lockdown isn't possible.
+
+## Alternatives
+- **User namespaces + tmpfs root (bubblewrap-style):** blocked by Docker's default seccomp profile
+  (`unshare`/`mount` need `CAP_SYS_ADMIN`, and `pivot_root` isn't allowed), by Ubuntu 24.04 AppArmor, and likely by Lambda. Fails R4/R5.
+- **In-process only:** a V8 bug would compromise the host app. Kept only as an explicit `in-process` mode for edge runtimes.
+
+## Consequences
+- Works in default Docker (seccomp, prctl and Landlock syscalls are allowed: confirmed in moby's profile).
+- Lambda support still needs a real probe (unverified).
+- The IPC protocol becomes security-critical: versioned, fuzzed, 100% branch coverage.
+- One process per sandbox costs memory. A pool and an optional "many sandboxes per worker" mode (weaker isolation between sandboxes) address that.

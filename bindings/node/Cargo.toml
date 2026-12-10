@@ -1,0 +1,23 @@
+[package]
+name = "trapezium-node"
+description = "Node.js binding (napi-rs)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+napi = "3.17.0"
+napi-derive = "3.8.0"
+trapezium-core = { version = "0.0.0", path = "../../crates/core" }
+
+[build-dependencies]
+napi-build = "2.7.0"

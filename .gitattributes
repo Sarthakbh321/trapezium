@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.png binary
+*.icns binary
+*.ico binary
+pnpm-lock.yaml linguist-generated=true -diff
+Cargo.lock linguist-generated=true -diff
+uv.lock linguist-generated=true -diff
+schema/** linguist-generated=true
+**/generated/** linguist-generated=true

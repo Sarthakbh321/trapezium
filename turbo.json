@@ -1,0 +1,20 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "ui": "stream",
+  "globalDependencies": ["tsconfig.base.json", ".nvmrc"],
+  "tasks": {
+    "typecheck": {
+      "dependsOn": ["^typecheck"],
+      "inputs": ["src/**", "app/**", "content/**", "*.ts", "tsconfig.json", "package.json"]
+    },
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**", "app/**", "content/**", "public/**", "*.ts", "package.json"],
+      "outputs": ["dist/**", "build/**"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    }
+  }
+}

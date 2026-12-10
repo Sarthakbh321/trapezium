@@ -1,0 +1,12 @@
+{
+  "title": "Decisions",
+  "pages": [
+    "index",
+    "0001-monorepo-rust-core",
+    "0002-v8-pyodide-engine",
+    "0003-unprivileged-worker-lockdown",
+    "0004-deno-core-own-ops",
+    "0005-docs-stack",
+    "0006-deterministic-testing"
+  ]
+}

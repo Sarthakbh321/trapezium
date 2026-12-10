@@ -1,0 +1,80 @@
+---
+title: Configuration & defaults
+description: One schema, three levels (zero-config, presets, full config), and the reasoning behind every default.
+---
+
+## Principles
+
+1. **Zero config is the product.** `Sandbox()` must be safe *and* useful for most agent workloads.
+2. **Every behaviour is configurable.** If we hard-coded it, that's a bug, unless the setting
+   could only make things *unsafe without the user noticing* (then it needs an explicit `unsafe_` name).
+3. **One schema, generated everywhere.** Config types are defined in Rust (`serde` + `schemars`) and
+   produce `schema/config.schema.json`. From that we generate the TS types, Python `TypedDict`s with
+   `.pyi` stubs, and the docs reference table. CI fails if the generated outputs drift.
+4. **snake_case keys in every language**, so one config file works for Python, Node and `TRAPEZIUM_CONFIG`.
+5. **Strict parsing.** Unknown keys are errors. Values are validated on construction, not on first use.
+6. **Explainable.** `sandbox.config` returns the effective config, and `sandbox.capabilities()` reports what
+   the current host supports (lockdown level, Landlock ABI, cache location…).
+
+## Three levels
+
+```python
+Sandbox()                                     # 1. defaults
+Sandbox(preset="offline")                     # 2. preset
+Sandbox(network={"mode": "allowlist", "allow": ["api.github.com:443"]},
+        limits={"timeout_s": 300})            # 3. override any field (deep-merged over the preset)
+```
+
+```ts
+await Sandbox.create();
+await Sandbox.create({ preset: "offline" });
+await Sandbox.create({ network: { mode: "allowlist", allow: ["api.github.com:443"] }, limits: { timeout_s: 300 } });
+```
+
+There's also a `config_file` / `TRAPEZIUM_CONFIG` option for ops teams, with precedence
+explicit args > env file > preset > defaults.
+
+## Defaults and why
+
+| Area | Key | Default | Why |
+|---|---|---|---|
+| Runtimes | `runtimes` | `["python", "javascript"]`, Python loaded lazily on first use | Both work out of the box. Lazy loading keeps JS-only users fast |
+| Filesystem | `fs.backend` | `memory` | Nothing touches the host |
+| | `fs.max_bytes` / `fs.max_files` | 1 GiB / 200k | Room for pandas and node_modules, while preventing memory DoS |
+| | `fs.cwd` | `/workspace` | A predictable place for agents to work |
+| | `fs.mounts` | none | Host access is explicit. Mounts are read-only unless `mode: "rw"` |
+| Network | `network.mode` | `off` | Stops exfiltration and SSRF by default |
+| Packages | `packages.install` | `on` via the host installer | R3 "just works": `pip/npm install` succeed |
+| | `packages.registries` | npmjs, PyPI, Pyodide index | Official sources only. Override for mirrors and private registries |
+| | `packages.scripts` | `never` (not configurable to `always` without `unsafe_`) | Install scripts are the #1 npm and PyPI attack vector |
+| | `packages.cache` | user cache dir → `$TMPDIR` → memory (auto) | Works on read-only filesystems like Lambda |
+| Limits | `limits.timeout_s` | 60 per exec | Long enough for real work, short enough to stop runaways |
+| | `limits.memory_mb` | 1024 per sandbox | Fits pandas workloads and a typical container |
+| | `limits.output_bytes` | 1 MiB per stream (truncated with marker) | Protects agent context windows and host memory |
+| | `limits.max_concurrent_execs` | 4 | Pipelines work. Fork-bomb-style abuse doesn't |
+| Isolation | `isolation.mode` | `auto` = worker process + strongest OS lockdown | R4 + R6 together |
+| | `isolation.minimum` | `locked` (fail if OS lockdown is unavailable) | Fail closed. Override with `"process"` or `"in-process"` explicitly |
+| | `isolation.backend` | `engine` (V8 + Pyodide) | `native` (namespaces) is opt-in |
+| Env | `env` | `PATH`, `HOME=/workspace`, `LANG=C.UTF-8`, `TZ=UTC` | No host env leaks |
+| Determinism | `deterministic` | `false` | When `true`: fixed clock, seeded `Math.random` / `random` / `crypto` (test-only), stable ordering. Used by our tests and by evals |
+| Pool | `pool.size` | 1 pre-warmed worker (process-wide) | Fast first sandbox without wasting memory |
+| Observability | `hooks` / `audit` | off / in-memory event list | Opt into callbacks or OpenTelemetry spans |
+
+## Presets
+
+| Preset | Changes vs default |
+|---|---|
+| `default` | — |
+| `offline` | `packages.install = off`. Only bundled or preloaded packages are available |
+| `strict` | Offline, 256 MB memory, 15 s timeout |
+| `datascience` | Preloads numpy, pandas, matplotlib from a package snapshot. 2 GiB memory |
+| `dev_agent` | Allowlisted network for GitHub and the registries. 300 s timeout. Larger VFS |
+
+## Power-user extension points
+
+- `policy.on_network(request) -> allow | deny | rewrite`, `policy.on_mount`, `policy.on_install(pkg)`:
+  callbacks for human-in-the-loop approval.
+- `fs.backend = custom`: implement the VFS interface in Python or TS, e.g. to back it with S3 or a DB.
+- Custom shell builtins and custom guest ops (with mandatory policy declaration).
+- `snapshot()` / `restore()` of the whole sandbox (VFS plus installed packages) for fork, branch and resume.
+- Engine flags (`engine.v8_flags`, `engine.pyodide_version`) are under an `advanced` namespace and documented as unsupported.

@@ -1,0 +1,19 @@
+---
+title: "0005: Fumadocs on React Router for both docs sites"
+description: Two static sites and a shared docs-kit, plus generated API, config and compatibility references.
+---
+
+**Status:** Proposed · 2026-12-10
+
+## Decision
+Two statically prerendered Fumadocs sites on React Router 8 + Vite: `apps/docs` (public) and `apps/docs-dev`
+(internal, `noindex`), sharing `packages/docs-kit`. On top of Fumadocs we add generated API
+and config references, executable snippets and Python/TS tabs ([details](/docs/tooling/docs-sites)).
+
+## Alternatives
+- **Starlight:** lighter output, but a plainer look and a different (Astro) stack.
+- **Mintlify:** hosted and paid.
+- **MkDocs/Sphinx for Python + TypeDoc for TS:** two separate sites for one product.
+
+## Consequences
+A modern design on a React + Vite + Tailwind stack. Docs are deployable anywhere. `llms.txt` comes for free, which matters for an agent library.

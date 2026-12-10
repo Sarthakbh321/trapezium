@@ -1,0 +1,23 @@
+---
+title: Requirements → tests
+description: For each requirement, the tests that prove it. If a requirement has no gating test, it isn't met.
+---
+
+| Requirement | Gating proof (PR or merge) | Additional proof (nightly / release) |
+|---|---|---|
+| **R1** Two host languages | Conformance suite runs every case through the Python and Node runners and diffs results. API-surface checks on both | E2E install of built wheels and npm tarballs |
+| **R2** Two guest languages | Conformance cases are written in both guest languages. Shell pipelines mixing `node` and `python` | Package compat for both ecosystems |
+| **R3** Real packages | Compat core set (30 packages) against the hermetic fixture registry | Top-500 npm and all Pyodide packages against the real registries |
+| **R4** Just works | E2E install: `pip install trapezium` / `npm i trapezium` then the README example, in clean containers with **no extra flags, as non-root** | Same on macOS and Windows runners |
+| **R5** Deploys anywhere | Docker default seccomp, kind `restricted` pods, Alpine/musl, read-only root FS container | Deploy canaries: Lambda, Cloud Run, Fly, Vercel, Render |
+| **R6** Security | Escape suite, syscall lockdown verification, fuzz corpus replay, 100% branch coverage on security-critical paths, supply-chain scans | Long fuzzing, mutation score, red-team loop, external audit before 1.0 |
+| **R7** Configurable + defaults | Policy tests generated from the schema (every key has on/off tests). Snapshot test of the effective default config vs the docs table | — |
+| **R8** Deterministic | All of the above follow the [determinism rules](/docs/testing/determinism) | Flake hunt (20× shuffled), reproducible-build check |
+
+## Coverage gates
+
+| Scope | Line | Branch | Mutation score |
+|---|---|---|---|
+| Security-critical (`worker`, `lockdown-*`, `core::policy`, `ipc`, `pkg`) | 100% | 100% | ≥ 85% |
+| Rest of core, VFS, shell | ≥ 90% | ≥ 85% | tracked |
+| Bindings, guest node-api | ≥ 85% | tracked | tracked |

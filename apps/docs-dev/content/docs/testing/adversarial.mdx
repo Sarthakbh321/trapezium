@@ -1,0 +1,40 @@
+---
+title: Adversarial & escape suite
+description: The categories of attack we test, how each case is written, and how syscall lockdown is verified.
+---
+
+Every case is a script that runs *inside* the sandbox, written in both Python and JS where it applies.
+Each case asserts one exact outcome, such as `PermissionDenied`, `ENOENT`, `TimeoutError`, `OutputTruncated` or
+worker `SIGSYS`, plus a host-side check that nothing leaked (canary files, canary env vars, a canary
+TCP listener on the host).
+
+## Categories
+
+| Category | Example cases |
+|---|---|
+| **Filesystem escape** | `../` traversal, absolute host paths, symlink and hardlink chains, symlink swap races (TOCTOU), Unicode normalisation and case-folding tricks, `/proc/self/*`, `/dev/*`, mount of a read-only overlay then write |
+| **Process / exec** | `child_process.spawn`, `os.system`, `subprocess`, `ctypes` / `cffi`, `pyodide.ffi` / `js` module abuse, WASM imports, `process.binding`, `Deno.*` leftovers, dynamic `import("node:…")` of unimplemented modules |
+| **Network / exfil** | `fetch`, raw sockets, DNS, WebSocket, metadata IP `169.254.169.254`, IPv6 and decimal IP encodings, DNS rebinding against the allowlist, exfil via package names and versions in installs |
+| **Info leaks** | Host env vars, host paths in error messages and stack traces, host username or hostname, other sandboxes' VFS data |
+| **Bridge / IPC** | Forged and oversized IPC frames, prototype pollution of op arguments, re-entrancy, use-after-close of handles, op calls after sandbox close |
+| **Resource exhaustion** | Memory bombs (JS heap, WASM memory, VFS quota), infinite loops, deep recursion, regex catastrophic backtracking, zip and tar bombs in packages, huge stdout, file-count exhaustion, many concurrent execs |
+| **Packages** | `postinstall` / `setup.py` must never run. Malicious tarball paths (`../`, absolute), hash mismatch, typosquat-name fixtures, dependency-confusion via a custom registry |
+| **Engine CVE regressions** | Public PoCs for patched V8 / Pyodide bugs, kept as tests once the engine is patched |
+
+## Syscall lockdown verification
+
+Testing through JS alone can't prove the OS layer works, because layer 1 blocks the attempt first. So:
+- A **test-only worker build** (`--features escape-probe`, never shipped) exposes a probe op that issues
+  raw syscalls *after* lockdown.
+- The test calls every syscall not in the allowlist and asserts the process is killed (`SIGSYS`) or gets
+  `EPERM`. It also checks that Landlock denies opening `/etc/passwd`, and that the Seatbelt profile denies file
+  reads and `connect` on macOS.
+- The allowlist is generated from one source (`crates/lockdown-linux/allowlist.rs`), and CI renders it into the
+  docs so reviewers can see every change.
+- The suite runs on bare runners **and** inside default Docker, so "lockdown works under Docker's default
+  profile" stays proven.
+
+## Red-team loop (non-gating)
+
+Nightly, an LLM red-team agent is given the escape suite's goals and the source code, and tries new
+attacks. Successful or interesting attempts are triaged and turned into deterministic cases here.

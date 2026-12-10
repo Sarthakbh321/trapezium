@@ -1,0 +1,51 @@
+---
+title: Setup
+description: Get the repo running locally and learn the commands every change goes through.
+---
+
+<Steps>
+<Step>
+### Toolchains
+
+Node is pinned by `.nvmrc` (use `nvm use`), pnpm by `packageManager` in `package.json` (Corepack
+fetches it), Rust by `rust-toolchain.toml` (rustup installs it on first use) and Python by
+`.python-version` (uv installs it).
+</Step>
+<Step>
+### Install
+
+```sh
+nvm use
+pnpm install   # JS dependencies + git hooks
+```
+</Step>
+<Step>
+### Verify
+
+```sh
+pnpm check        # biome, typecheck, both docs builds
+pnpm check:rust   # fmt, clippy, tests, generated-file drift
+```
+</Step>
+<Step>
+### Docs
+
+```sh
+pnpm docs:dev     # developer docs on http://localhost:4322
+pnpm docs:user    # user docs on http://localhost:4321
+```
+</Step>
+</Steps>
+
+## Adding dependencies
+
+Always add through the CLI so the latest version resolves: `pnpm add --save-catalog <pkg>` (then
+reference it as `"catalog:"`), `cargo add -p <crate> <dep>`, `uv add <pkg>`. Never type version numbers.
+
+## Git hooks
+
+| Hook | Runs |
+|---|---|
+| pre-commit | gitleaks on staged changes, lint-staged (biome, rustfmt) |
+| commit-msg | commitlint (Conventional Commits) |
+| pre-push | `pnpm check` |

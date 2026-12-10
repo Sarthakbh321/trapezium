@@ -1,0 +1,59 @@
+---
+title: Repo layout & toolchain
+description: One monorepo with a Rust core, Python and Node bindings, test suites, and two docs sites.
+---
+
+<Files>
+  <Folder name="crates" defaultOpen>
+    <File name="core/ — Sandbox API, config schema, policy, worker pool, audit" />
+    <File name="vfs/ — in-memory filesystem, overlay, tar import/export" />
+    <File name="shell/ — parser, interpreter, builtins" />
+    <File name="pkg/ — npm / PyPI / Pyodide installers, lockfiles, CAS cache" />
+    <File name="ipc/ — versioned core⇄worker protocol" />
+    <File name="engine/ — deno_core host, ops, Node API layer, Pyodide host, snapshots" />
+    <File name="worker/ — worker binary: lockdown then engine" />
+    <File name="lockdown-linux/ — seccomp, Landlock, rlimits" />
+    <File name="lockdown-macos/ — Seatbelt" />
+    <File name="lockdown-windows/ — tokens, job objects, AppContainer" />
+    <File name="testkit/ — fake clock, fake registry, escape harness, fixtures" />
+  </Folder>
+  <Folder name="guest">
+    <File name="node-api/ — TS implementation of node:* modules over ops" />
+    <File name="pyodide-host/ — Pyodide bootstrap, micropip glue" />
+  </Folder>
+  <Folder name="bindings">
+    <File name="python/ — PyO3 + maturin → PyPI `trapezium`" />
+    <File name="node/ — napi-rs → npm `trapezium` + per-platform packages" />
+  </Folder>
+  <Folder name="tests">
+    <File name="conformance/ — language-agnostic YAML cases + Rust/Python/Node runners" />
+    <File name="escapes/ — adversarial suite" />
+    <File name="compat/ — package compatibility lists and runner" />
+    <File name="e2e/ — Docker, kind, serverless and example-agent harnesses" />
+    <File name="fixtures/registry/ — hermetic npm + wheel fixtures (hash-pinned)" />
+  </Folder>
+  <Folder name="fuzz" />
+  <Folder name="benches" />
+  <Folder name="schema"><File name="config.schema.json (generated, committed, drift-checked)" /></Folder>
+  <Folder name="apps">
+    <File name="docs/ — user docs (public)" />
+    <File name="docs-dev/ — developer docs (noindex)" />
+  </Folder>
+  <Folder name="packages"><File name="docs-kit/ — shared docs theme, MDX components, SEO/llms helpers" /></Folder>
+  <File name="Cargo.toml (workspace) · pnpm-workspace.yaml · pyproject.toml (uv workspace) · mise.toml" />
+</Files>
+
+## Toolchain
+
+| Concern | Tool | Pinned by |
+|---|---|---|
+| Toolchain versions | rustup, nvm/fnm, corepack/pnpm, uv | `rust-toolchain.toml`, `.nvmrc` + `engines`, `packageManager`, `.python-version` |
+| Rust | cargo, nextest, clippy, rustfmt, cargo-llvm-cov, cargo-deny, cargo-mutants, cargo-fuzz | `Cargo.lock` (`--locked` everywhere) |
+| TS/JS | pnpm (with `minimumReleaseAge`), turbo, biome, vitest, typescript | `pnpm-lock.yaml`, catalog |
+| Python | uv, ruff, pyright (strict), pytest, hypothesis, coverage.py | `uv.lock` |
+| Bindings | maturin, napi-rs CLI | lockfiles |
+| Task entrypoint | root `package.json` scripts: every check is one script, and CI only calls scripts | — |
+
+Single version for everything (crates, npm, PyPI) bumped together by the release workflow.
+
+<Callout type="warn" title="Check before scaffolding">The names `trapezium` on npm and PyPI haven't been checked for availability.</Callout>

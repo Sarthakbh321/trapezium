@@ -1,0 +1,22 @@
+---
+title: "0004: deno_core with our own ops, not deno_runtime / ext/node"
+description: Use deno_core for V8 plumbing, but write our own capability-checked ops and Node API layer over the VFS.
+---
+
+**Status:** Proposed · 2026-12-10
+
+## Decision
+Use the `deno_core` crate (MIT, published from the Deno monorepo) for the event loop, module loading and op
+bindings. Write our own ops, every one routed through the policy engine and the VFS. Implement `node:*`
+modules in TS (`guest/node-api`), borrowing from Deno's MIT-licensed `ext/node` JS polyfills and unjs `unenv`
+where useful. Hide everything behind an internal `Engine` trait so we can drop to raw `rusty_v8` later.
+
+## Alternatives
+- **deno_runtime + ext/node wholesale:** the most compatible, but ext/node registers many ops that touch the
+  real OS (DNS, UDP, TLS, process kill, os info, inspector). Auditing and stubbing them all is riskier than writing a small set ourselves.
+- **libdeno / rustyscript:** unofficial and young, or stale with an unsandboxed node mode.
+- **Raw rusty_v8:** the most control, but we'd rewrite the event loop, module loader and op plumbing up front.
+
+## Consequences
+- We own Node compatibility. It's measured by the compat suite and a Node API conformance subset.
+- deno_core's frequent breaking releases mean pinning exact versions and upgrading through the `engine-upgrade` lane.

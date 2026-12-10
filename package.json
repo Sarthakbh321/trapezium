@@ -1,0 +1,37 @@
+{
+  "name": "trapezium-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.28.0",
+  "engines": {
+    "node": ">=24.21.0 <25"
+  },
+  "scripts": {
+    "docs:dev": "pnpm --filter @trapezium/docs-dev dev",
+    "docs:user": "pnpm --filter @trapezium/docs dev",
+    "docs:build": "turbo run build --filter=@trapezium/docs --filter=@trapezium/docs-dev",
+    "lint": "biome check .",
+    "fix": "biome check --write . && cargo fmt --all",
+    "typecheck": "turbo run typecheck --output-logs=errors-only",
+    "check": "pnpm lint && pnpm typecheck && pnpm docs:build",
+    "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo xtask gen --check",
+    "security": "gitleaks git --redact --no-banner && pnpm audit && cargo deny check",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,json,jsonc,css}": "biome check --write --no-errors-on-unmatched",
+    "*.rs": "rustfmt --edition 2024"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@commitlint/cli": "catalog:",
+    "@commitlint/config-conventional": "catalog:",
+    "@commitlint/config-pnpm-scopes": "catalog:",
+    "@commitlint/types": "catalog:",
+    "@types/node": "catalog:",
+    "husky": "catalog:",
+    "lint-staged": "catalog:",
+    "turbo": "catalog:",
+    "typescript": "catalog:"
+  }
+}

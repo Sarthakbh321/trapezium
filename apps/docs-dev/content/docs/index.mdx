@@ -1,0 +1,34 @@
+---
+title: trapezium developer docs
+description: What we're building, the requirements every change is held to, and where to read next.
+---
+
+trapezium is an open-source library that gives AI agents a **filesystem, a shell and code execution**
+(Python and JavaScript/TypeScript, **with third-party packages**). It runs inside the developer's own
+process tree, with no VM, container daemon or paid service.
+
+## Requirements (non-negotiable)
+
+| # | Requirement | What it means in practice |
+|---|---|---|
+| R1 | **Two host languages** | First-class `trapezium` packages for Python (PyPI) and Node/TS (npm), with identical behaviour |
+| R2 | **Two guest languages** | Sandboxed code can be Python *or* JS/TS. Neither is an afterthought |
+| R3 | **Real packages** | `pip install numpy pandas …` and `npm install <any pure-JS/WASM lib>` work inside the sandbox |
+| R4 | **Just works** | `import` → `Sandbox()` → run. No system packages, no root, no Docker flags, no kernel tweaks |
+| R5 | **Deploys anywhere** | Default Docker/Kubernetes, PaaS (Render, Railway, Fly), serverless (Lambda), macOS, Windows |
+| R6 | **Security first** | Defence in depth, deny-by-default, a published threat model, an adversarial test suite |
+| R7 | **Configurable, great defaults** | Every behaviour is configurable for power users. Zero config is the primary path |
+| R8 | **Deterministically tested** | Every goal above has a test that proves it, and the tests give the same result every run |
+
+## Start here
+
+<Cards>
+  <Card href="/docs/architecture" title="Architecture" description="Components, data flow, repo layout" />
+  <Card href="/docs/architecture/security" title="Security model" description="Threat model and isolation layers" />
+  <Card href="/docs/architecture/configuration" title="Configuration & defaults" description="What's configurable and why each default is what it is" />
+  <Card href="/docs/testing" title="Testing strategy" description="How each requirement is proven, deterministically" />
+  <Card href="/docs/tooling/ci" title="CI" description="Workflows, matrices, merge gates" />
+  <Card href="/docs/research/findings" title="Research findings" description="Verified facts behind the design, with sources" />
+  <Card href="/docs/decisions" title="Decisions (ADRs)" description="Why we chose what we chose" />
+  <Card href="/docs/roadmap" title="Roadmap" description="Phases and the de-risking spike" />
+</Cards>

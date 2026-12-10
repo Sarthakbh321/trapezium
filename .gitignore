@@ -1,0 +1,36 @@
+# Rust
+target/
+
+# Node
+node_modules/
+.turbo/
+dist/
+*.tsbuildinfo
+.react-router/
+.source/
+build/
+
+# Native build outputs
+bindings/node/native/
+bindings/python/python/trapezium/*.so
+bindings/python/python/trapezium/*.pyd
+bindings/python/python/trapezium/*.dylib
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Editors / OS
+.DS_Store
+.idea/
+*.swp
+
+# Env
+.env
+.env.*
+!.env.example

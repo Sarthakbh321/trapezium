@@ -1,0 +1,13 @@
+{
+  "title": "trapezium Dev",
+  "pages": [
+    "index",
+    "setup",
+    "architecture",
+    "testing",
+    "tooling",
+    "research",
+    "decisions",
+    "roadmap"
+  ]
+}

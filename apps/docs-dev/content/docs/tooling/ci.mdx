@@ -1,0 +1,51 @@
+---
+title: CI
+description: GitHub Actions workflows, runner matrix, merge gates. CI only calls the same scripts you run locally.
+---
+
+**Rule:** every CI step is a root script (`pnpm check`, `pnpm test:escapes`, …). You can reproduce any CI
+failure locally with the same command. Actions are pinned by commit SHA. Workflows are linted by
+`zizmor`. Jobs use least-privilege `permissions:`.
+
+## Workflows
+
+| Workflow | Trigger | Jobs |
+|---|---|---|
+| `pr.yml` | pull request | **static** (fmt, clippy, biome, tsc, ruff, pyright, schema drift) · **unit+property** (fixed seeds) · **fuzz-replay** · **conformance** · **integration** (Linux x64, macOS arm64) · **escapes** (Linux bare + in default Docker, macOS) · **compat-core** (hermetic registry) · **coverage** (gates) · **perf** (instruction counts) · **docs** (build both sites, run snippets, link check) · **api-diff** · **supply-chain** (cargo-deny, audits, osv, gitleaks, zizmor) |
+| `merge.yml` | push to `main` | Everything in PR + full OS/arch matrix + **build artifacts** + **e2e-install** + **e2e-agents** + deploy dev docs |
+| `nightly.yml` | cron | Long fuzzing · random-seed property tests · mutation testing · flake hunt (20×) · compat-full · deploy canaries · wall-clock benchmarks · red-team loop · reproducible-build check |
+| `engine-upgrade.yml` | Renovate PR touching `engine.lock` / deno_core / v8 | Full escape suite + fuzz replay + compat-full + perf comparison. Requires security-maintainer approval |
+| `release.yml` | tag | Build matrix → e2e-install on artifacts → sign + SBOM (CycloneDX) + provenance → publish crates, PyPI (trusted publishing) and npm (`--provenance`) together → deploy user docs |
+| `security.yml` | weekly + PR | CodeQL (Rust, TS, Python), OpenSSF Scorecard |
+
+## Build matrix (`merge.yml`, `release.yml`)
+
+| Target | Python wheel | npm platform package |
+|---|---|---|
+| linux x64 / arm64 (glibc, manylinux_2_28) | ✓ | ✓ |
+| linux x64 / arm64 (musl) | ✓ | ✓ |
+| macOS x64 / arm64 | ✓ | ✓ |
+| Windows x64 / arm64 | ✓ (phase 4) | ✓ (phase 4) |
+
+Python wheels are abi3 (one wheel per platform for CPython ≥ 3.10). Node supports the active LTS releases, plus Bun
+and Deno as N-API hosts (tested on merge).
+
+## E2E install matrix
+
+Each cell runs `pip install <built wheel>` or `npm i <built tgz>`, then the README examples, as a non-root
+user, with **no extra container flags**.
+
+| Environment | Why |
+|---|---|
+| `debian:stable-slim`, `ubuntu:24.04` (AppArmor userns restriction), `alpine` (musl), `amazonlinux:2023`, distroless | Common bases |
+| Docker default seccomp + `--read-only` rootfs | PaaS and Lambda-like constraints |
+| kind cluster, Pod Security `restricted`, `RuntimeDefault` seccomp | Kubernetes |
+| GitHub macOS 14/15, Windows 2022 | Desktop and dev machines |
+
+## Merge gates (branch protection)
+
+- All `pr.yml` jobs are green. No skipped required jobs.
+- Coverage and mutation gates (see the [requirements matrix](/docs/testing/requirements-matrix)).
+- CODEOWNERS approval for security-critical paths.
+- Conventional commits (commitlint). Changes to public API are acknowledged in the api-diff.
+- Dependencies: Renovate with a minimum release age. Lockfile-only installs (`--locked`, `--frozen-lockfile`, `uv sync --locked`).
