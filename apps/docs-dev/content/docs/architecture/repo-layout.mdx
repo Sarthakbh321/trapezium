@@ -10,7 +10,7 @@ description: One monorepo with a Rust core, Python and Node bindings, test suite
     <File name="shell/ — parser, interpreter, builtins" />
     <File name="pkg/ — npm / PyPI / Pyodide installers, lockfiles, CAS cache" />
     <File name="ipc/ — versioned core⇄worker protocol" />
-    <File name="engine/ — deno_core host, ops, Node API layer, Pyodide host, snapshots" />
+    <File name="engine/ — deno_core host, ops, bootstrap globals (js/), Node API layer, Pyodide host" />
     <File name="worker/ — worker binary: lockdown then engine" />
     <File name="lockdown-linux/ — seccomp, Landlock, rlimits" />
     <File name="lockdown-macos/ — Seatbelt" />
@@ -36,7 +36,10 @@ description: One monorepo with a Rust core, Python and Node bindings, test suite
     <File name="fuzz_targets/ — cargo-fuzz entry points (own workspace, pinned nightly)" />
     <File name="seeds/ · regressions/ · dict/ — committed inputs, replayed by cargo test" />
   </Folder>
-  <Folder name="scripts"><File name="fuzz.sh — run a fuzz target (time budget or fixed seed + run count)" /></Folder>
+  <Folder name="scripts">
+    <File name="fuzz.sh — run a fuzz target (time budget or fixed seed + run count)" />
+    <File name="fetch-pyodide.mjs — pinned Pyodide + packages into target/pyodide/ (hash-verified)" />
+  </Folder>
   <Folder name="benches" />
   <Folder name="schema"><File name="config.schema.json (generated, committed, drift-checked)" /></Folder>
   <Folder name="apps">

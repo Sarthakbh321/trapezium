@@ -16,7 +16,10 @@ targets = [
 [advisories]
 # RustSec advisories: vulnerabilities and unsound crates fail; yanked crates fail.
 yanked = "deny"
-ignore = []
+ignore = [
+  # `paste` (proc-macro, build time only) is unmaintained; it comes in through `v8` (deno_core).
+  { id = "RUSTSEC-2024-0436", reason = "build-time proc-macro via v8; no runtime code" },
+]
 
 [licenses]
 # Permissive licenses only. Anything else needs an explicit, reviewed exception.
@@ -36,6 +39,11 @@ allow = [
 confidence-threshold = 0.9
 # The allow list is a policy, not an inventory.
 unused-allowed-license = "allow"
+
+# Reviewed exceptions. MPL-2.0 is file-level copyleft: fine to depend on unmodified.
+exceptions = [
+  { crate = "cooked-waker", allow = ["MPL-2.0"] }, # via deno_core
+]
 
 [licenses.private]
 # Our own unpublished crates.

@@ -17,6 +17,7 @@ tests.
 | **CPU-time limits** | Infinite-loop tests assert *termination with `TimeoutError`*, never *how fast*. CPU budgets use generous bounds |
 | **Concurrency** | Shell pipelines use a deterministic scheduler in test mode. Ordering-sensitive output is asserted per stream, not interleaved |
 | **Toolchains** | Pinned by `mise.toml`, `rust-toolchain.toml` and lockfiles. Engine artifacts (V8, Pyodide, packages) pinned by SHA-256 in `engine.lock` |
+| **Serialisation** | Generated and hashed outputs never rely on map key order. Cargo unifies features across the workspace, and deno_core turns on serde_json's `preserve_order`, so write such files from structs (fixed field order), not `serde_json::Value` |
 | **Environment** | Tests run with a scrubbed env and `TZ=UTC`, `LANG=C.UTF-8`, and temp dirs from the harness |
 | **Performance** | Gating perf checks use instruction counts (iai-callgrind), not wall-clock |
 | **External services** | LLMs in agent E2E tests are a scripted fake. Cloud canaries are nightly and non-gating for PRs |

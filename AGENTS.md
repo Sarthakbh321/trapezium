@@ -32,6 +32,7 @@ Run from the repo root with Node from `.nvmrc` (`nvm use`).
 | `pnpm check:rust`                  | `cargo fmt --check`, clippy `-D warnings`, `cargo test`, generated-file drift check          |
 | `pnpm test:conformance`            | The shared conformance cases through Rust, Node and Python                                   |
 | `pnpm coverage`                    | Rust, Node and Python coverage; fails under 90% lines                                        |
+| `pnpm pyodide:fetch [pkg ...]`     | Download pinned Pyodide (+ packages) into `target/pyodide/` for the engine tests             |
 | `pnpm fuzz <target>`               | Fuzz a target for 60 s (`FUZZ_RUNS=N` = deterministic PR mode). See `fuzz/README.md`         |
 | `pnpm gen`                         | Regenerate schema, config types and the fixture registry lock (`cargo xtask gen`)            |
 | `pnpm security`                    | gitleaks, `pnpm audit`, `cargo deny`, pip-audit, zizmor                                      |

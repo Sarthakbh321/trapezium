@@ -50,7 +50,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Pinned, hash-verified download. The tests themselves stay offline.
+      - run: node scripts/fetch-pyodide.mjs pandas
       - run: cargo test --workspace --locked
+        env:
+          TRZ_PYODIDE_DIR: ${{ github.workspace }}/target/pyodide/314.0.8
       - run: cargo xtask gen --check
 
   coverage:

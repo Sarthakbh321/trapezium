@@ -32,6 +32,13 @@ pnpm security           # gitleaks, pnpm audit, cargo-deny, pip-audit, zizmor
 pnpm fuzz resolve_config  # 60 s of fuzzing (needs cargo-fuzz, see below)
 ```
 
+The Pyodide engine tests need the pinned Pyodide distribution. They skip with a message when it's
+missing, and CI always runs them:
+
+```sh
+pnpm pyodide:fetch pandas   # → target/pyodide/314.0.8/ (sha512/sha256 verified)
+```
+
 Extra tools, installed once:
 
 | Tool | For | Install |

@@ -15,7 +15,7 @@ target for later phases.
 | Job | Runs on | Command |
 |---|---|---|
 | **check** | Linux, macOS | `pnpm check`: native build, biome, tsc, vitest, ruff, pyright, pytest, both docs builds |
-| **rust** | Linux, macOS | fmt, clippy `-D warnings`, `cargo test` (includes the fixture registry and fuzz replay tests), `cargo xtask gen --check` |
+| **rust** | Linux, macOS | fmt, clippy `-D warnings`, fetch pinned Pyodide, `cargo test` (includes the fixture registry, fuzz replay and Pyodide engine tests), `cargo xtask gen --check` |
 | **coverage** | Linux | `pnpm coverage`: cargo-llvm-cov, vitest v8, coverage.py. Each fails below 90% lines. Reports are uploaded as an artifact |
 | **fuzz** | Linux | `FUZZ_RUNS=1000000 scripts/fuzz.sh <target>`: fixed seed and run count, so it is deterministic. Crashes are uploaded |
 | **supply-chain** | Linux | `pnpm security`: gitleaks (full history), pnpm audit, cargo-deny, pip-audit, zizmor |

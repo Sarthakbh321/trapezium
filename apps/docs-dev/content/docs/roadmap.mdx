@@ -6,10 +6,11 @@ description: Phases, each gated by the tests that prove its requirements.
 | Phase | Scope | Exit gate |
 |---|---|---|
 | **0. Foundations** (done) | Scaffold the monorepo, toolchain, CI skeleton (`pr.yml` static + unit), both docs sites, config schema + codegen, testkit (fake clock, fixture registry) | `pnpm check` green locally and in CI. Docs build |
-| **1. Spike (2 weeks)** | deno_core host + Pyodide + snapshot. Node API core (fs/path/buffer). Seccomp/Landlock worker in Docker, kind and Lambda. Size measurement | [Spike exit criteria](/docs/research/findings#spike-exit-criteria). ADRs 0002/0003 accepted or revised |
+| **1. Spike (2 weeks)** | deno_core host + Pyodide. Node API core (fs/path/buffer). Seccomp/Landlock worker in Docker, kind and Lambda. Size measurement | [Spike exit criteria](/docs/research/findings#spike-exit-criteria). ADRs 0002/0003 accepted or revised |
 | **2. Linux MVP** | VFS, shell, installer (npm + PyPI/Pyodide), JS/TS + Python guests, policy, limits, both bindings, escape suite v1, conformance v1, E2E install matrix | R1–R8 gating tests green on Linux. First alpha on PyPI and npm |
 | **3. macOS** | Seatbelt lockdown, macOS wheels and packages, macOS escape suite | Gates green on macOS |
 | **4. Windows + edge** | AppContainer lockdown. `in-process` mode for edge runtimes | Gates green on Windows |
+| **4b. Performance** | Startup: Pyodide memory snapshots, V8 compiled-WASM cache, pre-warmed pool. Measured against the [performance targets](/docs/architecture#performance-targets-to-be-validated-by-the-spike) | Targets met, or revised with measurements |
 | **5. Hardening → 1.0** | OSS-Fuzz, mutation gates, deploy canaries, red-team loop, external security audit, `native` backend (opt-in) | Audit findings closed |
 | **6. Large files (after 1.0)** | Opt-in disk-backed filesystem storage (`fs.backend = "disk"` / `"auto"`). See [below](#later-disk-backed-filesystem) | Security requirements below proven by tests. Escape suite green with spilling on |
 
@@ -27,6 +28,18 @@ description: Phases, each gated by the tests that prove its requirements.
 | Coverage gates (Rust, Node, Python ≥ 90% lines) | Done |
 | Fuzzing: `resolve_config` target, stable replay test, deterministic PR job | Done |
 | Supply-chain CI job (gitleaks, cargo-deny, pnpm audit, pip-audit, zizmor) | Done |
+
+## Phase 1 status
+
+| Item | Status |
+|---|---|
+| `crates/engine`: deno_core 0.414.0 host with only our ops (assets, output, `TextDecoder`, randomness) | Done |
+| Pyodide 314.0.8 boots in the engine. `import pandas` works | Done |
+| Pinned Pyodide fetch (`pnpm pyodide:fetch [pkg ...]`, sha512/sha256 verified) | Done |
+| Startup performance | Measured, optimisation moved to phase 4b ([findings](/docs/research/findings#startup-measurements)) |
+| Worker process + seccomp/Landlock in Docker, kind, Lambda | Not started |
+| Node API core, `npm install` into the VFS, TS run | Not started |
+| Size measurement | First number only |
 
 ## Later: disk-backed filesystem
 

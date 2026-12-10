@@ -10,7 +10,11 @@ export default {
     "scope-enum": async (ctx) => {
       const { default: pnpmScopes } = await import("@commitlint/config-pnpm-scopes");
       const [level, when, scopes] = await pnpmScopes.rules["scope-enum"](ctx);
-      return [level, when, [...scopes, "repo", "deps", "ci", "release", "core", "bindings"]];
+      return [
+        level,
+        when,
+        [...scopes, "repo", "deps", "ci", "release", "core", "engine", "bindings"],
+      ];
     },
     "subject-case": [2, "never", ["sentence-case", "start-case", "pascal-case", "upper-case"]],
     "body-max-line-length": [1, "always", 100],
