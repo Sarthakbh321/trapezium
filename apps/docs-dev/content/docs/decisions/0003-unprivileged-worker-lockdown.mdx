@@ -3,7 +3,7 @@ title: "0003: A locked-down worker process with no privileges, not namespaces"
 description: Because all resources live host-side, the worker can be locked to a tiny syscall set using mechanisms that need no privileges anywhere.
 ---
 
-**Status:** Proposed, pending spike · 2026-12-10
+**Status:** Accepted for Linux after the phase 1 spike · 2026-12-10. The macOS and Windows parts are proposed until phases 3 and 4
 
 ## Decision
 The engine runs in a spawned worker process that owns no resources. Files, network and installs are IPC
@@ -19,8 +19,18 @@ ops served by the core. Before running guest code, the worker applies:
   (`unshare`/`mount` need `CAP_SYS_ADMIN`, and `pivot_root` isn't allowed), by Ubuntu 24.04 AppArmor, and likely by Lambda. Fails R4/R5.
 - **In-process only:** a V8 bug would compromise the host app. Kept only as an explicit `in-process` mode for edge runtimes.
 
+## Spike results
+The Linux lockdown (`crates/lockdown-linux`) runs JS and Python, including Pyodide with pandas and
+packages read from the VFS, under a seccomp allowlist of ~35 syscalls after lockdown. Proven in
+default Docker (arm64, and x86_64 in CI with Landlock `full`) and in a kind pod under the
+`restricted` Pod Security Standard (non-root, no capabilities, read-only root). Escape tests
+(open, socket, spawn, new thread, kill) are fatal or refused. See
+[Research findings](/docs/research/findings#worker-lockdown-spike).
+
 ## Consequences
 - Works in default Docker (seccomp, prctl and Landlock syscalls are allowed: confirmed in moby's profile).
-- Lambda support still needs a real probe (unverified).
+- Lambda is unverified: the spike closed without a real Lambda probe, which moved to phase 2. If
+  Lambda refuses user-space seccomp filters, `isolation.minimum = "locked"` fails closed there and
+  Lambda needs a documented, explicit weaker setting.
 - The IPC protocol becomes security-critical: versioned, fuzzed, 100% branch coverage.
 - One process per sandbox costs memory. A pool and an optional "many sandboxes per worker" mode (weaker isolation between sandboxes) address that.

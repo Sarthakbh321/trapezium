@@ -3,7 +3,7 @@ title: "0004: deno_core with our own ops, not deno_runtime / ext/node"
 description: Use deno_core for V8 plumbing, but write our own capability-checked ops and Node API layer over the VFS.
 ---
 
-**Status:** Proposed · 2026-12-10
+**Status:** Accepted after the phase 1 spike · 2026-12-10
 
 ## Decision
 Use the `deno_core` crate (MIT, published from the Deno monorepo) for the event loop, module loading and op
@@ -16,6 +16,13 @@ where useful. Hide everything behind an internal `Engine` trait so we can drop t
   real OS (DNS, UDP, TLS, process kill, os info, inspector). Auditing and stubbing them all is riskier than writing a small set ourselves.
 - **libdeno / rustyscript:** unofficial and young, or stale with an unsandboxed node mode.
 - **Raw rusty_v8:** the most control, but we'd rewrite the event loop, module loader and op plumbing up front.
+
+## Spike results
+deno_core 0.414.0 with only our ops (assets, output, `TextDecoder`, randomness, VFS reads, module
+resolution and loading) runs Pyodide, ES modules, CommonJS through `compileFunction`, and npm
+packages (zod, lodash, date-fns). The bootstrap JS is compiled into the worker binary, so it needs
+no files at runtime. The spike's Node layer (`crates/engine/js/node.js`) is throwaway; phase 2
+replaces it per the [Node API layer plan](/docs/roadmap#node-api-layer).
 
 ## Consequences
 - We own Node compatibility. It's measured by the compat suite and a Node API conformance subset.

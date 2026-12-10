@@ -1,9 +1,9 @@
 ---
 title: Research findings
-description: Verified facts the design depends on, with sources, plus what is still unverified and how the spike settles it.
+description: Verified facts the design depends on, with sources, plus what is still unverified and how it gets settled.
 ---
 
-Researched 2026-12-10. **Confirmed** = read in a primary source. **Unverified** = must be settled by the spike.
+Researched 2026-12-10. **Confirmed** = read in a primary source. **Unverified** = still to be settled; the row says when.
 
 ## Docker default seccomp profile
 
@@ -23,7 +23,7 @@ Source: [`moby/profiles` seccomp/default.json](https://raw.githubusercontent.com
 |---|---|---|
 | Ubuntu 24.04 restricts unprivileged user namespaces via AppArmor. bwrap is not exempt | Confirmed | [Ubuntu discourse](https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007), [LP #2069526](https://bugs.launchpad.net/ubuntu/+source/apparmor/+bug/2069526) |
 | Codex's bwrap sandbox fails on Railway (no CLONE_NEWUSER) | Confirmed | [Railway thread](https://station.railway.com/questions/codex-sandbox-fails-bubblewrap-cannot-c-71a2988d) |
-| AWS Lambda permits user-space seccomp filters | **Unverified**. No AWS documentation found | Spike: run the lockdown probe in a real Lambda function |
+| AWS Lambda permits user-space seccomp filters | **Unverified**. No AWS documentation found | Phase 2: run the lockdown probe in a real Lambda function (moved out of the spike) |
 | Lambda kernel supports Landlock | **Unverified** | Same probe. Landlock is best-effort, so this isn't blocking |
 | macOS `sandbox-exec` / Seatbelt still works on Sequoia and Tahoe. Officially deprecated, with no replacement for CLI tools | Confirmed (multiple projects) | [Apple forums](https://developer.apple.com/forums/thread/661939), [gastown research](https://gastown.dev/docs/research/macos-sandbox-exec) |
 
@@ -124,6 +124,12 @@ limited; the workload corpus will show whether that matters) and splitting Pyodi
 
 1. ✅ Pyodide 314 boots inside our deno_core host with only our ops, and `import pandas` works.
 2. ~~Engine-level snapshot restores a pandas-ready interpreter in < 300 ms.~~ Moved to phase 4b. The spike records [measurements](#startup-measurements) only.
-3. A worker with the seccomp allowlist + Landlock runs JS and Python in default Docker (✅ arm64 and x86_64), kind `restricted` (✅ CI job `kind`) and a real Lambda function.
+3. ✅ A worker with the seccomp allowlist + Landlock runs JS and Python in default Docker (arm64 and x86_64) and kind `restricted` (CI job `kind`). ~~A real Lambda function~~: moved to phase 2 (needs an AWS account).
 4. ✅ `npm install zod lodash date-fns` into the VFS, and running a TS file that imports them works. Likewise for Python: pure-Python wheels from PyPI (`rich tabulate python-dateutil`, with their dependencies) install into the VFS and import in Pyodide. Both installers run on the host; the worker only reads the VFS ([above](#packages-and-the-node-layer-spike)).
 5. ✅ Measured per-platform package size ≤ 60 MB base: 25.8 MB compressed on Linux x86_64, 23.6 MB on macOS arm64 (67.7 / 60.7 MB installed, [above](#package-size)).
+
+**The spike closed on 2026-12-10.** ADRs [0002](/docs/decisions/0002-v8-pyodide-engine),
+[0003](/docs/decisions/0003-unprivileged-worker-lockdown) (Linux),
+[0004](/docs/decisions/0004-deno-core-own-ops) and
+[0009](/docs/decisions/0009-host-side-modules-and-installs) are accepted. Carried forward: the Lambda
+probe (phase 2) and startup performance (phase 4b).

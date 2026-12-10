@@ -3,7 +3,7 @@ title: "0002: V8 + Pyodide as the guest engine"
 description: An embedded V8 runs JS/TS natively and Python via Pyodide, giving both guest languages real package ecosystems.
 ---
 
-**Status:** Proposed, pending spike · 2026-12-10
+**Status:** Accepted after the phase 1 spike · 2026-12-10
 
 ## Decision
 Embed V8 in the worker. JS/TS runs directly in V8, and Python runs as Pyodide (CPython 3.14 → WASM) inside the
@@ -18,8 +18,15 @@ same V8. Startup uses a pre-warmed worker pool first, with engine-level WASM mem
 | Namespaces/bubblewrap running real CPython and Node | Fails R4/R5 (blocked in default Docker, Lambda, Ubuntu 24.04). Kept as an opt-in `native` backend |
 | Embed workerd | Proven design, but a C++/Bazel server runtime that's hard to embed in a library. Used as a reference instead |
 
+## Spike results
+Pyodide 314.0.8 (Python 3.14.2) boots in our deno_core host with only our ops, `import pandas` works,
+and the same runs in a locked-down worker. The base package is 25.8 MB compressed on Linux x86_64 and
+23.6 MB on macOS arm64, inside the 60 MB budget. Startup is far from the targets (Pyodide boot ~1.3 s,
+pandas ~2.4 s more): snapshots, the compiled-WASM cache and the pool move to phase 4b. See
+[Research findings](/docs/research/findings#spike-exit-criteria).
+
 ## Consequences
 - Python packages are limited to Pyodide-built and pure-Python wheels. No PyTorch or TensorFlow. Documented.
 - Larger attack surface (V8). This is mitigated by [ADR 0003](/docs/decisions/0003-unprivileged-worker-lockdown) and fast engine patching.
-- There's no public Pyodide snapshot API, so we own snapshot code (workerd is the reference).
-- Package size: about 40–60 MB base, plus the data-science extra.
+- There's no public Pyodide snapshot API, so we own snapshot code (workerd is the reference). The private API works after a bare boot but not after `loadPackage` (phase 4b).
+- Package size: 24–26 MB compressed base (61–68 MB installed), plus the data-science extra. CI fails above 60 MB compressed.

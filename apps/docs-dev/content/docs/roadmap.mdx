@@ -6,11 +6,11 @@ description: Phases, each gated by the tests that prove its requirements.
 | Phase | Scope | Exit gate |
 |---|---|---|
 | **0. Foundations** (done) | Scaffold the monorepo, toolchain, CI skeleton (`pr.yml` static + unit), both docs sites, config schema + codegen, testkit (fake clock, fixture registry) | `pnpm check` green locally and in CI. Docs build |
-| **1. Spike (2 weeks)** | deno_core host + Pyodide. Node API core (fs/path/buffer). npm and PyPI install into the VFS. Seccomp/Landlock worker in Docker, kind and Lambda. Size measurement | [Spike exit criteria](/docs/research/findings#spike-exit-criteria). ADRs 0002/0003 accepted or revised |
-| **2. Linux MVP** | VFS (guest writes, `sb.fs` [file API](/docs/architecture#files-in-and-out)), shell, installer (npm + PyPI/Pyodide), JS/TS + Python guests, [Node API layer](#node-api-layer), policy, limits, both bindings, escape suite v1, conformance v1, E2E install matrix, [workload corpus](#workload-corpus) runner and gate | R1–R8 gating tests green on Linux. Workload support matrix published, no `supported` workload failing. First alpha on PyPI and npm |
+| **1. Spike** (done) | deno_core host + Pyodide. Node API core (fs/path/buffer). npm and PyPI install into the VFS. Seccomp/Landlock worker in Docker and kind. Size measurement | [Spike exit criteria](/docs/research/findings#spike-exit-criteria). ADRs 0002/0003 accepted or revised |
+| **2. Linux MVP** | VFS (guest writes, `sb.fs` [file API](/docs/architecture#files-in-and-out)), shell, installer (npm + PyPI/Pyodide), JS/TS + Python guests, [Node API layer](#node-api-layer), policy, limits, both bindings, escape suite v1, conformance v1, E2E install matrix, [workload corpus](#workload-corpus) runner and gate. Lambda lockdown probe (moved from phase 1; needs an AWS account) | R1–R8 gating tests green on Linux. Workload support matrix published, no `supported` workload failing. First alpha on PyPI and npm |
 | **3. macOS** | Seatbelt lockdown, macOS wheels and packages, macOS escape suite | Gates green on macOS |
 | **4. Windows + edge** | AppContainer lockdown. `in-process` mode for edge runtimes | Gates green on Windows |
-| **4b. Performance** | Startup: Pyodide memory snapshots, V8 compiled-WASM cache, pre-warmed pool. Measured against the [performance targets](/docs/architecture#performance-targets-to-be-validated-by-the-spike) | Targets met, or revised with measurements |
+| **4b. Performance** | Startup: Pyodide memory snapshots, V8 compiled-WASM cache, pre-warmed pool. Measured against the [performance targets](/docs/architecture#performance-targets-to-be-validated-in-phase-4b) | Targets met, or revised with measurements |
 | **5. Hardening → 1.0** | OSS-Fuzz, mutation gates, deploy canaries, red-team loop, external security audit, `native` backend (opt-in) | Audit findings closed |
 | **6. Large files (after 1.0)** | Opt-in disk-backed filesystem storage (`fs.backend = "disk"` / `"auto"`). See [below](#later-disk-backed-filesystem) | Security requirements below proven by tests. Escape suite green with spilling on |
 
@@ -41,7 +41,7 @@ description: Phases, each gated by the tests that prove its requirements.
 | Linux lockdown (`crates/lockdown-linux`): pdeathsig, rlimits, `no_new_privs`, Landlock, seccomp allowlist | Done. Escape tests (open, socket, spawn, new thread, kill) |
 | Pyodide + pandas in a locked-down worker, assets over IPC | Done in default Docker (arm64 locally, x86_64 in CI; Landlock `full` on the CI kernel) |
 | kind `restricted` (CI job: Pod Security Admission enforced, non-root, no capabilities, read-only root) | Done. First run found the worker read its bootstrap JS from disk (fixed) |
-| Real Lambda | Not started (needs an AWS account) |
+| Real Lambda | Moved to phase 2 (needs an AWS account) |
 | `crates/vfs` (in-memory, read-only to guests for now), host calls over IPC (`Call`/`Reply`), [ADR 0009](/docs/decisions/0009-host-side-modules-and-installs) | Done |
 | `crates/pkg`: npm (hoisted) and PyPI (pure-Python wheels) installers, hash-checked, no scripts | Done. Tested against the fixture registry and, with `TRZ_LIVE_REGISTRY=1`, the real registries |
 | Node API core (`require`, CommonJS, `fs`/`path`/`buffer`/`process` reads), TS via swc, Node resolution via oxc | Done. `zod lodash date-fns` from a TS file in the worker |

@@ -3,7 +3,7 @@ title: Architecture overview
 description: A Rust core with thin Python/Node bindings, and a locked-down worker process running V8 and Pyodide over a virtual filesystem.
 ---
 
-<Callout type="info" title="Status">Mostly design. Implemented so far (phase 1 spike): the engine (deno_core + Pyodide), the IPC protocol, the worker process, the Linux lockdown, the in-memory VFS, the npm and PyPI installers, and the core of the Node API layer ([ADR 0009](/docs/decisions/0009-host-side-modules-and-installs)). See the [roadmap](/docs/roadmap). Open questions are tracked in [Research findings](/docs/research/findings).</Callout>
+<Callout type="info" title="Status">Mostly design. Implemented so far (phase 1 spike, closed): the engine (deno_core + Pyodide), the IPC protocol, the worker process, the Linux lockdown, the in-memory VFS, the npm and PyPI installers, and the core of the Node API layer ([ADR 0009](/docs/decisions/0009-host-side-modules-and-installs)). See the [roadmap](/docs/roadmap). Open questions are tracked in [Research findings](/docs/research/findings).</Callout>
 
 ## The shape
 
@@ -110,7 +110,7 @@ checks each against the quota and policy (read-only paths, `writes outside the w
 changing the VFS. On the guest side they back JS `fs` write functions and a writable Pyodide mount,
 with Pyodide's `/tmp` also mapped to the VFS so nothing is silently kept only in the worker.
 
-## Performance targets (to be validated by the spike)
+## Performance targets (to be validated in phase 4b)
 
 | Metric | Target |
 |---|---|
