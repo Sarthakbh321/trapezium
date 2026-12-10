@@ -29,5 +29,4 @@ outputs:
     slides: 1
     images: 1
     text: ["Growth"]
-expect:
-  gap: [pyodide-packages]
+expect: supported

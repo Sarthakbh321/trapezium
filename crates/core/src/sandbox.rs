@@ -19,7 +19,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 use trapezium_ipc::LockdownReport;
-use trapezium_pkg::{Fetch, HttpFetch, Installed, PkgError, npm, pypi};
+use trapezium_pkg::pyodide::{Lock, LockPackage};
+use trapezium_pkg::{Fetch, HttpFetch, Installed, PkgError, npm, pyodide, pypi};
 use trapezium_vfs::{Kind, Limits, Vfs, VfsError};
 
 use crate::assets::Assets;
@@ -255,7 +256,7 @@ impl From<Kind> for FileKind {
 /// A package `install` wrote.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InstalledPackage {
-    /// `npm` or `pypi`.
+    /// `npm`, `pypi` (a wheel from the index) or `pyodide` (one of Pyodide's own packages).
     pub ecosystem: &'static str,
     pub name: String,
     pub version: String,
@@ -272,7 +273,18 @@ pub struct Sandbox {
     python_started: bool,
     /// Packages were installed since Python last ran: its import caches are stale.
     python_stale: bool,
+    /// Pyodide's packages installed so far (dependencies first), kept as engine assets.
+    pyodide_packages: Vec<PyodidePackage>,
+    /// How many of `pyodide_packages` the running Python has loaded.
+    pyodide_loaded: usize,
     runs: u64,
+}
+
+/// One of Pyodide's packages, verified, with its file.
+struct PyodidePackage {
+    name: String,
+    file_name: String,
+    bytes: Arc<[u8]>,
 }
 
 impl std::fmt::Debug for Sandbox {
@@ -330,6 +342,8 @@ impl Sandbox {
             worker: None,
             python_started: false,
             python_stale: false,
+            pyodide_packages: Vec::new(),
+            pyodide_loaded: 0,
             runs: 0,
         };
         sandbox.worker = Some(sandbox.spawn(vfs)?);
@@ -410,6 +424,7 @@ impl Sandbox {
 
     fn run_python(&mut self, code: &str) -> Result<RunOutcome, SandboxError> {
         self.start_python()?;
+        self.load_pyodide_packages()?;
         let script = format!(
             "{INTERNAL}.runPython({}, {{ invalidateCaches: {} }})",
             json_string(code),
@@ -466,6 +481,31 @@ impl Sandbox {
         }
         self.python_started = true;
         self.python_stale = false;
+        self.pyodide_loaded = 0;
+        Ok(())
+    }
+
+    /// Load the Pyodide packages installed since Python started (Pyodide's `loadPackage`, which
+    /// reads the verified files from the engine's assets).
+    fn load_pyodide_packages(&mut self) -> Result<(), SandboxError> {
+        let pending = &self.pyodide_packages[self.pyodide_loaded..];
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let names: Vec<String> = pending.iter().map(|p| p.name.clone()).collect();
+        let script = format!(
+            "{INTERNAL}.loadPackages({})",
+            serde_json::Value::from(names.clone())
+        );
+        let outcome =
+            self.with_worker(PYTHON_START_LIMIT, |w| w.eval("[python-load].js", &script))?;
+        if let Err(message) = outcome.result {
+            return Err(SandboxError::new(
+                ErrorCode::InstallFailed,
+                format!("loading {} into Python failed: {message}", names.join(", ")),
+            ));
+        }
+        self.pyodide_loaded = self.pyodide_packages.len();
         Ok(())
     }
 
@@ -496,6 +536,10 @@ impl Sandbox {
         let fetch = Arc::clone(&self.fetch);
         let cwd = self.config.fs.cwd.clone();
         let now = epoch_ms(self.clock.wall());
+        let (assets, lock) = match (&self.runtime.pyodide, pypi_specs.is_empty()) {
+            (Some(dir), false) => (Some(pyodide_assets(dir)?), Some(pyodide_lock(dir)?)),
+            _ => (None, None),
+        };
         let vfs = self.worker_mut()?.vfs_mut();
         vfs.set_now(now);
         let mut done = Vec::new();
@@ -513,16 +557,47 @@ impl Sandbox {
         }
         if !pypi_specs.is_empty() {
             let specs: Vec<&str> = pypi_specs.iter().map(String::as_str).collect();
-            let list = pypi::install(
+            let python = pypi::install_with_lock(
                 vfs,
                 fetch.as_ref(),
                 &registries.pypi,
                 pypi::SITE_PACKAGES,
                 &specs,
                 &pypi::pyodide_environment(),
+                lock.as_deref(),
             )?;
-            done.extend(tag("pypi", list));
+            done.extend(tag("pypi", python.wheels));
             self.python_stale = true;
+            // Every file is fetched and verified before any is recorded.
+            let mut files = Vec::new();
+            for package in python.pyodide {
+                if self.pyodide_packages.iter().any(|p| p.name == package.name) {
+                    continue;
+                }
+                let bytes = pyodide_file(
+                    fetch.as_ref(),
+                    &registries.pyodide,
+                    assets.as_ref(),
+                    &package,
+                )?;
+                files.push((package, bytes));
+            }
+            for (package, bytes) in files {
+                self.worker_mut()?.add_asset(
+                    format!("{PYODIDE_ASSETS}/{}", package.file_name),
+                    Arc::clone(&bytes),
+                );
+                done.push(InstalledPackage {
+                    ecosystem: "pyodide",
+                    name: package.name.clone(),
+                    version: package.version.clone(),
+                });
+                self.pyodide_packages.push(PyodidePackage {
+                    name: package.name,
+                    file_name: package.file_name,
+                    bytes,
+                });
+            }
         }
         Ok(done)
     }
@@ -672,6 +747,12 @@ impl Sandbox {
         let mut assets = Assets::new();
         if let Some(dir) = &self.runtime.pyodide {
             assets = pyodide_assets(dir)?;
+        }
+        for package in &self.pyodide_packages {
+            assets.insert(
+                format!("{PYODIDE_ASSETS}/{}", package.file_name),
+                Arc::clone(&package.bytes),
+            );
         }
         let worker = Worker::spawn(WorkerOptions {
             program: self.runtime.worker.clone(),
@@ -838,15 +919,82 @@ fn pyodide_assets(dir: &Path) -> Result<Assets, SandboxError> {
         return Ok(assets.clone());
     }
     let mut assets = Assets::new();
-    assets.insert_dir("/assets/pyodide", dir).map_err(|e| {
+    assets.insert_dir(PYODIDE_ASSETS, dir).map_err(|e| {
         SandboxError::new(
             ErrorCode::RuntimeNotFound,
             format!("reading the Python runtime in {}: {e}", dir.display()),
         )
     })?;
-    assets.set_cwd("/assets/pyodide");
+    assets.set_cwd(PYODIDE_ASSETS);
     cache.insert(dir.to_owned(), assets.clone());
     Ok(assets)
+}
+
+/// Where the Pyodide files are in the engine's assets.
+const PYODIDE_ASSETS: &str = "/assets/pyodide";
+
+/// The runtime's `pyodide-lock.json`, parsed once per process and directory.
+fn pyodide_lock(dir: &Path) -> Result<Arc<Lock>, SandboxError> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Arc<Lock>>>> = OnceLock::new();
+    if let Some(lock) = CACHE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(dir)
+    {
+        return Ok(Arc::clone(lock));
+    }
+    let assets = pyodide_assets(dir)?;
+    let bytes = assets
+        .get(&format!("{PYODIDE_ASSETS}/pyodide-lock.json"))
+        .ok_or_else(|| {
+            SandboxError::new(
+                ErrorCode::RuntimeNotFound,
+                format!(
+                    "the Python runtime in {} has no pyodide-lock.json; reinstall the package",
+                    dir.display()
+                ),
+            )
+        })?;
+    let lock = Arc::new(Lock::parse(bytes)?);
+    CACHE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(dir.to_owned(), Arc::clone(&lock));
+    Ok(lock)
+}
+
+/// A Pyodide package's file, checked against the lock: from the runtime directory if it ships
+/// there, else downloaded from `index_url` (once per process).
+fn pyodide_file(
+    fetch: &dyn Fetch,
+    index_url: &str,
+    assets: Option<&Assets>,
+    package: &LockPackage,
+) -> Result<Arc<[u8]>, SandboxError> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<[u8]>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Mutex::default);
+    let key = package.sha256.to_ascii_lowercase();
+    if let Some(bytes) = cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+    {
+        return Ok(Arc::clone(bytes));
+    }
+    let local = assets
+        .and_then(|a| a.get(&format!("{PYODIDE_ASSETS}/{}", package.file_name)))
+        .filter(|bytes| pyodide::verify(package, bytes));
+    let bytes = match local {
+        Some(bytes) => Arc::clone(bytes),
+        None => pyodide::download(fetch, index_url, package)?.into(),
+    };
+    cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(key, Arc::clone(&bytes));
+    Ok(bytes)
 }
 
 /// Cut `text` to at most `limit` bytes (on a character boundary) and say how much was dropped.

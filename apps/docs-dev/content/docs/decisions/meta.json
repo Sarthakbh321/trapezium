@@ -12,6 +12,7 @@
     "0008-policy-hooks-and-events",
     "0009-host-side-modules-and-installs",
     "0010-guest-writes",
-    "0011-public-sandbox-api"
+    "0011-public-sandbox-api",
+    "0012-pyodide-packages"
   ]
 }

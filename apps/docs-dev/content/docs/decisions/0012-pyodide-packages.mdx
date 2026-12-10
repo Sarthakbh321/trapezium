@@ -1,0 +1,66 @@
+---
+title: "0012: Pyodide's packages are resolved and verified on the host, and loaded by Pyodide"
+description: install takes compiled Python packages (numpy, pandas...) from Pyodide's own builds, resolved from pyodide-lock.json, hash-checked on the host and served to Pyodide's loadPackage as assets.
+---
+
+**Status:** Accepted · 2026-12-10
+
+## Context
+Python packages with compiled code (numpy, pandas, scipy, matplotlib, Pillow, lxml...) only run in
+Pyodide as WebAssembly builds. PyPI has none, so `install(pypi=["pandas"])` failed with
+`no_compatible_wheel`. The Pyodide project builds about 350 packages for each release and lists
+them in the distribution's `pyodide-lock.json`: name, version, file, sha256 and dependencies. 12
+workloads in the corpus waited on this, most of the data-analysis category among them.
+
+## Decision
+- **The lock decides.** `pypi::install_with_lock` takes a requirement from Pyodide when the lock
+  has the package and its version satisfies the requirement. A compiled package always comes from
+  Pyodide, because an index has no WebAssembly build: a version the lock doesn't have is
+  `package_not_found`, and says which version Pyodide has. A pure-Python package whose lock
+  version doesn't match comes from the index instead. Pyodide's packages bring their dependencies
+  from the lock (`depends`), dependencies first.
+- **Releases that fit the lock.** Pyodide fixes the versions of compiled packages, so the resolver
+  skips index releases whose compiled dependencies the lock can't satisfy, and takes the newest
+  one that it can. Up to 10 releases are tried per package. The newest reportlab needs
+  `pillow>=13`, while Pyodide 314.0.8 has 12.2, so the resolver picks reportlab 4.4.
+- **Verified on the host.** The host downloads each file from `packages.registries.pyodide` (the
+  jsDelivr CDN for the pinned version by default) and checks it against the lock's sha256. If the
+  runtime directory ships the file, the host uses that copy and checks it too. Downloads are
+  cached in memory for the process.
+- **Loaded by Pyodide.** The verified files are added to the worker's read-only asset store under
+  `/assets/pyodide/`, next to Pyodide's core files. Before the next Python run, the worker calls
+  Pyodide's own `loadPackage` with their names. In the engine, Pyodide runs as a shell and reads
+  files only through `readbuffer` from the asset store, with no way to fetch a URL. So the guest
+  can load only packages the host has already verified: calling `pyodide_js.loadPackage` itself
+  gets no further. Pyodide unpacks them into its in-memory filesystem (`/lib/python3.14`) and sets
+  up their shared libraries.
+- **Restarts.** The sandbox keeps the installed files. A new worker (after a timeout or crash) gets
+  them as assets again, and the new interpreter loads them before its first run.
+- **Results.** Packages from Pyodide are reported with `ecosystem: "pyodide"`. Wheels from the
+  index keep `"pypi"`.
+- **`mmap` on the VFS.** The Emscripten filesystem over the VFS now implements `mmap` (a private
+  copy in the wasm heap, allocated by MEMFS) and `msync` (written back on flush). polars maps files
+  to read them, and failed with `ENODEV` without it.
+
+## Alternatives
+- **Unpack the wheels into the VFS site-packages** like pure wheels, and load their shared
+  libraries ourselves. One filesystem for everything, but it re-implements Pyodide's dynamic
+  library loading (load order, `dynlib` packages, `RPATH`), which changes between Pyodide releases.
+- **Let Pyodide fetch from the CDN** (or use micropip in the guest). That needs network access from
+  the worker, which the lockdown denies on purpose, and the hashes would be checked inside the
+  sandbox, not by the host.
+- **Ship every package in the base distribution.** It would add hundreds of MB, against the size
+  budget (60 MB compressed).
+
+## Consequences
+- `sb.fs` doesn't show Pyodide's packages: they live in the interpreter's memory, not the VFS.
+  Snapshots will have to record the installed list and load it again.
+- The host keeps a copy of each installed file per sandbox (shared through the process cache), and
+  Pyodide keeps the unpacked copy. Memory grows with what is installed. A disk cache
+  (`packages.cache`) comes later.
+- Gating tests stay hermetic: they serve the files from `target/pyodide/` (`pnpm pyodide:fetch
+  pandas`) through a fake index, with a runtime directory that has only the core files.
+- What a package can do is limited by how Pyodide builds it. Pyodide's polars has no Parquet
+  support, which is recorded as the new `pyodide-build` gap in the workload corpus.
+- The resolver still doesn't backtrack in general. Only releases that fail against the lock are
+  skipped.

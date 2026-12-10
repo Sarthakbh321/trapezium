@@ -3,7 +3,7 @@ title: trapezium
 description: An embeddable sandbox for AI agents, with files, shell, Python and JS/TS, real packages, and no containers, VMs or services.
 ---
 
-<Callout type="warn" title="Pre-release">Nothing is published yet. Files, Python, JavaScript/TypeScript and npm and pure-Python package installs work from the repo. The shell, numpy/pandas, network access for guest code and snapshots are coming.</Callout>
+<Callout type="warn" title="Pre-release">Nothing is published yet. Files, Python, JavaScript/TypeScript and package installs (npm, PyPI, and Pyodide's builds of numpy, pandas, matplotlib and others) work from the repo. The shell, network access for guest code and snapshots are coming.</Callout>
 
 Give your agent a filesystem, a shell, and Python + JavaScript/TypeScript, with numpy, pandas and npm
 packages. It runs inside your app, with no VM, no Docker flags and no paid sandbox service.
@@ -14,11 +14,11 @@ packages. It runs inside your app, with no VM, no Docker flags and no paid sandb
 from trapezium import Sandbox
 
 with Sandbox() as sb:
-    sb.fs.write("sales.csv", "region,units\nnorth,12\nsouth,5\n")
-    sb.install(pypi=["tabulate"])
+    sb.fs.write("sales.csv", "region,units\nnorth,12\nsouth,5\nnorth,3\n")
+    sb.install(pypi=["pandas"])
     result = sb.run_python(
-        "import csv; from tabulate import tabulate\n"
-        "print(tabulate(csv.reader(open('sales.csv')), headers='firstrow'))"
+        "import pandas as pd\n"
+        "print(pd.read_csv('sales.csv').groupby('region').units.sum())"
     )
     print(result.stdout)
 ```
@@ -34,6 +34,11 @@ console.log(result.stdout);
 ```
   </Tab>
 </Tabs>
+
+`install` takes packages with compiled code (numpy, pandas, scipy, matplotlib, Pillow…) from
+Pyodide's WebAssembly builds and pure-Python packages from PyPI, and checks every file's hash on
+your side before the sandbox sees it. Packages that need a compiler or a native binary at runtime
+don't work.
 
 Errors in the code you run come back as a nonzero `exit_code` (`exitCode`) with the error on
 `stderr`. Problems with the sandbox itself raise `SandboxError`, which has a stable `code`.

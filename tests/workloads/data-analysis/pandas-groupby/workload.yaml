@@ -21,5 +21,4 @@ steps:
       print(df.groupby("region").revenue.sum().sort_values(ascending=False).to_json())
     stdout:
       json: { east: 100.0, south: 67.5, north: 60.0 }
-expect:
-  gap: [pyodide-packages]
+expect: supported

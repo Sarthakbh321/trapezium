@@ -45,7 +45,7 @@ export interface DirEntry {
 
 /** A package {@link Sandbox.install} wrote. */
 export interface InstalledPackage {
-  ecosystem: "npm" | "pypi";
+  ecosystem: "npm" | "pypi" | "pyodide";
   name: string;
   version: string;
 }
@@ -140,8 +140,9 @@ export class Sandbox implements AsyncDisposable {
   }
 
   /**
-   * Install packages with their dependencies: npm packages into `/workspace/node_modules`, PyPI
-   * wheels for Python. Runs on the host; install scripts never run.
+   * Install packages with their dependencies: npm packages into `/workspace/node_modules`, Python
+   * packages from Pyodide's own builds (numpy, pandas, ...) or, for pure-Python ones, PyPI. Runs on
+   * the host and checks every file's hash; install scripts never run.
    */
   async install(packages: { npm?: string[]; pypi?: string[] }): Promise<InstalledPackage[]> {
     const { ok } = await this.#call("install", packages);

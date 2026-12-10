@@ -69,8 +69,9 @@ sequenceDiagram
   (fs, path, buffer, events, stream, url, util, crypto, timers, process-lite).
   `child_process` routes to the trapezium shell.
 - **Python:** Pyodide 314.x (CPython 3.14), with ~285 prebuilt packages including numpy, pandas,
-  scipy, scikit-learn, matplotlib, Pillow, pyarrow, polars, duckdb and lxml. `pip install` resolves pure-Python
-  wheels from PyPI plus Pyodide/PEP 783 wheels.
+  scipy, scikit-learn, matplotlib, Pillow, pyarrow, polars, duckdb and lxml. `install` takes what Pyodide
+  builds from its `pyodide-lock.json` and pure-Python wheels from PyPI, resolved and hash-checked on
+  the host ([ADR 0012](/docs/decisions/0012-pyodide-packages)). PEP 783 wheels from PyPI come later.
 - **Startup:** a pre-warmed worker pool is the baseline. WASM memory snapshots (pre-imported numpy and
   pandas) are an optimisation, because Pyodide has no public snapshot API ([ADR 0002](/docs/decisions/0002-v8-pyodide-engine)).
 

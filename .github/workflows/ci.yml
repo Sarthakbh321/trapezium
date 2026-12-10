@@ -144,6 +144,8 @@ jobs:
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: scripts/ci-v8-cache-guard.sh # see the script: rust-cache drops librusty_v8.a
+      # Python paths (Pyodide packages included) only run with Pyodide present.
+      - run: node scripts/fetch-pyodide.mjs pandas
       - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: cargo-llvm-cov@0.9.4

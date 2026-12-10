@@ -3,7 +3,8 @@
 //!
 //! Only wheels tagged `py3`/`py2.py3`, ABI `none`, platform `any` are accepted: source
 //! distributions would need a build (arbitrary code) and native wheels can't run in Pyodide.
-//! Pyodide's own packages (numpy, pandas, ...) come from its distribution, not from here.
+//! Pyodide's own packages (numpy, pandas, ...) come from its distribution: with a [`Lock`],
+//! requirements it provides are taken from there (see [`install_with_lock`]).
 //!
 //! Resolution is greedy: the newest version that satisfies the first requirement seen wins, and a
 //! later requirement it doesn't satisfy is a [`PkgError::Conflict`] (no backtracking yet).
@@ -21,7 +22,8 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use trapezium_vfs::Vfs;
 
-use crate::{Fetch, Installed, PkgError, confined_join, write_file};
+use crate::pyodide::{Lock, LockPackage};
+use crate::{Fetch, Installed, PkgError, confined_join, hex, write_file};
 
 /// The public PyPI simple index.
 pub const PYPI: &str = "https://pypi.org/simple/";
@@ -181,14 +183,41 @@ impl Index<'_> {
     }
 }
 
-/// The newest candidate the specifiers allow. Pre-releases only when a specifier names one.
-fn best(candidates: Vec<Candidate>, spec: Option<&VersionSpecifiers>) -> Option<Candidate> {
+/// The candidates the specifiers allow, newest first. Pre-releases only when a specifier names one.
+fn ranked(candidates: Vec<Candidate>, spec: Option<&VersionSpecifiers>) -> Vec<Candidate> {
     let allow_pre = spec.is_some_and(|s| s.iter().any(|v| v.any_prerelease()));
-    candidates
+    let mut out: Vec<Candidate> = candidates
         .into_iter()
         .filter(|c| allow_pre || !c.version.any_prerelease())
         .filter(|c| spec.is_none_or(|s| s.contains(&c.version)))
-        .max_by(|a, b| a.version.cmp(&b.version))
+        .collect();
+    out.sort_by(|a, b| b.version.cmp(&a.version));
+    out
+}
+
+/// Releases of one package tried before giving up on finding one Pyodide's packages satisfy.
+const MAX_RELEASES_TRIED: usize = 10;
+
+/// Why `requires` can't be met with the lock's compiled packages, if it can't: a dependency that
+/// only Pyodide builds, at a version the requirement excludes.
+fn compiled_mismatch(
+    lock: &Lock,
+    requires: &[Requirement<VerbatimUrl>],
+    env: &MarkerEnvironment,
+    extras: &[ExtraName],
+) -> Option<String> {
+    requires
+        .iter()
+        .filter(|dep| dep.evaluate_markers(env, extras))
+        .find_map(|dep| {
+            let package = lock.get(dep.name.as_ref()).filter(|p| !p.is_pure())?;
+            let Some(VersionOrUrl::VersionSpecifier(spec)) = &dep.version_or_url else {
+                return None;
+            };
+            let version = Version::from_str(&package.version).ok()?;
+            (!spec.contains(&version))
+                .then(|| format!("needs {dep}, Pyodide has {}", package.version))
+        })
 }
 
 /// Install `requirements` (PEP 508 strings, e.g. `rich>=13`, `httpx[http2]`) and their
@@ -206,6 +235,47 @@ pub fn install(
     requirements: &[&str],
     env: &MarkerEnvironment,
 ) -> Result<Vec<Installed>, PkgError> {
+    install_with_lock(
+        vfs,
+        fetch,
+        index_url,
+        site_packages,
+        requirements,
+        env,
+        None,
+    )
+    .map(|done| done.wheels)
+}
+
+/// What [`install_with_lock`] chose.
+#[derive(Debug, Default)]
+pub struct PythonInstall {
+    /// Wheels from the index, unpacked into `site_packages`.
+    pub wheels: Vec<Installed>,
+    /// Pyodide's packages to load (dependencies first), not downloaded yet: the caller fetches
+    /// them with [`crate::pyodide::download`] and hands them to Pyodide.
+    pub pyodide: Vec<LockPackage>,
+}
+
+/// [`install`], taking every requirement Pyodide's `lock` provides from Pyodide: when the lock's
+/// version satisfies the requirement, or always for packages with compiled code (an index has no
+/// WebAssembly builds). Pure-Python packages the lock's version doesn't satisfy come from the index.
+///
+/// # Errors
+///
+/// As [`install`]; [`PkgError::NotFound`] when the only build of a compiled package is Pyodide's
+/// and its version doesn't match; [`PkgError::Conflict`] when Pyodide's and the index's copies of
+/// a package would both be needed.
+#[allow(clippy::too_many_lines)]
+pub fn install_with_lock(
+    vfs: &mut Vfs,
+    fetch: &dyn Fetch,
+    index_url: &str,
+    site_packages: &str,
+    requirements: &[&str],
+    env: &MarkerEnvironment,
+    lock: Option<&Lock>,
+) -> Result<PythonInstall, PkgError> {
     let site_packages = trapezium_vfs::normalize(site_packages)?;
     let index = Index {
         fetch,
@@ -228,6 +298,9 @@ pub fn install(
         .collect::<Result<_, _>>()?;
     let mut chosen: HashMap<PackageName, Chosen> = HashMap::new();
     let mut order: Vec<PackageName> = Vec::new();
+    // Requirements Pyodide provides: the lock's version, and the names in request order.
+    let mut from_lock: HashMap<PackageName, Version> = HashMap::new();
+    let mut lock_names: Vec<String> = Vec::new();
 
     while let Some(req) = queue.pop_front() {
         let spec = match &req.version_or_url {
@@ -260,6 +333,34 @@ pub fn install(
             }
             continue;
         }
+        if let Some(version) = from_lock.get(&req.name) {
+            if spec.is_some_and(|s| !s.contains(version)) {
+                return Err(PkgError::Conflict(format!(
+                    "{} {version} (Pyodide's) was chosen, but {req} is also required",
+                    req.name
+                )));
+            }
+            continue;
+        }
+        if let Some(package) = lock.and_then(|l| l.get(req.name.as_ref())) {
+            let version =
+                Version::from_str(&package.version).map_err(|e| PkgError::BadResponse {
+                    url: "pyodide-lock.json".into(),
+                    message: format!("{}: {e}", package.name),
+                })?;
+            if spec.is_none_or(|s| s.contains(&version)) {
+                from_lock.insert(req.name.clone(), version);
+                lock_names.push(package.name.clone());
+                continue;
+            }
+            if !package.is_pure() {
+                return Err(PkgError::NotFound(format!(
+                    "Pyodide provides {} {version}, which doesn't match {req} (packages with \
+                     compiled code only come from Pyodide's distribution)",
+                    req.name
+                )));
+            }
+        }
 
         let candidates = index.candidates(&req.name)?;
         let python = &env.python_full_version().version;
@@ -270,18 +371,38 @@ pub fn install(
                 req.name
             )));
         }
-        let candidate = best(candidates, spec).ok_or_else(|| {
-            PkgError::NotFound(format!(
+        let ranked = ranked(candidates, spec);
+        if ranked.is_empty() {
+            return Err(PkgError::NotFound(format!(
                 "no pure-Python wheel of {} matches {req} for Python {python}",
                 req.name
-            ))
-        })?;
-        let wheel = fetch.get(&candidate.url, "application/octet-stream")?;
-        if hex(&Sha256::digest(&wheel)) != candidate.sha256 {
-            return Err(PkgError::Integrity { url: candidate.url });
+            )));
         }
-        let requires = wheel_requirements(&wheel, &candidate.filename)?;
         let extras: Vec<ExtraName> = req.extras.clone();
+        // The newest release whose compiled dependencies Pyodide can provide (their versions are
+        // fixed by the lock, so an older release is the only way round a mismatch).
+        let mut skipped = Vec::new();
+        let mut picked = None;
+        for candidate in ranked.into_iter().take(MAX_RELEASES_TRIED) {
+            let wheel = fetch.get(&candidate.url, "application/octet-stream")?;
+            if hex(&Sha256::digest(&wheel)) != candidate.sha256 {
+                return Err(PkgError::Integrity { url: candidate.url });
+            }
+            let requires = wheel_requirements(&wheel, &candidate.filename)?;
+            if let Some(reason) = lock.and_then(|l| compiled_mismatch(l, &requires, env, &extras)) {
+                skipped.push(format!("{} {} {reason}", req.name, candidate.version));
+                continue;
+            }
+            picked = Some((candidate, wheel, requires));
+            break;
+        }
+        let Some((candidate, wheel, requires)) = picked else {
+            return Err(PkgError::NotFound(format!(
+                "no release of {} works with Pyodide's packages: {}",
+                req.name,
+                skipped.join("; ")
+            )));
+        };
         queue_dependencies(&mut queue, &requires, env, &extras);
         order.push(req.name.clone());
         chosen.insert(
@@ -293,6 +414,25 @@ pub fn install(
                 extras: extras.into_iter().collect(),
             },
         );
+    }
+
+    let pyodide: Vec<LockPackage> = match lock {
+        Some(lock) if !lock_names.is_empty() => lock
+            .closure(lock_names.iter().map(String::as_str))?
+            .into_iter()
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
+    };
+    for package in &pyodide {
+        if let Ok(name) = PackageName::from_str(&package.name)
+            && let Some(c) = chosen.get(&name)
+        {
+            return Err(PkgError::Conflict(format!(
+                "{} {} from the index was chosen, but Pyodide's packages need their own {} {}",
+                package.name, c.candidate.version, package.name, package.version
+            )));
+        }
     }
 
     let mut installed = Vec::with_capacity(order.len());
@@ -307,17 +447,10 @@ pub fn install(
             path: site_packages.clone(),
         });
     }
-    Ok(installed)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
-            let _ = write!(s, "{b:02x}");
-            s
-        })
+    Ok(PythonInstall {
+        wheels: installed,
+        pyodide,
+    })
 }
 
 fn queue_dependencies(
@@ -433,7 +566,7 @@ mod tests {
     }
 
     #[test]
-    fn picks_newest_matching_release() {
+    fn ranks_matching_releases_newest_first() {
         let c = |v: &str| Candidate {
             version: Version::from_str(v).unwrap(),
             filename: String::new(),
@@ -441,14 +574,17 @@ mod tests {
             sha256: String::new(),
         };
         let all = || vec![c("1.0"), c("2.0"), c("3.0b1")];
-        assert_eq!(best(all(), None).unwrap().version.to_string(), "2.0");
+        let versions = |spec: Option<&VersionSpecifiers>| -> Vec<String> {
+            ranked(all(), spec)
+                .iter()
+                .map(|c| c.version.to_string())
+                .collect()
+        };
+        assert_eq!(versions(None), ["2.0", "1.0"]);
         let lt2 = VersionSpecifiers::from_str("<2").unwrap();
-        assert_eq!(best(all(), Some(&lt2)).unwrap().version.to_string(), "1.0");
+        assert_eq!(versions(Some(&lt2)), ["1.0"]);
         let pre = VersionSpecifiers::from_str(">=3.0b1").unwrap();
-        assert_eq!(
-            best(all(), Some(&pre)).unwrap().version.to_string(),
-            "3.0b1"
-        );
+        assert_eq!(versions(Some(&pre)), ["3.0b1"]);
     }
 
     #[test]

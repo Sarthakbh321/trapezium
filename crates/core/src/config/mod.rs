@@ -251,7 +251,8 @@ pub struct Registries {
     pub npm: String,
     /// PyPI simple index.
     pub pypi: String,
-    /// Pyodide package index.
+    /// Where Pyodide's own packages (numpy, pandas...) are downloaded from: a directory of the files
+    /// the runtime's `pyodide-lock.json` lists, each checked against the lock's sha256.
     pub pyodide: String,
 }
 
@@ -260,7 +261,6 @@ impl Default for Registries {
         Self {
             npm: "https://registry.npmjs.org".into(),
             pypi: "https://pypi.org/simple".into(),
-            // To be verified during the engine spike (dev docs → Research findings).
             pyodide: "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/".into(),
         }
     }

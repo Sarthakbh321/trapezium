@@ -447,3 +447,146 @@ fn a_handle_finds_the_runtime_in_its_package_and_runs_every_operation() {
     assert_eq!(call("close", json!({}), b""), json!({ "ok": null }));
     std::fs::remove_dir_all(&package).unwrap();
 }
+
+/// Serves `https://pyodide.test/full/<file>` from a directory: a stand-in for the Pyodide CDN.
+struct DirIndex(PathBuf);
+
+const PYODIDE_INDEX: &str = "https://pyodide.test/full/";
+
+impl trapezium_pkg::Fetch for DirIndex {
+    fn get(&self, url: &str, _: &str) -> Result<Vec<u8>, trapezium_pkg::PkgError> {
+        let file = url.strip_prefix(PYODIDE_INDEX).unwrap();
+        std::fs::read(self.0.join(file)).map_err(|e| trapezium_pkg::PkgError::Fetch {
+            url: url.into(),
+            message: e.to_string(),
+        })
+    }
+}
+
+/// Serves the same bytes for every URL.
+struct Garbage;
+
+impl trapezium_pkg::Fetch for Garbage {
+    fn get(&self, _: &str, _: &str) -> Result<Vec<u8>, trapezium_pkg::PkgError> {
+        Ok(b"not a wheel".to_vec())
+    }
+}
+
+/// A runtime directory with only Pyodide's core files (no packages), so installs must download.
+fn core_only_pyodide(from: &std::path::Path, name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("trz-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in [
+        "pyodide.mjs",
+        "pyodide.asm.mjs",
+        "pyodide.asm.wasm",
+        "python_stdlib.zip",
+        "pyodide-lock.json",
+    ] {
+        std::fs::copy(from.join(file), dir.join(file)).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn installs_pyodide_packages_and_reloads_them_after_a_restart() {
+    let Some(full) = pyodide_dir() else { return };
+    if !full
+        .join("numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl")
+        .exists()
+    {
+        eprintln!("skipped: run `pnpm pyodide:fetch pandas`");
+        return;
+    }
+    let config = options(json!({
+        "limits": { "timeout_s": 10 },
+        "packages": { "registries": { "pyodide": PYODIDE_INDEX } },
+    }));
+    let core = core_only_pyodide(&full, "pyodide-install");
+    let mut sb = Sandbox::with_fetch(
+        config,
+        runtime(Some(core.clone())),
+        Arc::new(DirIndex(full)),
+    )
+    .unwrap();
+
+    let installed = sb.install(&[], &["Pandas".into()]).unwrap();
+    let names: Vec<(&str, &str)> = installed
+        .iter()
+        .map(|p| (p.ecosystem, p.name.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("pyodide", "numpy"),
+            ("pyodide", "six"),
+            ("pyodide", "python-dateutil"),
+            ("pyodide", "pytz"),
+            ("pyodide", "pandas"),
+        ]
+    );
+    // Already installed: nothing new.
+    assert!(sb.install(&[], &["numpy".into()]).unwrap().is_empty());
+
+    let code = "import pandas as pd\nprint(pd.DataFrame({'a': [1, 2, 3]})['a'].sum())";
+    let out = sb.run(Language::Python, code).unwrap();
+    assert_eq!(
+        (out.exit_code, out.stdout.as_str()),
+        (0, "6\n"),
+        "{}",
+        out.stderr
+    );
+
+    // A new worker (after a timeout) gets the packages again.
+    let err = sb.run(Language::Javascript, "for (;;) {}").unwrap_err();
+    assert_eq!(err.code, ErrorCode::Timeout);
+    let out = sb.run(Language::Python, code).unwrap();
+    assert_eq!(
+        (out.exit_code, out.stdout.as_str()),
+        (0, "6\n"),
+        "{}",
+        out.stderr
+    );
+    let _ = std::fs::remove_dir_all(core);
+}
+
+#[test]
+fn pyodide_packages_that_fail_their_hash_are_refused() {
+    let Some(full) = pyodide_dir() else { return };
+    let config = options(json!({
+        "packages": { "registries": { "pyodide": PYODIDE_INDEX } },
+    }));
+    let core = core_only_pyodide(&full, "pyodide-garbage");
+    let mut sb =
+        Sandbox::with_fetch(config, runtime(Some(core.clone())), Arc::new(Garbage)).unwrap();
+    // attrs is pure Python, so it's Pyodide's copy only because the lock has it.
+    let err = sb.install(&[], &["attrs".into()]).unwrap_err();
+    assert_eq!(err.code, ErrorCode::InstallFailed);
+    assert!(err.message.contains("integrity"), "{}", err.message);
+    let _ = std::fs::remove_dir_all(core);
+}
+
+#[test]
+fn python_can_map_workspace_files() {
+    if pyodide_dir().is_none() {
+        return;
+    }
+    let mut sb = sandbox(json!({}));
+    sb.fs_write("data.bin", b"hello world".to_vec()).unwrap();
+    let code = "\
+import mmap
+with open('data.bin', 'r+b') as f:
+    m = mmap.mmap(f.fileno(), 0)
+    print(m[:5].decode())
+    m[:5] = b'HELLO'
+    m.flush()
+    m.close()
+with open('data.bin', 'rb') as f:
+    m = mmap.mmap(f.fileno(), 5, access=mmap.ACCESS_READ, offset=0)
+    print(m[:].decode())
+";
+    let out = sb.run(Language::Python, code).unwrap();
+    assert_eq!(out.exit_code, 0, "{}", out.stderr);
+    assert_eq!(out.stdout, "hello\nHELLO\n");
+    assert_eq!(sb.fs_read("data.bin").unwrap(), b"HELLO world");
+}

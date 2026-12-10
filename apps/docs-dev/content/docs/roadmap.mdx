@@ -47,7 +47,7 @@ description: Phases, each gated by the tests that prove its requirements.
 | Node API core (`require`, CommonJS, `fs`/`path`/`buffer`/`process` reads), TS via swc, Node resolution via oxc | Done. `zod lodash date-fns` from a TS file in the worker |
 | Pyodide imports from the VFS (read-only Emscripten filesystem) | Done. `rich tabulate python-dateutil` from PyPI |
 | Size measurement (`pnpm size`, CI gate at 60 MB compressed) | Done: base 25.8 / 23.6 MB compressed, 67.7 / 60.7 MB installed (Linux x86_64 / macOS arm64) |
-| [Workload corpus](#workload-corpus) seeded (`tests/workloads`, validated by `cargo test`) | Done: 64 workloads. Most wait on guest writes (31), the shell (13) and Pyodide packages through the installer (12) |
+| [Workload corpus](#workload-corpus) seeded (`tests/workloads`, validated by `cargo test`) | Done: 64 workloads. Most waited on guest writes (31), the shell (13) and Pyodide packages through the installer (12) |
 
 ## Phase 2 status
 
@@ -56,6 +56,7 @@ description: Phases, each gated by the tests that prove its requirements.
 | Guest writes ([ADR 0010](/docs/decisions/0010-guest-writes)): VFS write operations with limits and modification times, IPC protocol 3, Node `fs` writes, writable Pyodide mounts (`/workspace`, `/tmp`) | Done. 10 workloads moved to `supported` (19 of 64). `host_calls` fuzz target |
 | Public `Sandbox` API ([ADR 0011](/docs/decisions/0011-public-sandbox-api)) in both bindings: `run_python` / `run_js` / `run_ts`, `install`, `sb.fs` (read, write, list, stat, exists, mkdir, remove, rename), `info`, `close`. Time and output limits, worker restart over the same files, `unsupported_option` for options not implemented yet. IPC protocol 4 (`RunCode`) | Done. Streaming reads, tar import/export and async Python come later |
 | Workload runner (`pnpm workloads:run`): the corpus through the Python API, outputs re-read by independent readers | Done. All 19 `supported` pass. Local only: installs use the real registries, so the CI gate waits for pinned versions or a package cache |
+| Pyodide's packages through `install` ([ADR 0012](/docs/decisions/0012-pyodide-packages)): resolved from `pyodide-lock.json`, mixed with PyPI (index releases whose compiled dependencies the lock can't meet are skipped), hash-checked on the host, loaded by Pyodide's `loadPackage` from the asset store. `mmap` on VFS files | Done. 11 workloads moved to `supported` (30 of 64). polars-parquet waits on Pyodide's polars build (`pyodide-build`) |
 
 ## Node API layer
 
@@ -83,7 +84,7 @@ recorded network responses, shell or code steps (what the agent would run), asse
 output, files produced), tags, and an expectation:
 - `supported`;
 - `unsupported: reason`, which must fail with a clear, documented error and never hang or crash;
-- `gap: [...]`, naming the missing capabilities (`guest-writes`, `shell`, `pyodide-packages`…).
+- `gap: [...]`, naming the missing capabilities (`shell`, `node-builtins`, `network`…).
 
 The full format and the gap list are in `tests/workloads/README.md`. `cargo test` validates the
 corpus; `pnpm workloads` also prints the support summary; `pnpm workloads:run` runs it

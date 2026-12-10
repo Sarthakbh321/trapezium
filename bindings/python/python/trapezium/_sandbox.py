@@ -73,7 +73,7 @@ class DirEntry:
 class InstalledPackage:
     """A package :meth:`Sandbox.install` wrote."""
 
-    ecosystem: Literal["npm", "pypi"]
+    ecosystem: Literal["npm", "pypi", "pyodide"]
     name: str
     version: str
 
@@ -173,8 +173,9 @@ class Sandbox:
         self, *, npm: list[str] | None = None, pypi: list[str] | None = None
     ) -> list[InstalledPackage]:
         """Install packages with their dependencies: npm packages into
-        ``/workspace/node_modules``, PyPI wheels for Python. Runs on the host; install scripts
-        never run."""
+        ``/workspace/node_modules``, Python packages from Pyodide's own builds (numpy, pandas,
+        ...) or, for pure-Python ones, PyPI. Runs on the host and checks every file's hash;
+        install scripts never run."""
         done = self._handle.call("install", {"npm": npm or [], "pypi": pypi or []})
         return [InstalledPackage(**p) for p in done]
 

@@ -250,7 +250,8 @@ class Registries(TypedDict):
 
     #: npm registry.
     npm: str
-    #: Pyodide package index.
+    #: Where Pyodide's own packages (numpy, pandas...) are downloaded from: a directory of the files
+    #: the runtime's `pyodide-lock.json` lists, each checked against the lock's sha256.
     pyodide: str
     #: PyPI simple index.
     pypi: str
@@ -261,7 +262,8 @@ class RegistriesOptions(TypedDict, total=False):
 
     #: npm registry.
     npm: str
-    #: Pyodide package index.
+    #: Where Pyodide's own packages (numpy, pandas...) are downloaded from: a directory of the files
+    #: the runtime's `pyodide-lock.json` lists, each checked against the lock's sha256.
     pyodide: str
     #: PyPI simple index.
     pypi: str

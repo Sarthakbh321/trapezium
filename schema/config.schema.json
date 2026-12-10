@@ -416,7 +416,7 @@
         },
         "pyodide": {
           "default": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/",
-          "description": "Pyodide package index.",
+          "description": "Where Pyodide's own packages (numpy, pandas...) are downloaded from: a directory of the files\nthe runtime's `pyodide-lock.json` lists, each checked against the lock's sha256.",
           "type": "string"
         },
         "pypi": {

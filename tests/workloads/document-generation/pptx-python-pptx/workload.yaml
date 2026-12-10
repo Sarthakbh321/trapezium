@@ -36,5 +36,4 @@ outputs:
     charts: 1
     text: ["Q1 review", "East doubled", "Revenue by region"]
 # python-pptx needs lxml and Pillow from Pyodide's distribution.
-expect:
-  gap: [pyodide-packages]
+expect: supported

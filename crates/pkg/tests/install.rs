@@ -177,3 +177,98 @@ fn pypi_reports_conflicts_and_missing_versions() {
     let err = pypi::install(&mut vfs, &fetch, &url, "/sp", &["fixture-native"], &env).unwrap_err();
     assert!(matches!(err, PkgError::NoCompatibleWheel(_)), "{err}");
 }
+
+/// A lock that provides `fixture-pad` (pure Python, at 1.5.0) and `fixture-native` (compiled, with
+/// a dependency).
+fn fixture_lock() -> trapezium_pkg::pyodide::Lock {
+    let entry = |name: &str, version: &str, file: &str, depends: &[&str]| {
+        serde_json::json!({
+            "name": name, "version": version, "file_name": file, "sha256": "00", "depends": depends,
+        })
+    };
+    let lock = serde_json::json!({ "packages": {
+        "fixture-pad": entry("fixture-pad", "1.5.0", "fixture_pad-1.5.0-py3-none-any.whl", &[]),
+        "fixture-native": entry(
+            "fixture-native", "2.0.0",
+            "fixture_native-2.0.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl", &["fixture-pad"],
+        ),
+    }});
+    trapezium_pkg::pyodide::Lock::parse(lock.to_string().as_bytes()).unwrap()
+}
+
+#[test]
+fn pypi_takes_what_pyodide_provides_from_pyodide() {
+    let registry = FixtureRegistry::start().unwrap();
+    let fetch = HttpFetch::new();
+    let env = pypi::pyodide_environment();
+    let url = registry.pypi_url();
+    let lock = fixture_lock();
+    let install = |vfs: &mut Vfs, reqs: &[&str]| {
+        pypi::install_with_lock(vfs, &fetch, &url, "/sp", reqs, &env, Some(&lock))
+    };
+    let names = |packages: &[trapezium_pkg::pyodide::LockPackage]| -> Vec<String> {
+        packages.iter().map(|p| p.name.clone()).collect()
+    };
+
+    // fixture-greet comes from the index; its dependency fixture-pad from Pyodide (1.5.0 satisfies
+    // `>=1.0`), and so does the compiled package with its dependencies first.
+    let mut vfs = Vfs::new();
+    let done = install(&mut vfs, &["fixture-greet", "Fixture_Native"]).unwrap();
+    assert_eq!(done.wheels.len(), 1);
+    assert_eq!(done.wheels[0].name, "fixture-greet");
+    assert_eq!(names(&done.pyodide), ["fixture-pad", "fixture-native"]);
+    assert!(!vfs.exists("/sp/fixture_pad/__init__.py"));
+
+    // A pure package whose Pyodide version doesn't match comes from the index.
+    let mut vfs = Vfs::new();
+    let done = install(&mut vfs, &["fixture-pad==1.0.0"]).unwrap();
+    assert_eq!(done.wheels[0].version, "1.0.0");
+    assert!(done.pyodide.is_empty());
+    assert!(vfs.exists("/sp/fixture_pad/__init__.py"));
+
+    // A compiled package only exists as Pyodide's build.
+    let err = install(&mut Vfs::new(), &["fixture-native<2"]).unwrap_err();
+    assert!(matches!(err, PkgError::NotFound(_)), "{err}");
+    // Pyodide's copy chosen first, then a requirement it doesn't satisfy.
+    let err = install(&mut Vfs::new(), &["fixture-pad", "fixture-pad<1.5"]).unwrap_err();
+    assert!(matches!(err, PkgError::Conflict(_)), "{err}");
+    // The index's copy chosen first, then a Pyodide package that needs Pyodide's.
+    let err = install(&mut Vfs::new(), &["fixture-pad==1.0.0", "fixture-native"]).unwrap_err();
+    assert!(matches!(err, PkgError::Conflict(_)), "{err}");
+}
+
+#[test]
+fn pypi_falls_back_to_a_release_pyodides_compiled_packages_satisfy() {
+    let registry = FixtureRegistry::start().unwrap();
+    let fetch = HttpFetch::new();
+    let env = pypi::pyodide_environment();
+    let url = registry.pypi_url();
+    let lock = fixture_lock();
+    // 2.0.0 needs fixture-native>=3; Pyodide has 2.0.0, so 1.0.0 (which takes >=2) is chosen.
+    let mut vfs = Vfs::new();
+    let done = pypi::install_with_lock(
+        &mut vfs,
+        &fetch,
+        &url,
+        "/sp",
+        &["fixture-plot"],
+        &env,
+        Some(&lock),
+    )
+    .unwrap();
+    assert_eq!(done.wheels[0].version, "1.0.0");
+    assert_eq!(done.pyodide[1].name, "fixture-native");
+    // Asking for the release that can't work says why.
+    let err = pypi::install_with_lock(
+        &mut Vfs::new(),
+        &fetch,
+        &url,
+        "/sp",
+        &["fixture-plot>=2"],
+        &env,
+        Some(&lock),
+    )
+    .unwrap_err();
+    assert!(matches!(err, PkgError::NotFound(_)), "{err}");
+    assert!(err.to_string().contains("needs fixture-native>=3"), "{err}");
+}

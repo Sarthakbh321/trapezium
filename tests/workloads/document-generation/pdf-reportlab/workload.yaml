@@ -23,6 +23,6 @@ outputs:
     kind: pdf
     pages: 2
     text: ["Quarterly sales report", "east", "100.00", "Appendix: method"]
-# reportlab depends on Pillow, which comes from Pyodide's distribution.
-expect:
-  gap: [pyodide-packages]
+# reportlab depends on Pillow, which comes from Pyodide's distribution. The newest reportlab needs a
+# newer Pillow than Pyodide has, so the installer picks the newest release that works with it.
+expect: supported

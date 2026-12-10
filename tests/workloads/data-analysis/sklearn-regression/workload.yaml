@@ -14,5 +14,4 @@ steps:
       print(f"slope={model.coef_[0]:.2f} intercept={model.intercept_:.2f}")
     stdout:
       contains: ["slope=2.00 intercept=1.00"]
-expect:
-  gap: [pyodide-packages]
+expect: supported

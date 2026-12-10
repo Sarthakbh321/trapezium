@@ -21,5 +21,6 @@ Small, made-up packages that `trapezium-testkit` serves from a local registry
 | PyPI `fixture-pad` 1.0.0 | Wheels, PEP 503/691 index |
 | PyPI `fixture-greet` 0.1.0 | `Requires-Dist` dependencies |
 | PyPI `fixture-native` 1.0.0 | Only a native wheel: `no_compatible_wheel` |
+| PyPI `fixture-plot` 1.0.0, 2.0.0 | 2.0.0 needs `fixture-native>=3`: with a Pyodide lock that has 2.0.0, the resolver falls back to 1.0.0 |
 
 To add a package, add its directory and run `cargo xtask gen`.

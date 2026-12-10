@@ -221,7 +221,10 @@ export interface PythonRuntimeOptions {
 export interface Registries {
   /** npm registry. */
   npm: string;
-  /** Pyodide package index. */
+  /**
+   * Where Pyodide's own packages (numpy, pandas...) are downloaded from: a directory of the files
+   * the runtime's `pyodide-lock.json` lists, each checked against the lock's sha256.
+   */
   pyodide: string;
   /** PyPI simple index. */
   pypi: string;
@@ -231,7 +234,10 @@ export interface Registries {
 export interface RegistriesOptions {
   /** npm registry. */
   npm?: string;
-  /** Pyodide package index. */
+  /**
+   * Where Pyodide's own packages (numpy, pandas...) are downloaded from: a directory of the files
+   * the runtime's `pyodide-lock.json` lists, each checked against the lock's sha256.
+   */
   pyodide?: string;
   /** PyPI simple index. */
   pypi?: string;

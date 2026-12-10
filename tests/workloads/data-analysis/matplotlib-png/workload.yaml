@@ -29,5 +29,4 @@ outputs:
     kind: png
     width: 800
     height: 600
-expect:
-  gap: [pyodide-packages]
+expect: supported

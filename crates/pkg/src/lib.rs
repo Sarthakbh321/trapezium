@@ -1,4 +1,4 @@
-//! Package installers: npm packages and PyPI wheels, resolved and fetched on the host and written
+//! Package installers: npm packages, PyPI wheels and Pyodide's packages, resolved and fetched on the host and written
 //! into the virtual filesystem.
 //!
 //! Security rules (see the security model):
@@ -10,6 +10,7 @@
 //! network policy.
 
 pub mod npm;
+pub mod pyodide;
 pub mod pypi;
 
 use trapezium_vfs::VfsError;
@@ -129,6 +130,17 @@ pub(crate) fn confined_join(base: &str, entry: &str, archive: &str) -> Result<St
         return Err(bad());
     }
     Ok(out)
+}
+
+/// Lowercase hex of `bytes`.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
 }
 
 /// Write `bytes` to `path`, creating its parent directories.

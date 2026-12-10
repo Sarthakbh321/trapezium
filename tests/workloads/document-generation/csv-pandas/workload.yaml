@@ -23,5 +23,4 @@ outputs:
   - path: by_region.tsv
     kind: text
     text: ["north\t15"]
-expect:
-  gap: [pyodide-packages]
+expect: supported

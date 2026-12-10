@@ -23,5 +23,4 @@ steps:
           print(region, revenue)
     stdout:
       contains: ["east 100.0", "south 67.5", "north 60.0"]
-expect:
-  gap: [pyodide-packages]
+expect: supported

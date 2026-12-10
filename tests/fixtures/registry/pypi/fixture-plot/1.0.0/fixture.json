@@ -1,0 +1,7 @@
+{
+  "name": "fixture-plot",
+  "version": "1.0.0",
+  "summary": "Test fixture: an older release whose compiled dependency Pyodide's lock satisfies.",
+  "requires_python": ">=3.10",
+  "requires_dist": ["fixture-native>=2"]
+}

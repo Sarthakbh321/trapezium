@@ -228,6 +228,18 @@ function vfsEmscriptenFs(FS, ERRNO_CODES, { readOnly }) {
       node.trzDirty = true;
       return length;
     },
+    // A private copy of the bytes in the wasm heap (MEMFS does the allocation); `msync` writes a
+    // shared mapping back. Libraries that map files to read them (polars) need this.
+    mmap(stream, length, position, prot, flags) {
+      const node = stream.node;
+      const contents = load(node).subarray(0, node.trzSize);
+      const memfs = FS.filesystems.MEMFS.stream_ops;
+      return memfs.mmap({ node: { mode: node.mode, contents } }, length, position, prot, flags);
+    },
+    msync(stream, buffer, offset, length) {
+      stream_ops.write(stream, buffer, 0, length, offset);
+      return 0;
+    },
     llseek(stream, offset, whence) {
       let position = offset;
       if (whence === 1) position += stream.position;
@@ -325,4 +337,18 @@ export async function runPython(code, { invalidateCaches = false } = {}) {
   if (!python) throw new Error("Python has not been started");
   if (invalidateCaches) python.pyodide.runPython("import importlib; importlib.invalidate_caches()");
   return await python.run(code);
+}
+
+// Load Pyodide packages by lock name (with `loadPackage`, which also sets up their shared
+// libraries). The host put their verified files in the assets; Pyodide reads them from there and
+// can't fetch anything else. Rejects with Pyodide's messages if any package failed.
+export async function loadPackages(names) {
+  if (!python) throw new Error("Python has not been started");
+  const errors = [];
+  await python.pyodide.loadPackage(names, {
+    messageCallback: () => {},
+    errorCallback: (message) => errors.push(message),
+  });
+  if (errors.length > 0) throw new Error(errors.join("\n"));
+  python.pyodide.runPython("import importlib; importlib.invalidate_caches()");
 }

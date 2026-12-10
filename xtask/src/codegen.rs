@@ -210,9 +210,17 @@ fn ts_type(schema: &Value, defs: &Map<String, Value>, options: bool) -> Result<S
 }
 
 fn ts_doc(out: &mut String, indent: &str, text: Option<&str>) {
-    if let Some(text) = text {
-        let _ = writeln!(out, "{indent}/** {} */", text.replace("*/", "*\\/"));
+    let Some(text) = text else { return };
+    let text = text.replace("*/", "*\\/");
+    if !text.contains('\n') {
+        let _ = writeln!(out, "{indent}/** {text} */");
+        return;
     }
+    let _ = writeln!(out, "{indent}/**");
+    for line in text.lines() {
+        let _ = writeln!(out, "{indent} * {line}");
+    }
+    let _ = writeln!(out, "{indent} */");
 }
 
 fn typescript(root: &Value, defs: &Map<String, Value>) -> Result<String> {
@@ -309,8 +317,8 @@ fn py_type(schema: &Value, defs: &Map<String, Value>, options: bool) -> Result<S
 }
 
 fn py_comment(out: &mut String, indent: &str, text: Option<&str>) {
-    if let Some(text) = text {
-        let _ = writeln!(out, "{indent}#: {text}");
+    for line in text.into_iter().flat_map(str::lines) {
+        let _ = writeln!(out, "{indent}#: {line}");
     }
 }
 

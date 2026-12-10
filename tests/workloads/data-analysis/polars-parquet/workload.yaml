@@ -26,5 +26,6 @@ steps:
       print(dict(zip(out["product"], out["units"])))
     stdout:
       contains: ["'gadget': 8", "'gizmo': 2", "'widget': 39"]
+# Pyodide's polars is built without Parquet (no reader or writer); pyarrow has it.
 expect:
-  gap: [pyodide-packages]
+  gap: [pyodide-build]

@@ -168,6 +168,11 @@ impl Worker {
         &mut self.vfs
     }
 
+    /// Add (or replace) a read-only asset the engine may read from now on.
+    pub fn add_asset(&mut self, path: impl Into<String>, bytes: impl Into<Arc<[u8]>>) {
+        self.assets.insert(path, bytes);
+    }
+
     /// Stop the worker and keep its filesystem (to start a new worker over it).
     #[must_use]
     pub fn into_vfs(mut self) -> Vfs {

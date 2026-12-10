@@ -75,16 +75,16 @@ responses, is reported as _blocked_ until the API can drive it. On hosts without
   it must fail fast, never hang or crash. Everything in `expected-unsupported/` is this.
 - `{gap: [...]}`: planned but missing. Lists what it waits for:
 
-| Gap                 | Missing                                                                                                                                 | Planned                 |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `shell`             | The built-in shell (and `pip`/`npm` from it)                                                                                            | Phase 2                 |
-| `package-bins`      | Running a package's `bin` (`npx tsc`, `npm test`)                                                                                       | Phase 2, with the shell |
-| `child-process`     | `child_process` / `subprocess` routed to the in-process shell                                                                           | Phase 2, with the shell |
-| `pyodide-packages`  | Installing Pyodide's prebuilt packages (numpy, pandas, lxml, Pillow…) through the API; the PyPI installer takes pure-Python wheels only | Phase 2 installer       |
-| `node-builtins`     | Node modules beyond the spike's fs/path/buffer/process/url/util (`events`, `stream`, `zlib`, `module`, `http`)                          | Phase 2 Node API layer  |
-| `cjs-named-exports` | `import { x } from "cjs-package"`                                                                                                       | Phase 2 Node API layer  |
-| `network`           | Guest `fetch`/`requests` through the host allowlist                                                                                     | Phase 2 policy          |
-| `snapshots`         | Snapshot and restore of a sandbox                                                                                                       | Phase 2                 |
+| Gap                 | Missing                                                                                                        | Planned                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `shell`             | The built-in shell (and `pip`/`npm` from it)                                                                   | Phase 2                 |
+| `package-bins`      | Running a package's `bin` (`npx tsc`, `npm test`)                                                              | Phase 2, with the shell |
+| `child-process`     | `child_process` / `subprocess` routed to the in-process shell                                                  | Phase 2, with the shell |
+| `pyodide-build`     | A feature Pyodide's own build of a package leaves out (polars without Parquet)                                 | Upstream (Pyodide)      |
+| `node-builtins`     | Node modules beyond the spike's fs/path/buffer/process/url/util (`events`, `stream`, `zlib`, `module`, `http`) | Phase 2 Node API layer  |
+| `cjs-named-exports` | `import { x } from "cjs-package"`                                                                              | Phase 2 Node API layer  |
+| `network`           | Guest `fetch`/`requests` through the host allowlist                                                            | Phase 2 policy          |
+| `snapshots`         | Snapshot and restore of a sandbox                                                                              | Phase 2                 |
 
 Documented errors used by `unsupported` workloads (the names the phase 2 errors will take):
 `command_not_found`, `no_compatible_wheel`, `native_addon`, `process_spawn_denied`,
