@@ -12,6 +12,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CLICOLOR_FORCE: "1"
+
 jobs:
   check:
     name: Bindings, lint, types, tests, docs (${{ matrix.os }})
@@ -129,7 +132,7 @@ jobs:
       - run: cargo build --release --locked -p trapezium-worker
       - run: node scripts/fetch-pyodide.mjs
       # Fails if the compressed base (worker + Pyodide core) exceeds 60 MB.
-      - run: scripts/measure-size.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: scripts/measure-size.sh
 
   coverage:
     name: Coverage (gates)

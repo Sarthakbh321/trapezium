@@ -6,6 +6,10 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 image="trapezium-linux-dev"
 docker build -q -t "$image" -f "$root/docker/linux-dev.Dockerfile" "$root/docker" >/dev/null
+# shellcheck source-path=SCRIPTDIR source=lib/ui.sh
+. "$root/scripts/lib/ui.sh"
+# The command's own output goes to stdout untouched; this note goes to stderr.
+ui_note "▸ linux container (default seccomp): $*" >&2
 tty=()
 [ -t 0 ] && tty=(-it)
 exec docker run --rm ${tty[@]+"${tty[@]}"} \

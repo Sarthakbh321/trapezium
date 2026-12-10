@@ -4,10 +4,13 @@
 //!   Python config types from the Rust config types (the single source of truth), and the
 //!   fixture registry lock (`tests/fixtures/registry/registry.lock.json`).
 //! - `cargo xtask gen --check`: fail if any generated file is out of date (used by CI).
-//! - `cargo xtask workloads`: validate the workload corpus (`tests/workloads`) and print the
-//!   support summary. `cargo test` runs the same validation.
+//! - `cargo xtask workloads [--markdown]`: validate the workload corpus (`tests/workloads`) and
+//!   print the support summary. `cargo test` runs the same validation.
+//!
+//! Output is coloured on a terminal (see `ui`).
 
 mod codegen;
+mod ui;
 mod workloads;
 
 use std::path::{Path, PathBuf};
@@ -19,7 +22,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("error: {err:#}");
+            ui::error(&format!("{err:#}"));
             ExitCode::FAILURE
         }
     }
@@ -37,10 +40,15 @@ fn run() -> Result<()> {
         ["gen", "--check"] => generate(true),
         ["workloads"] => {
             let entries = workloads::load(&repo_root().join("tests/workloads"))?;
+            workloads::print_summary(&entries);
+            Ok(())
+        }
+        ["workloads", "--markdown"] => {
+            let entries = workloads::load(&repo_root().join("tests/workloads"))?;
             print!("{}", workloads::summary(&entries));
             Ok(())
         }
-        _ => bail!("usage: cargo xtask gen [--check] | cargo xtask workloads"),
+        _ => bail!("usage: cargo xtask gen [--check] | cargo xtask workloads [--markdown]"),
     }
 }
 
@@ -51,17 +59,21 @@ fn repo_root() -> PathBuf {
 }
 
 fn generate(check: bool) -> Result<()> {
+    use comfy_table::Color;
+
     let root = repo_root();
     let files = codegen::all()?;
     let mut stale = Vec::new();
+    let mut written = 0;
+    let mut table = ui::table(&["Generated file", "Status"], &[]);
     for (rel, contents) in &files {
         let path = root.join(rel);
         let current = std::fs::read_to_string(&path).unwrap_or_default();
-        if current == *contents {
-            continue;
-        }
-        if check {
+        let status = if current == *contents {
+            ui::cell("up to date", Color::Green)
+        } else if check {
             stale.push(rel.clone());
+            ui::cell("out of date", Color::Red)
         } else {
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)
@@ -69,14 +81,30 @@ fn generate(check: bool) -> Result<()> {
             }
             std::fs::write(&path, contents)
                 .with_context(|| format!("writing {}", path.display()))?;
-            println!("wrote {rel}");
-        }
+            written += 1;
+            ui::cell("written", Color::Cyan)
+        };
+        table.add_row(vec![comfy_table::Cell::new(rel), status]);
     }
+    ui::heading(if check {
+        "Checking generated files"
+    } else {
+        "Generating files"
+    });
+    println!("{table}");
     if !stale.is_empty() {
         bail!(
-            "generated files are out of date (run `cargo xtask gen`):\n  {}",
-            stale.join("\n  ")
+            "{} generated file(s) out of date: run `pnpm gen` and commit the result",
+            stale.len()
         );
+    }
+    match (check, written) {
+        (true, _) => ui::ok(&format!(
+            "all {} generated files are up to date",
+            files.len()
+        )),
+        (false, 0) => ui::ok("nothing to do: every generated file was already up to date"),
+        (false, n) => ui::ok(&format!("wrote {n} of {} generated files", files.len())),
     }
     Ok(())
 }

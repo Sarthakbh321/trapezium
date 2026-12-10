@@ -19,6 +19,10 @@ or Node. No containers, VMs or services. It must **just work**
 - **Determinism:** gating tests never use the network, the real clock or unseeded randomness.
 - **Generated files** (`schema/`, `**/generated/`, `_config_types.py`, `registry.lock.json`) come from
   `cargo xtask gen`. Don't edit them by hand.
+- **Terminal output:** repo scripts and xtask print through the shared helpers (`xtask/src/ui.rs`,
+  `scripts/lib/ui.sh`, `scripts/lib/ui.mjs`): headings, aligned tables, ✓ / ! / ✗ status lines,
+  colour only on a terminal (`NO_COLOR` off, `FORCE_COLOR` / `CLICOLOR_FORCE` on). Machine-readable
+  output (Markdown summaries, JSON) stays plain.
 
 ## Commands
 

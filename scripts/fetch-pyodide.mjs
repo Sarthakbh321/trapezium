@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { die, dim, green, heading, note, ok, table } from "./lib/ui.mjs";
 
 const VERSION = "314.0.8";
 const TARBALL = `https://registry.npmjs.org/pyodide/-/pyodide-${VERSION}.tgz`;
@@ -27,6 +28,8 @@ const CORE_FILES = [
 ];
 
 const root = new URL("..", import.meta.url).pathname;
+const size = (bytes) =>
+  bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} kB` : `${(bytes / 1e6).toFixed(1)} MB`;
 const dest = join(root, "target", "pyodide", VERSION);
 
 async function download(url) {
@@ -40,7 +43,11 @@ function digest(algo, bytes, encoding) {
 }
 
 async function fetchCore() {
-  if (CORE_FILES.every((f) => existsSync(join(dest, f)))) return;
+  if (CORE_FILES.every((f) => existsSync(join(dest, f)))) {
+    ok(`core files already present ${dim(`(${dest})`)}`);
+    return;
+  }
+  note(`downloading ${TARBALL}`);
   const tgz = await download(TARBALL);
   if (digest("sha512", tgz, "base64") !== TARBALL_SHA512)
     throw new Error(`integrity mismatch: ${TARBALL}`);
@@ -53,7 +60,7 @@ async function fetchCore() {
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
-  console.log(`pyodide ${VERSION} → ${dest}`);
+  ok(`core files verified (sha512) and written ${dim(`(${dest})`)}`);
 }
 
 async function fetchPackages(names) {
@@ -68,16 +75,32 @@ async function fetchPackages(names) {
     for (const dep of pkg.depends) visit(dep);
   };
   for (const n of names) visit(n);
+  if (wanted.size === 0) return;
+  const rows = [["Package", "Version", "Size", "Status"]];
+  let fetched = 0;
   for (const key of [...wanted].sort()) {
-    const { file_name: file, sha256 } = lock.packages[key];
+    const { name, version, file_name: file, sha256 } = lock.packages[key];
     const path = join(dest, file);
-    if (existsSync(path) && digest("sha256", readFileSync(path), "hex") === sha256) continue;
-    const bytes = await download(CDN + file);
-    if (digest("sha256", bytes, "hex") !== sha256) throw new Error(`sha256 mismatch: ${file}`);
-    writeFileSync(path, bytes);
-    console.log(`  ${file}`);
+    let status = { text: "already present", style: dim };
+    let bytes = existsSync(path) ? readFileSync(path) : null;
+    if (bytes === null || digest("sha256", bytes, "hex") !== sha256) {
+      bytes = await download(CDN + file);
+      if (digest("sha256", bytes, "hex") !== sha256) throw new Error(`sha256 mismatch: ${file}`);
+      writeFileSync(path, bytes);
+      status = { text: "downloaded", style: green };
+      fetched++;
+    }
+    rows.push([name, version, size(bytes.length), status]);
   }
+  heading(`Packages · ${wanted.size} including dependencies`);
+  table(rows, { right: [2] });
+  ok(`${fetched} downloaded, ${wanted.size - fetched} already present; all sha256-verified`);
 }
 
-await fetchCore();
-await fetchPackages(process.argv.slice(2));
+try {
+  heading(`Pyodide ${VERSION}`);
+  await fetchCore();
+  await fetchPackages(process.argv.slice(2));
+} catch (e) {
+  die(e.message);
+}

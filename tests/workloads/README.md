@@ -78,4 +78,4 @@ Documented errors used by `unsupported` workloads (the names the phase 2 errors 
 ## Adding a workload
 
 Copy a neighbour, keep it to one realistic task, and assert on what the agent would check. Prefer
-`gap` over `supported` unless you have run it through the worker. Run `cargo xtask workloads`.
+`gap` over `supported` unless you have run it through the worker. Run `pnpm workloads` (add `--markdown` for a Markdown summary).

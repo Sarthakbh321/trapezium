@@ -90,6 +90,23 @@ flowchart LR
 
 Both bindings pass JSON to `trapezium_core::envelope`, so behaviour lives in Rust only.
 
+## Terminal output
+
+Repo commands (`pnpm gen`, `pnpm workloads`, `pnpm size`, `pnpm pyodide:fetch`, `pnpm fuzz`,
+`scripts/kind-lockdown.sh`) print headings, aligned tables and ✓ / ! / ✗ status lines. They share
+helpers: `xtask/src/ui.rs` (Rust, tables via `comfy-table`), `scripts/lib/ui.sh` (shell) and
+`scripts/lib/ui.mjs` (Node, `util.styleText`).
+
+| Situation | Colour |
+|---|---|
+| Output is a terminal | On |
+| `NO_COLOR` set | Off |
+| `FORCE_COLOR` or `CLICOLOR_FORCE` set (CI sets `CLICOLOR_FORCE`) | On |
+| Piped or redirected | Off: the same tables, plain |
+
+Markdown for docs and CI job summaries stays separate: `pnpm workloads --markdown`, and
+`pnpm size` writes its table to `$GITHUB_STEP_SUMMARY` when CI sets it.
+
 ## Git hooks
 
 | Hook | Runs |

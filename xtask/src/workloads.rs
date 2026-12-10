@@ -447,7 +447,99 @@ fn check_output(o: &Output, p: &mut Vec<String>) {
     }
 }
 
-/// The support summary: per category, then per gap.
+/// Print the support summary for a terminal: per category, then what the gaps wait for.
+pub fn print_summary(entries: &[Entry]) {
+    use comfy_table::Color;
+
+    use crate::ui;
+
+    let status = |e: &Entry| match e.workload.expect {
+        Expect::Supported => 0,
+        Expect::Gap(_) => 1,
+        Expect::Unsupported(_) => 2,
+    };
+    ui::heading(&format!("Workload corpus · {} workloads", entries.len()));
+    let mut table = ui::table(
+        &[
+            "Category",
+            "Workloads",
+            "Supported",
+            "Gap",
+            "Unsupported",
+            "Supported of planned",
+        ],
+        &[1, 2, 3, 4],
+    );
+    let mut totals = [0usize; 3];
+    for category in CATEGORIES {
+        let mut row = [0usize; 3];
+        for e in entries.iter().filter(|e| e.category == *category) {
+            row[status(e)] += 1;
+        }
+        let n: usize = row.iter().sum();
+        for (t, r) in totals.iter_mut().zip(row) {
+            *t += r;
+        }
+        let planned = n - row[2];
+        table.add_row(vec![
+            comfy_table::Cell::new(category),
+            comfy_table::Cell::new(n),
+            ui::count(row[0], Color::Green),
+            ui::count(row[1], Color::Yellow),
+            ui::count(row[2], Color::DarkGrey),
+            if planned == 0 {
+                ui::cell("n/a", comfy_table::Color::DarkGrey)
+            } else {
+                comfy_table::Cell::new(ui::bar(row[0], planned, 20, ui::green))
+            },
+        ]);
+    }
+    let all: usize = totals.iter().sum();
+    table.add_row(vec![
+        ui::cell("Total", Color::Reset).add_attribute(comfy_table::Attribute::Bold),
+        comfy_table::Cell::new(all).add_attribute(comfy_table::Attribute::Bold),
+        ui::count(totals[0], Color::Green).add_attribute(comfy_table::Attribute::Bold),
+        ui::count(totals[1], Color::Yellow).add_attribute(comfy_table::Attribute::Bold),
+        ui::count(totals[2], Color::DarkGrey).add_attribute(comfy_table::Attribute::Bold),
+        comfy_table::Cell::new(ui::bar(totals[0], all - totals[2], 20, ui::green)),
+    ]);
+    println!("{table}");
+    let planned = all - totals[2];
+    println!(
+        "{} of {planned} planned workloads supported ({}%); expected-unsupported ones aren't planned.",
+        ui::bold(&ui::green(&totals[0].to_string())),
+        (totals[0] * 100).checked_div(planned).unwrap_or(0),
+    );
+
+    ui::heading("What the gaps wait for");
+    let mut waiting: Vec<(Gap, usize)> = Gap::ALL
+        .iter()
+        .map(|&gap| {
+            let n = entries
+                .iter()
+                .filter(|e| matches!(&e.workload.expect, Expect::Gap(g) if g.contains(&gap)))
+                .count();
+            (gap, n)
+        })
+        .collect();
+    waiting.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let most = waiting.first().map_or(0, |w| w.1);
+    let mut table = ui::table(&["Capability", "Workloads", ""], &[1]);
+    for (gap, n) in waiting {
+        table.add_row(vec![
+            ui::cell(gap.id(), Color::Yellow),
+            ui::count(n, Color::Yellow),
+            comfy_table::Cell::new(ui::bar(n, most, 20, ui::yellow)),
+        ]);
+    }
+    println!("{table}");
+    println!(
+        "{}",
+        ui::dim("A workload can wait on several capabilities. Gap list: tests/workloads/README.md")
+    );
+}
+
+/// The support summary as Markdown: per category, then per gap.
 pub fn summary(entries: &[Entry]) -> String {
     let mut out = String::new();
     let _ = writeln!(
