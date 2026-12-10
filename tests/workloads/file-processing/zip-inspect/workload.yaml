@@ -1,7 +1,7 @@
 description: List and read members of a zip archive with zipfile, without extracting it
 tags: [python, zip, stdlib]
 files:
-  export.zip: {fixture: files/export.zip}
+  export.zip: { fixture: files/export.zip }
 steps:
   - python: |
       import csv

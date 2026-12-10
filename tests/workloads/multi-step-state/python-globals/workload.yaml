@@ -9,5 +9,5 @@ steps:
       totals["south"] = 67.5
       print(json.dumps(totals, sort_keys=True))
     stdout:
-      json: {north: 60, south: 67.5}
+      json: { north: 60, south: 67.5 }
 expect: supported

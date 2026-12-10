@@ -15,5 +15,5 @@ steps:
       const byCustomer = _.mapValues(_.groupBy(orders, "customer"), (o) => _.sumBy(o, "total"));
       console.log(JSON.stringify(byCustomer));
     stdout:
-      json: {ada: 35, bob: 5, cy: 40}
+      json: { ada: 35, bob: 5, cy: 40 }
 expect: supported

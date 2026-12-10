@@ -121,6 +121,10 @@ jobs:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # rust-cache keeps v8's build-script state but not target/<profile>/gn_out, where that script
+      # downloads librusty_v8.a. On a partial cache hit cargo then skips the download and the build
+      # fails; drop the stale state so the script runs again.
+      - run: scripts/ci-v8-cache-guard.sh release
       - run: cargo build --release --locked -p trapezium-worker
       - run: node scripts/fetch-pyodide.mjs
       # Fails if the compressed base (worker + Pyodide core) exceeds 60 MB.

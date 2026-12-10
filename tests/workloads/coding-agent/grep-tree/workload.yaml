@@ -19,7 +19,11 @@ steps:
         src/lib/db.ts
   - sh: grep -rn TODO src | sort
     stdout:
-      contains: ["src/app.ts:1:// TODO: handle retries", "src/lib/db.ts:1:export const db = 2; // TODO: pool size"]
+      contains:
+        [
+          "src/app.ts:1:// TODO: handle retries",
+          "src/lib/db.ts:1:export const db = 2; // TODO: pool size",
+        ]
   - sh: grep -rl TODO --include='*.ts' . | wc -l
     stdout:
       contains: ["2"]

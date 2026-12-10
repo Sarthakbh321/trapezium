@@ -17,5 +17,5 @@ steps:
       config.replicas += 1;
       console.log(JSON.stringify(config));
     stdout:
-      json: {service: billing, replicas: 3, env: {LOG_LEVEL: info}}
+      json: { service: billing, replicas: 3, env: { LOG_LEVEL: info } }
 expect: supported

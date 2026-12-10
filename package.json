@@ -36,7 +36,7 @@
     "prepare": "husky"
   },
   "lint-staged": {
-    "*.{ts,tsx,js,mjs,json,jsonc,css,md}": "biome check --write --no-errors-on-unmatched",
+    "*.{ts,tsx,js,mjs,json,jsonc,css,md,yaml,yml}": "biome check --write --no-errors-on-unmatched",
     "*.rs": "rustfmt --edition 2024",
     "*.py": "uv run --no-sync ruff format --force-exclude"
   },

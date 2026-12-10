@@ -14,6 +14,6 @@ outputs:
     kind: csv
     columns: [sku, qty, note]
     rows: 2
-    text: ["\"fragile, top\""]
+    text: ['"fragile, top"']
 expect:
   gap: [guest-writes]

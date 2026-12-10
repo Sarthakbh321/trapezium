@@ -29,8 +29,8 @@ outputs:
   - path: sales.xlsx
     kind: xlsx
     sheets: [Sales]
-    cells: {"Sales!A2": north, "Sales!B4": 22, "Sales!A5": Total}
-    formulas: {"Sales!D2": "=B2*C2", "Sales!D5": "=SUM(D2:D4)"}
+    cells: { "Sales!A2": north, "Sales!B4": 22, "Sales!A5": Total }
+    formulas: { "Sales!D2": "=B2*C2", "Sales!D5": "=SUM(D2:D4)" }
     charts: 1
 expect:
   gap: [guest-writes]

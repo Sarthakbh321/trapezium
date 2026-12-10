@@ -1,7 +1,7 @@
 description: Extract a .tar.gz with tarfile, then scan the extracted logs
 tags: [python, tar, stdlib]
 files:
-  logs.tar.gz: {fixture: files/logs.tar.gz}
+  logs.tar.gz: { fixture: files/logs.tar.gz }
 steps:
   - python: |
       import pathlib

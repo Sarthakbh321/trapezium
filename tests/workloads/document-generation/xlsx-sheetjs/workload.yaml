@@ -18,6 +18,6 @@ outputs:
   - path: scores.xlsx
     kind: xlsx
     sheets: [Scores]
-    cells: {"Scores!A1": name, "Scores!B3": 78}
+    cells: { "Scores!A1": name, "Scores!B3": 78 }
 expect:
   gap: [guest-writes]

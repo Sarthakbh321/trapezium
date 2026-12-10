@@ -3,7 +3,7 @@ tags: [python, pypi, pdf]
 packages:
   pypi: [pypdf]
 files:
-  invoice.pdf: {fixture: files/invoice.pdf}
+  invoice.pdf: { fixture: files/invoice.pdf }
 steps:
   - python: |
       import re

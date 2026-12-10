@@ -3,7 +3,7 @@ tags: [python, pillow, image, pyodide-package]
 packages:
   pypi: [pillow]
 files:
-  photo.png: {fixture: files/photo.png}
+  photo.png: { fixture: files/photo.png }
 steps:
   - python: |
       from PIL import Image

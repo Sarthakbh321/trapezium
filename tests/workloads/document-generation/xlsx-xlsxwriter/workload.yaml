@@ -23,8 +23,8 @@ outputs:
   - path: trend.xlsx
     kind: xlsx
     sheets: [Trend]
-    cells: {"Trend!A4": Mar, "Trend!B3": 1500}
-    formulas: {"Trend!C3": "=B3/B2-1"}
+    cells: { "Trend!A4": Mar, "Trend!B3": 1500 }
+    formulas: { "Trend!C3": "=B3/B2-1" }
     charts: 1
 expect:
   gap: [guest-writes]

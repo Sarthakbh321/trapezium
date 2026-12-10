@@ -3,7 +3,7 @@ tags: [python, pypi, excel]
 packages:
   pypi: [openpyxl]
 files:
-  q1.xlsx: {fixture: files/q1.xlsx}
+  q1.xlsx: { fixture: files/q1.xlsx }
 steps:
   - python: |
       from openpyxl import load_workbook
