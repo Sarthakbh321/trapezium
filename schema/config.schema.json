@@ -450,6 +450,116 @@
       },
       "type": "object"
     },
+    "SandboxErrorCode": {
+      "description": "Why a sandbox call failed (`SandboxError.code` in Python and TypeScript).",
+      "oneOf": [
+        {
+          "const": "unsupported_option",
+          "description": "A configuration option that is valid but not implemented yet.",
+          "type": "string"
+        },
+        {
+          "const": "isolation_unavailable",
+          "description": "The host can't provide the isolation `isolation.minimum` asks for.",
+          "type": "string"
+        },
+        {
+          "const": "runtime_not_found",
+          "description": "The worker binary or the Pyodide files weren't found.",
+          "type": "string"
+        },
+        {
+          "const": "runtime_disabled",
+          "description": "The language is disabled in `runtimes`.",
+          "type": "string"
+        },
+        {
+          "const": "worker_failed",
+          "description": "The worker crashed or broke the protocol. Files are kept; interpreter state is lost.",
+          "type": "string"
+        },
+        {
+          "const": "timeout",
+          "description": "A run passed `limits.timeout_s`. Files are kept; interpreter state is lost.",
+          "type": "string"
+        },
+        {
+          "const": "closed",
+          "description": "The sandbox was closed.",
+          "type": "string"
+        },
+        {
+          "const": "invalid_request",
+          "description": "An unknown operation or malformed arguments (a binding bug).",
+          "type": "string"
+        },
+        {
+          "const": "not_found",
+          "description": "No such file or directory.",
+          "type": "string"
+        },
+        {
+          "const": "not_a_directory",
+          "description": "A path component is a file.",
+          "type": "string"
+        },
+        {
+          "const": "is_a_directory",
+          "description": "A file operation on a directory.",
+          "type": "string"
+        },
+        {
+          "const": "invalid_path",
+          "description": "A malformed path, or a move into itself.",
+          "type": "string"
+        },
+        {
+          "const": "already_exists",
+          "description": "Something already exists at the path.",
+          "type": "string"
+        },
+        {
+          "const": "not_empty",
+          "description": "The directory isn't empty.",
+          "type": "string"
+        },
+        {
+          "const": "name_too_long",
+          "description": "A name or path is too long.",
+          "type": "string"
+        },
+        {
+          "const": "no_space",
+          "description": "The sandbox filesystem is full (`fs.max_bytes` or `fs.max_files`).",
+          "type": "string"
+        },
+        {
+          "const": "install_disabled",
+          "description": "`packages.install` is off.",
+          "type": "string"
+        },
+        {
+          "const": "package_not_found",
+          "description": "No such package, or no version that satisfies the request.",
+          "type": "string"
+        },
+        {
+          "const": "no_compatible_wheel",
+          "description": "The package exists but has no wheel that runs in Pyodide (pure Python).",
+          "type": "string"
+        },
+        {
+          "const": "invalid_requirement",
+          "description": "A requirement couldn't be parsed.",
+          "type": "string"
+        },
+        {
+          "const": "install_failed",
+          "description": "Fetching, verifying or unpacking a package failed, or versions conflict.",
+          "type": "string"
+        }
+      ]
+    },
     "ScriptsPolicy": {
       "description": "Install-script policy.",
       "oneOf": [

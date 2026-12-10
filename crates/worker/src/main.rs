@@ -188,6 +188,23 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                 };
                 channel.borrow_mut().send(&done, &[])?;
             }
+            HostMsg::RunCode { id, path } => {
+                let result = match String::from_utf8(frame.body) {
+                    Ok(code) => engine
+                        .run_code(&path, code)
+                        .map(|()| serde_json::Value::Null)
+                        .map_err(|e| e.to_string()),
+                    Err(_) => Err("code is not UTF-8".to_owned()),
+                };
+                let out = engine.take_output();
+                let done = WorkerMsg::EvalDone {
+                    id,
+                    result,
+                    stdout: out.stdout,
+                    stderr: out.stderr,
+                };
+                channel.borrow_mut().send(&done, &[])?;
+            }
             HostMsg::Shutdown {} => return Ok(()),
             other => return Err(IpcError::Unexpected(format!("{other:?}")).into()),
         }

@@ -46,6 +46,40 @@ impl Clock for SystemClock {
     }
 }
 
+/// A wall clock stopped at one instant (2000-01-01T00:00:00Z by default), for `deterministic`
+/// sandboxes. Monotonic time still advances, so durations and timeouts work.
+#[derive(Debug, Clone, Copy)]
+pub struct FixedClock {
+    origin: Instant,
+    wall: SystemTime,
+}
+
+impl FixedClock {
+    #[must_use]
+    pub fn new(wall: SystemTime) -> Self {
+        Self {
+            origin: Instant::now(),
+            wall,
+        }
+    }
+}
+
+impl Default for FixedClock {
+    fn default() -> Self {
+        Self::new(SystemTime::UNIX_EPOCH + Duration::from_millis(trapezium_vfs::DEFAULT_TIME_MS))
+    }
+}
+
+impl Clock for FixedClock {
+    fn monotonic(&self) -> Duration {
+        self.origin.elapsed()
+    }
+
+    fn wall(&self) -> SystemTime {
+        self.wall
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,5 +90,15 @@ mod tests {
         let a = clock.monotonic();
         let b = clock.monotonic();
         assert!(b >= a);
+    }
+
+    #[test]
+    fn fixed_clock_stands_still() {
+        let clock = FixedClock::default();
+        assert_eq!(clock.wall(), clock.wall());
+        assert_eq!(
+            clock.wall().duration_since(SystemTime::UNIX_EPOCH).unwrap(),
+            Duration::from_millis(trapezium_vfs::DEFAULT_TIME_MS)
+        );
     }
 }

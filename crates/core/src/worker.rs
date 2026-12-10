@@ -7,7 +7,10 @@
 use std::io::{BufReader, BufWriter};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use trapezium_ipc::{
@@ -57,6 +60,9 @@ pub enum WorkerError {
     /// The worker couldn't apply the lockdown that `require_lockdown` demands.
     #[error("worker isn't locked down on this host ({0:?}); refusing to run guest code")]
     NotLocked(LockdownReport),
+    /// A request ran past its time limit and the worker was killed.
+    #[error("timed out after {0:?}; the worker was stopped")]
+    Timeout(Duration),
 }
 
 /// The result of running guest code.
@@ -71,7 +77,8 @@ pub struct EvalOutcome {
 /// A running worker process.
 #[derive(Debug)]
 pub struct Worker {
-    child: Child,
+    /// Shared with the watchdog thread of a request that has a time limit.
+    child: Arc<Mutex<Child>>,
     tx: BufWriter<ChildStdin>,
     rx: BufReader<ChildStdout>,
     assets: Assets,
@@ -79,6 +86,7 @@ pub struct Worker {
     clock: Arc<dyn Clock>,
     lockdown: LockdownReport,
     next_id: u64,
+    timeout: Option<Duration>,
 }
 
 impl Worker {
@@ -110,10 +118,11 @@ impl Worker {
         })?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
+            let _ = child.wait();
             return Err(IpcError::Unexpected("worker stdio missing".into()).into());
         };
         let mut worker = Self {
-            child,
+            child: Arc::new(Mutex::new(child)),
             tx: BufWriter::new(stdin),
             rx: BufReader::new(stdout),
             assets: options.assets,
@@ -121,6 +130,7 @@ impl Worker {
             clock: options.clock,
             lockdown: LockdownReport::default(),
             next_id: 0,
+            timeout: None,
         };
         write_frame(
             &mut worker.tx,
@@ -158,6 +168,19 @@ impl Worker {
         &mut self.vfs
     }
 
+    /// Stop the worker and keep its filesystem (to start a new worker over it).
+    #[must_use]
+    pub fn into_vfs(mut self) -> Vfs {
+        std::mem::take(&mut self.vfs)
+    }
+
+    /// Limit each later request ([`Worker::eval`], [`Worker::run_module`], [`Worker::run_code`])
+    /// to `limit`. A request that runs longer kills the worker and fails with
+    /// [`WorkerError::Timeout`]; the worker can't be used after that.
+    pub fn set_timeout(&mut self, limit: Option<Duration>) {
+        self.timeout = limit;
+    }
+
     /// Evaluate JS in the worker (a classic script; a returned promise is awaited).
     ///
     /// # Errors
@@ -187,14 +210,49 @@ impl Worker {
         self.run(id, &msg, &[])
     }
 
+    /// Run `code` (JavaScript, ESM, already type-stripped) as a module named `path`: imports resolve
+    /// from its directory, but nothing is read from the VFS for `path` itself. Use a new `path` for
+    /// every call. [`EvalOutcome::result`] is `null` on success.
+    ///
+    /// # Errors
+    ///
+    /// Channel and protocol errors. Guest errors are in [`EvalOutcome::result`].
+    pub fn run_code(&mut self, path: &str, code: &str) -> Result<EvalOutcome, WorkerError> {
+        let id = self.next_id();
+        let msg = HostMsg::RunCode {
+            id,
+            path: path.to_owned(),
+        };
+        self.run(id, &msg, code.as_bytes())
+    }
+
     fn next_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         id
     }
 
-    /// Send a request and serve the worker's asset and host-call requests until it's done.
+    /// Send a request and serve the worker's asset and host-call requests until it's done, killing
+    /// the worker if that takes longer than the time limit.
     fn run(&mut self, id: u64, msg: &HostMsg, body: &[u8]) -> Result<EvalOutcome, WorkerError> {
+        let watchdog = self
+            .timeout
+            .map(|limit| Watchdog::start(Arc::clone(&self.child), limit));
+        let result = self.serve(id, msg, body);
+        match watchdog {
+            Some(watchdog) => {
+                let limit = watchdog.limit;
+                if watchdog.stop() {
+                    Err(WorkerError::Timeout(limit))
+                } else {
+                    result
+                }
+            }
+            None => result,
+        }
+    }
+
+    fn serve(&mut self, id: u64, msg: &HostMsg, body: &[u8]) -> Result<EvalOutcome, WorkerError> {
         write_frame(&mut self.tx, msg, body)?;
         loop {
             let frame = self.recv()?;
@@ -249,20 +307,69 @@ fn epoch_ms(t: std::time::SystemTime) -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
+/// Kills a worker whose request runs past its limit. Runs on its own thread for one request.
+struct Watchdog {
+    limit: Duration,
+    done: mpsc::Sender<()>,
+    fired: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Watchdog {
+    fn start(child: Arc<Mutex<Child>>, limit: Duration) -> Self {
+        let (done, finished) = mpsc::channel::<()>();
+        let fired = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&fired);
+        let thread = std::thread::spawn(move || {
+            if let Err(RecvTimeoutError::Timeout) = finished.recv_timeout(limit) {
+                flag.store(true, Ordering::SeqCst);
+                let _ = child.lock().unwrap_or_else(PoisonError::into_inner).kill();
+            }
+        });
+        Self {
+            limit,
+            done,
+            fired,
+            thread: Some(thread),
+        }
+    }
+
+    /// End the watch. Returns whether the limit was hit (and the worker killed).
+    fn stop(mut self) -> bool {
+        self.join();
+        self.fired.load(Ordering::SeqCst)
+    }
+
+    fn join(&mut self) {
+        let _ = self.done.send(());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for Watchdog {
+    /// The thread ends as soon as it sees `done`; joining keeps it from outliving the request.
+    fn drop(&mut self) {
+        self.join();
+    }
+}
+
 impl Drop for Worker {
     /// Ask the worker to exit, give it a moment to do so cleanly, then kill it. A worker stuck in
     /// guest code never reads `Shutdown`, so the kill is what actually guarantees it's gone.
     fn drop(&mut self) {
         let _ = write_frame(&mut self.tx, &HostMsg::Shutdown {}, &[]);
+        let mut child = self.child.lock().unwrap_or_else(PoisonError::into_inner);
         let deadline = Instant::now() + SHUTDOWN_GRACE;
         while Instant::now() < deadline {
-            match self.child.try_wait() {
+            match child.try_wait() {
                 Ok(Some(_)) => return,
                 Ok(None) => std::thread::sleep(Duration::from_millis(2)),
                 Err(_) => break,
             }
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }

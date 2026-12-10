@@ -4,8 +4,9 @@
 //!   Python config types from the Rust config types (the single source of truth), and the
 //!   fixture registry lock (`tests/fixtures/registry/registry.lock.json`).
 //! - `cargo xtask gen --check`: fail if any generated file is out of date (used by CI).
-//! - `cargo xtask workloads [--markdown]`: validate the workload corpus (`tests/workloads`) and
-//!   print the support summary. `cargo test` runs the same validation.
+//! - `cargo xtask workloads [--markdown | --json]`: validate the workload corpus (`tests/workloads`)
+//!   and print the support summary, or the corpus as JSON for the runner. `cargo test` runs the
+//!   same validation.
 //!
 //! Output is coloured on a terminal (see `ui`).
 
@@ -48,7 +49,14 @@ fn run() -> Result<()> {
             print!("{}", workloads::summary(&entries));
             Ok(())
         }
-        _ => bail!("usage: cargo xtask gen [--check] | cargo xtask workloads [--markdown]"),
+        ["workloads", "--json"] => {
+            let entries = workloads::load(&repo_root().join("tests/workloads"))?;
+            println!("{}", workloads::to_json(&entries)?);
+            Ok(())
+        }
+        _ => {
+            bail!("usage: cargo xtask gen [--check] | cargo xtask workloads [--markdown | --json]")
+        }
     }
 }
 

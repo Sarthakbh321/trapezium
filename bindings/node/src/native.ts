@@ -1,9 +1,23 @@
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+/** The result of {@link NativeSandbox.call}: a JSON envelope, and file bytes for `fs.read`. */
+export interface CallResult {
+  json: string;
+  data: Uint8Array;
+}
+
+/** A sandbox slot in the Rust addon. Every method resolves to a JSON envelope. */
+export interface NativeSandbox {
+  open(optionsJson: string, packageDir?: string | null): Promise<string>;
+  call(op: string, argsJson: string, data?: Uint8Array | null): Promise<CallResult>;
+}
 
 /** The functions exported by the Rust addon (`bindings/node/src/lib.rs`). JSON in, JSON out. */
 export interface NativeBinding {
   version(): string;
   resolveConfig(optionsJson: string): string;
+  NativeSandbox: new () => NativeSandbox;
 }
 
 const require = createRequire(import.meta.url);
@@ -13,3 +27,6 @@ const require = createRequire(import.meta.url);
  * one level below the package root, so the relative path works from either.
  */
 export const native = require("../native/native.cjs") as NativeBinding;
+
+/** The package root, where the runtime (`runtime/trapezium-worker`, `runtime/pyodide/`) lives. */
+export const packageDir: string = fileURLToPath(new URL("..", import.meta.url));

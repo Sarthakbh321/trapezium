@@ -1,9 +1,9 @@
 # Workload corpus
 
 Realistic agent tasks, written as data. They show what share of real agent work runs and what breaks
-([roadmap](../../apps/docs-dev/content/docs/roadmap.mdx#workload-corpus)). The runner and the gate
-come in phase 2. Until then, `cargo test` (and `cargo xtask workloads`, which also prints the support
-summary) checks that every workload is well formed.
+([roadmap](../../apps/docs-dev/content/docs/roadmap.mdx#workload-corpus)). `cargo test` (and
+`cargo xtask workloads`, which also prints the support summary) checks that every workload is well
+formed; `pnpm workloads:run` runs them.
 
 One task per `<category>/<name>/workload.yaml`. Binary inputs live next to it in `files/`, made by
 `make_fixtures.py` (see its docstring).
@@ -52,10 +52,25 @@ pdf and Office files), `pages` (pdf), `slides` (pptx), `sheets`/`cells`/`formula
 excluded from rows), `width`/`height` (png), `entries` (zip, tar), `json` (json). Documents are
 checked by reading them back (page counts, cell values, extracted text), never by comparing bytes.
 
+## Running
+
+```sh
+pnpm pyodide:fetch && pnpm build:native   # once: the worker and Python runtime
+pnpm workloads:run                        # the supported workloads; fails if one doesn't pass
+pnpm workloads:run --all                  # also gaps and unsupported ones (never fail the run)
+pnpm workloads:run xlsx pdf --verbose     # ids containing "xlsx" or "pdf", with step output
+```
+
+The runner (`scripts/run-workloads.py`) gives each workload a fresh `Sandbox` from the Python
+binding: it installs the packages (from the real registries, so it needs the network), writes the
+files, runs the steps and re-reads the outputs with pypdf, openpyxl, python-docx, python-pptx and
+the standard library. A workload with an `sh`, `snapshot` or `restore` step, or recorded `network`
+responses, is reported as _blocked_ until the API can drive it. On hosts without OS lockdown
+(macOS) it runs with `isolation.minimum = "process"` and says so.
+
 ## Expectations
 
-- `supported`: works today apart from the runner itself. It becomes gating when the runner lands.
-  Every `supported` workload was checked by running it through the worker.
+- `supported`: works today. `pnpm workloads:run` fails if one doesn't pass.
 - `{unsupported: reason}`: never planned. A step must name the documented `error` it fails with, and
   it must fail fast, never hang or crash. Everything in `expected-unsupported/` is this.
 - `{gap: [...]}`: planned but missing. Lists what it waits for:
@@ -78,4 +93,5 @@ Documented errors used by `unsupported` workloads (the names the phase 2 errors 
 ## Adding a workload
 
 Copy a neighbour, keep it to one realistic task, and assert on what the agent would check. Prefer
-`gap` over `supported` unless you have run it through the worker. Run `pnpm workloads` (add `--markdown` for a Markdown summary).
+`gap` over `supported` until `pnpm workloads:run --all <name>` passes it. Run `pnpm workloads` (add
+`--markdown` for a Markdown summary).

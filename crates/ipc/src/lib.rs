@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -52,6 +52,10 @@ pub enum HostMsg {
     Eval { id: u64, name: String },
     /// Run the module at `path` in the VFS (JS or TS, ESM or CommonJS) as the main module.
     RunModule { id: u64, path: String },
+    /// Run the body (UTF-8 JavaScript, already type-stripped) as an ES module named `path`. Nothing
+    /// is read from the VFS for it; `path` only places it, so relative imports and `node_modules`
+    /// resolve from its directory. Each call needs a new `path` (modules are cached by name).
+    RunCode { id: u64, path: String },
     /// Reply to [`WorkerMsg::AssetRequest`]. Body = the bytes when `found`.
     Asset { id: u64, found: bool },
     /// Reply to [`WorkerMsg::Call`]. Body: see [`Reply`].
@@ -77,7 +81,7 @@ pub enum WorkerMsg {
     /// A synchronous request to the host (VFS reads and writes, module resolution). Answered by
     /// [`HostMsg::Reply`] with the same `id`. Body: the data for [`Call::WriteFile`], else empty.
     Call { id: u64, call: Call },
-    /// Result of [`HostMsg::Eval`] or [`HostMsg::RunModule`].
+    /// Result of [`HostMsg::Eval`], [`HostMsg::RunModule`] or [`HostMsg::RunCode`].
     EvalDone {
         id: u64,
         /// The settled value as JSON, or the error message.
@@ -415,6 +419,13 @@ mod tests {
                 path: "/w/main.ts".into(),
             },
             b"",
+        );
+        roundtrip(
+            HostMsg::RunCode {
+                id: 9,
+                path: "/w/[run-1].mjs".into(),
+            },
+            b"console.log(1)",
         );
         roundtrip(
             HostMsg::Reply {

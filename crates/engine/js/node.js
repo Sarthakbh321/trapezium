@@ -1,7 +1,7 @@
 // trapezium Node API layer: `require`, `process`, `Buffer` and the core of `fs`, `path`, `url` and
 // `util`, all over the host's VFS calls. Nothing here reaches the host OS.
 // Loaded by bootstrap.js before it hides `Deno`.
-import { bootPyodide, mountVfs } from "ext:trapezium/pyodide.js";
+import { bootPyodide, mountVfs, runPython, startPython } from "ext:trapezium/pyodide.js";
 
 const core = globalThis.Deno.core;
 const {
@@ -1304,7 +1304,7 @@ function requireCjs(file) {
 
 export function install() {
   Object.defineProperty(globalThis, Symbol.for("trapezium.internal"), {
-    value: Object.freeze({ builtin, requireCjs, bootPyodide, mountVfs }),
+    value: Object.freeze({ builtin, requireCjs, bootPyodide, mountVfs, startPython, runPython }),
   });
   Object.assign(globalThis, {
     global: globalThis,

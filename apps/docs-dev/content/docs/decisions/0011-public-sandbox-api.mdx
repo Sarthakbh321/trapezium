@@ -1,0 +1,72 @@
+---
+title: "0011: The public Sandbox API is one core type behind a JSON envelope"
+description: Sandbox lives in the core; both bindings drive it through the same JSON operations, and the workload runner drives it through the Python binding.
+---
+
+**Status:** Accepted · 2026-12-10
+
+## Decision
+`trapezium_core::sandbox::Sandbox` owns one worker, its VFS and its Python interpreter. The
+bindings don't add behaviour. Each holds an `envelope::Handle` and calls it with an operation name,
+JSON arguments and raw bytes, the same way `resolve_config` already works:
+`run`, `install`, `fs.read`, `fs.write`, `fs.list`, `fs.stat`, `fs.exists`, `fs.mkdir`, `fs.remove`,
+`fs.rename`, `info` and `close`. Results are `{ok}` or `{error: {kind, code, path, message}}`.
+`kind` is `config` (raised as `ConfigError`) or `sandbox` (raised as `SandboxError`). The error codes
+are generated from the Rust enum with the config types, so the two languages can't drift.
+
+- **Shape.** Node is async (`await Sandbox.create()`, `await using`); work runs on the libuv
+  thread pool. Python is sync (`with Sandbox() as sb:`) and releases the GIL. Both have `run(language,
+  code)` with `run_python`/`runPython`, `run_js`, `run_ts`, then `install(npm=, pypi=)`, `fs.*`,
+  `info()` and `close()`. Calls on one sandbox are serialized.
+- **Runs.** JavaScript and TypeScript run as ES modules placed in the working directory
+  (`/workspace/[run-N].mjs`). IPC protocol 4 adds `RunCode`, which sends the code in the frame body
+  instead of writing it to the VFS, so guests never see it. Relative imports, `node_modules` and
+  top-level `await` work. TypeScript is stripped on the host. Python runs in Pyodide's `__main__`
+  with top-level `await`, so names persist between runs. Python starts on its first run
+  (`runtimes.python.load = "lazy"`) or when the sandbox is created (`eager`).
+- **Results.** An error in guest code is a `RunResult` with a nonzero exit code and the error on
+  stderr: Python's traceback without the sandbox's own frames, `sys.exit(n)` as `n`. Only failures
+  of the sandbox itself raise. `limits.output_bytes` caps each stream, with a marker.
+- **Time limit.** A watchdog thread kills the worker when a run passes `limits.timeout_s`. That
+  raises `timeout`. The sandbox then starts a new worker over the same VFS, so files survive and
+  interpreter state is lost. A crashed worker is handled the same way (`worker_failed`).
+- **Installs** run on the host ([ADR 0009](/docs/decisions/0009-host-side-modules-and-installs)):
+  npm packages go into `<cwd>/node_modules` and PyPI wheels into site-packages, from
+  `packages.registries`. A package that only has native wheels is `no_compatible_wheel`.
+- **Not silently ignored.** Options that are valid but not implemented yet (`fs.mounts`,
+  `network.mode` other than `off`, `runtimes.python.preload`, `isolation.mode = "in_process"`,
+  `isolation.backend = "native"`) raise `unsupported_option` with the key. Missing OS lockdown
+  raises `isolation_unavailable` unless `isolation.minimum` is `process`
+  ([security model](/docs/architecture/security)).
+- **Runtime location.** The worker binary and Pyodide are found in `runtime/` inside the package
+  (`runtime/trapezium-worker`, `runtime/pyodide/`), or through `TRAPEZIUM_WORKER` and
+  `TRAPEZIUM_PYODIDE_DIR`. In the repo, `pnpm build:native` links the development builds there.
+  Packaging later fills the same layout.
+- **Workload runner.** `pnpm workloads:run` (`scripts/run-workloads.py`) runs the corpus through
+  the Python binding's public API. It reads the files a workload leaves behind with independent
+  readers (pypdf, openpyxl, python-docx, python-pptx and the standard library). By default it runs
+  the `supported` workloads and fails if any of them doesn't pass. `--all` also reports gaps and
+  `unsupported` workloads.
+
+## Alternatives
+- **A typed native class per binding** (napi and PyO3 methods per operation): idiomatic natively,
+  but every operation would be written three times and parity would rest on review. With the
+  envelope, a binding is one generic call. The conformance and binding tests check the mapping.
+- **Running code from a VFS file** (`RunModule` on `/workspace/main.mjs`): needs no protocol change,
+  but guests would see, and could race on, the file.
+- **A runner in Rust (xtask) on the core type**: one language, but it would skip the public API it
+  is meant to measure, and the Rust document readers are much weaker than Python's.
+
+## Consequences
+- The bindings stay thin. A new operation is a match arm in `envelope.rs` and a method in each
+  wrapper.
+- A run holds the sandbox: a second call from another thread waits. Concurrent runs per sandbox
+  (`limits.max_concurrent_execs`) need more than one worker.
+- Imported guest modules are cached for the life of the worker, as in a REPL. Code that edits a
+  module and imports it again sees the old one until the worker restarts.
+- The runner installs from the real registries, so it isn't hermetic yet. It runs locally
+  (`pnpm workloads:run`) and isn't a CI gate. A gate needs pinned package versions or a package
+  cache.
+- Running the corpus through the Node binding too, and classifying guest failures into documented
+  errors (`process_spawn_denied`, `listen_denied`, `native_addon`), come with the shell and the
+  policy engine.

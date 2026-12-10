@@ -1,0 +1,449 @@
+//! The public API's core (`trapezium_core::sandbox`) end to end: a real worker (locked down on
+//! Linux), host-side files, runs in every language, installs from the fixture registry, limits.
+//! Python tests need Pyodide (`pnpm pyodide:fetch` or `TRZ_PYODIDE_DIR`) and are skipped without.
+
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde_json::json;
+use trapezium_core::config;
+use trapezium_core::envelope;
+use trapezium_core::sandbox::{ErrorCode, FileKind, Language, Runtime, Sandbox};
+use trapezium_pkg::HttpFetch;
+use trapezium_testkit::registry::FixtureRegistry;
+
+fn pyodide_dir() -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var("TRZ_PYODIDE_DIR") {
+        return Some(dir.into());
+    }
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pyodide/314.0.8");
+    if dir.join("pyodide.asm.wasm").exists() {
+        Some(dir)
+    } else {
+        eprintln!("skipped: run `pnpm pyodide:fetch` (or set TRZ_PYODIDE_DIR)");
+        None
+    }
+}
+
+fn runtime(pyodide: Option<PathBuf>) -> Runtime {
+    Runtime {
+        worker: env!("CARGO_BIN_EXE_trapezium-worker").into(),
+        pyodide,
+    }
+}
+
+/// Options for this host: OS lockdown is required on Linux, where it exists.
+fn options(extra: serde_json::Value) -> config::Config {
+    let mut options = json!({ "deterministic": true });
+    if !cfg!(target_os = "linux") {
+        options["isolation"] = json!({ "minimum": "process" });
+    }
+    merge(&mut options, extra);
+    config::resolve(&options.to_string()).unwrap()
+}
+
+fn merge(into: &mut serde_json::Value, from: serde_json::Value) {
+    match (into, from) {
+        (serde_json::Value::Object(a), serde_json::Value::Object(b)) => {
+            for (k, v) in b {
+                merge(a.entry(k).or_insert(serde_json::Value::Null), v);
+            }
+        }
+        (slot, v) => *slot = v,
+    }
+}
+
+fn sandbox(extra: serde_json::Value) -> Sandbox {
+    Sandbox::new(options(extra), runtime(pyodide_dir())).unwrap()
+}
+
+#[test]
+fn files_go_in_and_out_through_the_host() {
+    let mut sb = sandbox(json!({}));
+    sb.fs_write("data/in.txt", b"hello".to_vec()).unwrap();
+    assert_eq!(sb.fs_read("/workspace/data/in.txt").unwrap(), b"hello");
+    assert!(sb.fs_exists("data").unwrap());
+    let info = sb.fs_stat("data/in.txt").unwrap();
+    assert_eq!((info.kind, info.size), (FileKind::File, 5));
+    // Deterministic sandboxes stamp a fixed time.
+    assert_eq!(info.modified_ms, 946_684_800_000);
+
+    sb.fs_mkdir("out/deep").unwrap();
+    sb.fs_rename("data/in.txt", "out/deep/moved.txt").unwrap();
+    let list = sb.fs_list("out/deep").unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!((list[0].name.as_str(), list[0].size), ("moved.txt", 5));
+
+    let err = sb.fs_remove("out", false).unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotEmpty);
+    sb.fs_remove("out", true).unwrap();
+    assert!(!sb.fs_exists("out").unwrap());
+    let err = sb.fs_read("nope.txt").unwrap_err();
+    assert_eq!(
+        (err.code, err.path.as_str()),
+        (ErrorCode::NotFound, "/workspace/nope.txt")
+    );
+}
+
+#[test]
+fn javascript_and_typescript_run_as_modules_in_the_workspace() {
+    let mut sb = sandbox(json!({}));
+    sb.fs_write("lib.mjs", b"export const n = 41;".to_vec())
+        .unwrap();
+    let out = sb
+        .run(
+            Language::Javascript,
+            r#"import { n } from "./lib.mjs";
+import { writeFileSync } from "node:fs";
+writeFileSync("out.txt", String(n + 1));
+await Promise.resolve();
+console.log("done", process.cwd());"#,
+        )
+        .unwrap();
+    assert_eq!(
+        (out.exit_code, out.stdout.as_str()),
+        (0, "done /workspace\n"),
+        "{}",
+        out.stderr
+    );
+    assert_eq!(sb.fs_read("out.txt").unwrap(), b"42");
+
+    let out = sb
+        .run(
+            Language::Typescript,
+            "const xs: number[] = [1, 2];\nconsole.log(xs.length as number);",
+        )
+        .unwrap();
+    assert_eq!(
+        (out.exit_code, out.stdout.as_str()),
+        (0, "2\n"),
+        "{}",
+        out.stderr
+    );
+
+    // Guest errors are exit codes with the error on stderr, not API errors.
+    let out = sb
+        .run(Language::Javascript, "throw new Error('boom')")
+        .unwrap();
+    assert_eq!(out.exit_code, 1);
+    assert!(out.stderr.contains("boom"), "{}", out.stderr);
+    let out = sb.run(Language::Typescript, "const = ;").unwrap();
+    assert_eq!(out.exit_code, 1);
+    assert!(!out.stderr.is_empty());
+}
+
+#[test]
+fn installs_npm_packages_from_the_registry() {
+    let registry = FixtureRegistry::start().unwrap();
+    let config = options(json!({ "packages": { "registries": {
+        "npm": registry.npm_url(), "pypi": registry.pypi_url() } } }));
+    let mut sb = Sandbox::with_fetch(config, runtime(None), Arc::new(HttpFetch::new())).unwrap();
+    let installed = sb.install(&["@fixture/greet".into()], &[]).unwrap();
+    assert!(
+        installed
+            .iter()
+            .any(|p| p.ecosystem == "npm" && p.name == "@fixture/greet")
+    );
+    let out = sb
+        .run(
+            Language::Typescript,
+            r#"import greet from "@fixture/greet"; console.log(greet("ts"));"#,
+        )
+        .unwrap();
+    assert_eq!(out.stdout, "hello,       ts\n", "{}", out.stderr);
+
+    let err = sb.install(&[], &["fixture-native".into()]).unwrap_err();
+    assert_eq!(err.code, ErrorCode::NoCompatibleWheel);
+    let err = sb.install(&["fixture-missing".into()], &[]).unwrap_err();
+    assert_eq!(err.code, ErrorCode::InstallFailed, "{err}");
+}
+
+#[test]
+fn installs_can_be_turned_off() {
+    let mut sb = sandbox(json!({ "packages": { "install": false } }));
+    let err = sb.install(&["zod".into()], &[]).unwrap_err();
+    assert_eq!(err.code, ErrorCode::InstallDisabled);
+}
+
+#[test]
+fn a_run_past_the_time_limit_is_stopped_and_files_survive() {
+    let mut sb = sandbox(json!({ "limits": { "timeout_s": 1 } }));
+    sb.fs_write("kept.txt", b"still here".to_vec()).unwrap();
+    let err = sb.run(Language::Javascript, "for (;;) {}").unwrap_err();
+    assert_eq!(err.code, ErrorCode::Timeout);
+    // A fresh worker over the same files.
+    let out = sb
+        .run(
+            Language::Javascript,
+            r#"import { readFileSync } from "node:fs"; console.log(readFileSync("kept.txt", "utf8"));"#,
+        )
+        .unwrap();
+    assert_eq!(out.stdout, "still here\n", "{}", out.stderr);
+}
+
+#[test]
+fn output_is_capped() {
+    let mut sb = sandbox(json!({ "limits": { "output_bytes": 10 } }));
+    let out = sb
+        .run(Language::Javascript, "console.log('x'.repeat(100))")
+        .unwrap();
+    assert!(
+        out.stdout
+            .starts_with("xxxxxxxxxx\n[trapezium: output truncated, 91 more bytes]"),
+        "{}",
+        out.stdout
+    );
+}
+
+#[test]
+fn closed_sandboxes_refuse_calls() {
+    let mut sb = sandbox(json!({}));
+    sb.close();
+    sb.close();
+    assert_eq!(sb.fs_read("x").unwrap_err().code, ErrorCode::Closed);
+    assert_eq!(
+        sb.run(Language::Javascript, "1").unwrap_err().code,
+        ErrorCode::Closed
+    );
+}
+
+#[test]
+fn disabled_runtimes_and_unsupported_options_are_errors() {
+    let mut sb = sandbox(json!({ "runtimes": { "javascript": { "enabled": false } } }));
+    let err = sb.run(Language::Typescript, "1").unwrap_err();
+    assert_eq!(err.code, ErrorCode::RuntimeDisabled);
+
+    let err = Sandbox::new(
+        options(json!({ "network": { "mode": "on" } })),
+        runtime(None),
+    )
+    .unwrap_err();
+    assert_eq!(
+        (err.code, err.path.as_str()),
+        (ErrorCode::UnsupportedOption, "network.mode")
+    );
+}
+
+#[test]
+fn python_without_its_runtime_is_a_clear_error() {
+    let mut sb = Sandbox::new(options(json!({})), runtime(None)).unwrap();
+    let err = sb.run(Language::Python, "print(1)").unwrap_err();
+    assert_eq!(err.code, ErrorCode::RuntimeNotFound);
+}
+
+#[test]
+fn python_keeps_state_and_shares_files_with_javascript() {
+    if pyodide_dir().is_none() {
+        return;
+    }
+    let mut sb = sandbox(json!({}));
+    sb.fs_write("in.csv", b"a,b\n1,2\n".to_vec()).unwrap();
+    let out = sb
+        .run(
+            Language::Python,
+            "import csv\nrows = list(csv.DictReader(open('in.csv')))\ntotal = int(rows[0]['a']) + int(rows[0]['b'])",
+        )
+        .unwrap();
+    assert_eq!(out.exit_code, 0, "{}", out.stderr);
+    let out = sb
+        .run(
+            Language::Python,
+            "import os\nprint(total, os.getcwd())\nopen('/tmp/t.txt', 'w').write(str(total))\nopen('py.txt', 'w').write('from python')",
+        )
+        .unwrap();
+    assert_eq!(
+        (out.exit_code, out.stdout.as_str()),
+        (0, "3 /workspace\n"),
+        "{}",
+        out.stderr
+    );
+    assert_eq!(sb.fs_read("/tmp/t.txt").unwrap(), b"3");
+    let out = sb
+        .run(
+            Language::Javascript,
+            r#"import { readFileSync } from "node:fs"; console.log(readFileSync("py.txt", "utf8"));"#,
+        )
+        .unwrap();
+    assert_eq!(out.stdout, "from python\n", "{}", out.stderr);
+
+    // Exceptions are tracebacks on stderr without the sandbox's own frames; sys.exit sets the code.
+    let out = sb
+        .run(
+            Language::Python,
+            "def f():\n    raise ValueError('bad')\nf()",
+        )
+        .unwrap();
+    assert_eq!(out.exit_code, 1);
+    assert!(out.stderr.starts_with("Traceback"), "{}", out.stderr);
+    assert!(out.stderr.contains("ValueError: bad"), "{}", out.stderr);
+    assert!(!out.stderr.contains("_trapezium"), "{}", out.stderr);
+    let out = sb.run(Language::Python, "import sys\nsys.exit(3)").unwrap();
+    assert_eq!(out.exit_code, 3);
+    let out = sb
+        .run(
+            Language::Python,
+            "import asyncio\nawait asyncio.sleep(0)\nprint('awaited')",
+        )
+        .unwrap();
+    assert_eq!(out.stdout, "awaited\n", "{}", out.stderr);
+}
+
+#[test]
+fn python_imports_wheels_installed_after_it_started() {
+    if pyodide_dir().is_none() {
+        return;
+    }
+    let registry = FixtureRegistry::start().unwrap();
+    let config = options(json!({ "packages": { "registries": {
+        "npm": registry.npm_url(), "pypi": registry.pypi_url() } } }));
+    let mut sb =
+        Sandbox::with_fetch(config, runtime(pyodide_dir()), Arc::new(HttpFetch::new())).unwrap();
+    let out = sb.run(Language::Python, "print('started')").unwrap();
+    assert_eq!(out.exit_code, 0, "{}", out.stderr);
+    sb.install(&[], &["fixture-greet".into()]).unwrap();
+    let out = sb
+        .run(
+            Language::Python,
+            "import fixture_greet\nprint(fixture_greet.greet('py'))",
+        )
+        .unwrap();
+    assert_eq!(out.stdout, "hello,       py\n", "{}", out.stderr);
+}
+
+#[test]
+fn the_envelope_drives_a_sandbox_with_json() {
+    let mut options = json!({ "deterministic": true });
+    if !cfg!(target_os = "linux") {
+        options["isolation"] = json!({ "minimum": "process" });
+    }
+    let err = envelope::sandbox_create(r#"{"limits": {"timeout": 1}}"#, None).unwrap_err();
+    let err: serde_json::Value = serde_json::from_str(&err).unwrap();
+    assert_eq!(err["error"]["kind"], "config");
+    assert_eq!(err["error"]["code"], "unknown_key");
+
+    let mut sb = Sandbox::new(
+        config::resolve(&options.to_string()).unwrap(),
+        runtime(None),
+    )
+    .unwrap();
+    let call = |sb: &mut Sandbox, op: &str, args: serde_json::Value, data: &[u8]| {
+        let out = envelope::sandbox_call(sb, op, &args.to_string(), data.to_vec());
+        (
+            serde_json::from_str::<serde_json::Value>(&out.json).unwrap(),
+            out.data,
+        )
+    };
+    let (ok, _) = call(&mut sb, "fs.write", json!({ "path": "a.txt" }), b"hi");
+    assert_eq!(ok, json!({ "ok": null }));
+    let (ok, data) = call(&mut sb, "fs.read", json!({ "path": "a.txt" }), b"");
+    assert_eq!((ok, data.as_slice()), (json!({ "ok": null }), &b"hi"[..]));
+    let (ok, _) = call(&mut sb, "fs.list", json!({ "path": "/workspace" }), b"");
+    assert_eq!(
+        ok["ok"],
+        json!([{ "name": "a.txt", "kind": "file", "size": 2 }])
+    );
+    let (ok, _) = call(
+        &mut sb,
+        "run",
+        json!({ "language": "javascript", "code": "console.log(1)" }),
+        b"",
+    );
+    assert_eq!(ok["ok"]["stdout"], "1\n");
+    assert_eq!(ok["ok"]["exit_code"], 0);
+    let (ok, _) = call(&mut sb, "info", json!({}), b"");
+    assert_eq!(ok["ok"]["config"]["deterministic"], true);
+    assert!(ok["ok"]["lockdown"].is_object());
+
+    let (err, _) = call(&mut sb, "fs.stat", json!({ "path": "missing" }), b"");
+    assert_eq!(err["error"]["kind"], "sandbox");
+    assert_eq!(err["error"]["code"], "not_found");
+    let (err, _) = call(&mut sb, "fs.stat", json!({ "file": "x" }), b"");
+    assert_eq!(err["error"]["code"], "invalid_request");
+    let (err, _) = call(&mut sb, "explode", json!({}), b"");
+    assert_eq!(err["error"]["code"], "invalid_request");
+    let (ok, _) = call(&mut sb, "close", json!({}), b"");
+    assert_eq!(ok, json!({ "ok": null }));
+    let (err, _) = call(&mut sb, "fs.exists", json!({ "path": "a.txt" }), b"");
+    assert_eq!(err["error"]["code"], "closed");
+}
+
+#[test]
+fn a_handle_finds_the_runtime_in_its_package_and_runs_every_operation() {
+    // A package directory laid out as a published one: runtime/trapezium-worker.
+    let package = std::env::temp_dir().join(format!("trz-package-{}", std::process::id()));
+    std::fs::create_dir_all(package.join("runtime")).unwrap();
+    let worker = package
+        .join("runtime")
+        .join(trapezium_core::sandbox::WORKER_BINARY);
+    std::fs::copy(env!("CARGO_BIN_EXE_trapezium-worker"), &worker).unwrap();
+
+    let handle = envelope::Handle::default();
+    let call = |op: &str, args: serde_json::Value, data: &[u8]| {
+        let out = handle.call(op, &args.to_string(), data.to_vec());
+        serde_json::from_str::<serde_json::Value>(&out.json).unwrap()
+    };
+    // Calls before a successful open are refused.
+    assert_eq!(
+        call("fs.exists", json!({ "path": "x" }), b"")["error"]["code"],
+        "closed"
+    );
+    let bad = handle.open(r#"{"network": {"mode": "on"}}"#, package.to_str());
+    assert!(bad.contains("unsupported_option"), "{bad}");
+
+    let mut options = json!({ "deterministic": true, "packages": { "install": false } });
+    if !cfg!(target_os = "linux") {
+        options["isolation"] = json!({ "minimum": "process" });
+    }
+    assert_eq!(
+        handle.open(&options.to_string(), package.to_str()),
+        r#"{"ok":null}"#
+    );
+    assert_eq!(
+        call("fs.mkdir", json!({ "path": "d/e" }), b""),
+        json!({ "ok": null })
+    );
+    assert_eq!(
+        call("fs.write", json!({ "path": "d/e/f.txt" }), b"abc"),
+        json!({ "ok": null })
+    );
+    assert_eq!(
+        call("fs.stat", json!({ "path": "d/e/f.txt" }), b"")["ok"],
+        json!({ "kind": "file", "size": 3, "modified_ms": 946_684_800_000_u64 })
+    );
+    assert_eq!(
+        call(
+            "fs.rename",
+            json!({ "from": "d/e/f.txt", "to": "g.txt" }),
+            b""
+        ),
+        json!({ "ok": null })
+    );
+    assert_eq!(
+        call("fs.exists", json!({ "path": "g.txt" }), b"")["ok"],
+        true
+    );
+    assert_eq!(
+        call("fs.remove", json!({ "path": "d", "recursive": true }), b""),
+        json!({ "ok": null })
+    );
+    assert_eq!(
+        call(
+            "run",
+            json!({ "language": "typescript", "code": "const n: number = 1; console.log(n)" }),
+            b""
+        )["ok"]["stdout"],
+        "1\n"
+    );
+    assert_eq!(
+        call("install", json!({ "npm": ["zod"] }), b"")["error"]["code"],
+        "install_disabled"
+    );
+    assert_eq!(
+        call("run", json!({ "language": "cobol", "code": "" }), b"")["error"]["code"],
+        "invalid_request"
+    );
+    assert_eq!(call("close", json!({}), b""), json!({ "ok": null }));
+    std::fs::remove_dir_all(&package).unwrap();
+}

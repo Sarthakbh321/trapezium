@@ -54,6 +54,8 @@ description: Phases, each gated by the tests that prove its requirements.
 | Item | Status |
 |---|---|
 | Guest writes ([ADR 0010](/docs/decisions/0010-guest-writes)): VFS write operations with limits and modification times, IPC protocol 3, Node `fs` writes, writable Pyodide mounts (`/workspace`, `/tmp`) | Done. 10 workloads moved to `supported` (19 of 64). `host_calls` fuzz target |
+| Public `Sandbox` API ([ADR 0011](/docs/decisions/0011-public-sandbox-api)) in both bindings: `run_python` / `run_js` / `run_ts`, `install`, `sb.fs` (read, write, list, stat, exists, mkdir, remove, rename), `info`, `close`. Time and output limits, worker restart over the same files, `unsupported_option` for options not implemented yet. IPC protocol 4 (`RunCode`) | Done. Streaming reads, tar import/export and async Python come later |
+| Workload runner (`pnpm workloads:run`): the corpus through the Python API, outputs re-read by independent readers | Done. All 19 `supported` pass. Local only: installs use the real registries, so the CI gate waits for pinned versions or a package cache |
 
 ## Node API layer
 
@@ -84,7 +86,8 @@ output, files produced), tags, and an expectation:
 - `gap: [...]`, naming the missing capabilities (`guest-writes`, `shell`, `pyodide-packages`…).
 
 The full format and the gap list are in `tests/workloads/README.md`. `cargo test` validates the
-corpus; `pnpm workloads` also prints the support summary.
+corpus; `pnpm workloads` also prints the support summary; `pnpm workloads:run` runs it
+([ADR 0011](/docs/decisions/0011-public-sandbox-api)).
 
 **Categories:**
 

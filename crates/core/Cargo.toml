@@ -21,6 +21,7 @@ swc_common = "28"
 swc_ts_fast_strip = "61.0.0"
 thiserror = "2.0.21"
 trapezium-ipc = { version = "0.0.0", path = "../ipc" }
+trapezium-pkg = { version = "0.0.0", path = "../pkg" }
 trapezium-vfs = { version = "0.0.0", path = "../vfs" }
 
 [dev-dependencies]

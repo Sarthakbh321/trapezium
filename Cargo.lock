@@ -3033,6 +3033,7 @@ dependencies = [
  "swc_ts_fast_strip",
  "thiserror 2.0.21",
  "trapezium-ipc",
+ "trapezium-pkg",
  "trapezium-vfs",
 ]
 

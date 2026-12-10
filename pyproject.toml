@@ -13,7 +13,7 @@ extend-exclude = ["bindings/python/python/trapezium/_config_types.py", "tests/fi
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "PT"]
 
 [tool.pyright]
-include = ["bindings/python/python", "bindings/python/tests"]
+include = ["bindings/python/python", "bindings/python/tests", "scripts"]
 typeCheckingMode = "strict"
 pythonVersion = "3.10"
 
@@ -33,10 +33,14 @@ skip_covered = false
 [dependency-groups]
 dev = [
     "maturin>=1.16.0",
+    "openpyxl>=3.1.5",
     "pip-audit>=2.10.1",
+    "pypdf>=7.3.1",
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    "python-docx>=1.2.0",
+    "python-pptx>=1.0.2",
     "ruff>=0.17.6",
     "zizmor>=1.30.1",
 ]

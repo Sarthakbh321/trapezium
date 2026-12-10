@@ -50,6 +50,13 @@ struct PypiFixture {
     summary: String,
     requires_python: String,
     requires_dist: Vec<String>,
+    /// Wheel tag. Default `py3-none-any` (pure Python); a platform tag makes a native-only package.
+    #[serde(default = "pure_tag")]
+    tag: String,
+}
+
+fn pure_tag() -> String {
+    "py3-none-any".to_owned()
 }
 
 /// Pack every fixture under `dir` (normally [`super::fixtures_dir`]), sorted by ecosystem, name
@@ -182,8 +189,12 @@ fn pack_pypi(dir: &Path) -> io::Result<Artifact> {
     entries.push((format!("{dist_info}/METADATA"), meta.into_bytes()));
     entries.push((
         format!("{dist_info}/WHEEL"),
-        b"Wheel-Version: 1.0\nGenerator: trapezium-testkit\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
-            .to_vec(),
+        format!(
+            "Wheel-Version: 1.0\nGenerator: trapezium-testkit\nRoot-Is-Purelib: {}\nTag: {}\n",
+            fixture.tag == pure_tag(),
+            fixture.tag
+        )
+        .into_bytes(),
     ));
 
     let mut record = String::new();
@@ -207,7 +218,7 @@ fn pack_pypi(dir: &Path) -> io::Result<Artifact> {
     }
     let bytes = zip.finish().map_err(io::Error::other)?.into_inner();
 
-    let filename = format!("{dist}-{}-py3-none-any.whl", fixture.version);
+    let filename = format!("{dist}-{}-{}.whl", fixture.version, fixture.tag);
     Ok(artifact(
         Ecosystem::Pypi,
         fixture.name,

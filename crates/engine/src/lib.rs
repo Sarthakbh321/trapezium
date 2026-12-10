@@ -44,6 +44,7 @@ pub enum EngineError {
 pub struct Engine {
     runtime: JsRuntime,
     tokio: tokio::runtime::Runtime,
+    code_modules: loader::CodeModules,
 }
 
 impl std::fmt::Debug for Engine {
@@ -121,10 +122,12 @@ impl Engine {
             .build()?;
         // V8 posts delayed tasks (e.g. WebAssembly tier-up) through the tokio runtime it was created in.
         let _guard = tokio.enter();
+        let code_modules = loader::CodeModules::default();
         let runtime = JsRuntime::new(RuntimeOptions {
             module_loader: Some(Rc::new(loader::Loader::new(
                 Rc::clone(&assets),
                 Rc::clone(&calls),
+                Rc::clone(&code_modules),
             ))),
             extensions: vec![Extension {
                 esm_files: Cow::Borrowed(&BOOTSTRAP),
@@ -132,7 +135,11 @@ impl Engine {
             }],
             ..Default::default()
         });
-        Ok(Self { runtime, tokio })
+        Ok(Self {
+            runtime,
+            tokio,
+            code_modules,
+        })
     }
 
     /// Evaluate a classic script. If it returns a promise, drive the event loop until it settles.
@@ -182,6 +189,34 @@ impl Engine {
         self.tokio
             .block_on(async {
                 let id = runtime.load_main_es_module(&specifier).await?;
+                let evaluated = runtime.mod_evaluate(id);
+                runtime
+                    .run_event_loop(PollEventLoopOptions::default())
+                    .await?;
+                evaluated.await
+            })
+            .map_err(|e| EngineError::Js(e.to_string()))
+    }
+
+    /// Run `code` (JavaScript, ESM) as a module named `path`, and drive the event loop until it and
+    /// everything it scheduled has finished. Its imports resolve from `path`'s directory; nothing is
+    /// read from the VFS for `path` itself. Unlike [`Engine::run_module`] this can be called any
+    /// number of times, each with a new `path`.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::Js`] if the code or its imports can't be loaded or compiled, or it throws.
+    pub fn run_code(&mut self, path: &str, code: String) -> Result<(), EngineError> {
+        let _guard = self.tokio.enter();
+        let specifier = ModuleSpecifier::from_file_path(path)
+            .map_err(|()| EngineError::Js(format!("not an absolute path: {path}")))?;
+        self.code_modules.borrow_mut().insert(specifier.clone());
+        let runtime = &mut self.runtime;
+        self.tokio
+            .block_on(async {
+                let id = runtime
+                    .load_side_es_module_from_code(&specifier, code)
+                    .await?;
                 let evaluated = runtime.mod_evaluate(id);
                 runtime
                     .run_event_loop(PollEventLoopOptions::default())

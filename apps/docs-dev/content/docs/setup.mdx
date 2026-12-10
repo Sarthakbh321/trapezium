@@ -92,10 +92,11 @@ Both bindings pass JSON to `trapezium_core::envelope`, so behaviour lives in Rus
 
 ## Terminal output
 
-Repo commands (`pnpm gen`, `pnpm workloads`, `pnpm size`, `pnpm pyodide:fetch`, `pnpm fuzz`,
-`scripts/kind-lockdown.sh`) print headings, aligned tables and ✓ / ! / ✗ status lines. They share
-helpers: `xtask/src/ui.rs` (Rust, tables via `comfy-table`), `scripts/lib/ui.sh` (shell) and
-`scripts/lib/ui.mjs` (Node, `util.styleText`).
+Repo commands (`pnpm gen`, `pnpm workloads`, `pnpm workloads:run`, `pnpm size`,
+`pnpm pyodide:fetch`, `pnpm fuzz`, `scripts/kind-lockdown.sh`) print headings, aligned tables and
+✓ / ! / ✗ status lines. They share helpers: `xtask/src/ui.rs` (Rust, tables via `comfy-table`),
+`scripts/lib/ui.sh` (shell), `scripts/lib/ui.mjs` (Node, `util.styleText`) and `scripts/lib/ui.py`
+(Python).
 
 | Situation | Colour |
 |---|---|

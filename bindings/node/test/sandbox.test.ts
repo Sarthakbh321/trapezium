@@ -1,0 +1,108 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ConfigError, Sandbox, SandboxError, type SandboxOptions } from "../src/index.ts";
+import { packageDir } from "../src/native.ts";
+
+// OS lockdown is required where it exists (Linux); elsewhere the tests accept a plain process.
+const host: SandboxOptions =
+  process.platform === "linux"
+    ? { deterministic: true }
+    : { deterministic: true, isolation: { minimum: "process" } };
+const havePython = existsSync(join(packageDir, "runtime", "pyodide", "pyodide.asm.wasm"));
+
+describe("Sandbox", () => {
+  let sb: Sandbox;
+  beforeAll(async () => {
+    sb = await Sandbox.create(host);
+  });
+  afterAll(async () => {
+    await sb.close();
+  });
+
+  it("moves files in and out", async () => {
+    await sb.fs.write("data/in.txt", "hello");
+    await sb.fs.write("/workspace/data/raw.bin", new Uint8Array([0, 255]));
+    expect(await sb.fs.readText("/workspace/data/in.txt")).toBe("hello");
+    expect([...(await sb.fs.read("data/raw.bin"))]).toEqual([0, 255]);
+    expect(await sb.fs.list("data")).toEqual([
+      { name: "in.txt", kind: "file", size: 5 },
+      { name: "raw.bin", kind: "file", size: 2 },
+    ]);
+    expect(await sb.fs.stat("data/in.txt")).toEqual({
+      kind: "file",
+      size: 5,
+      modifiedMs: 946_684_800_000,
+    });
+    await sb.fs.mkdir("out/deep");
+    await sb.fs.rename("data/in.txt", "out/deep/in.txt");
+    expect(await sb.fs.exists("data/in.txt")).toBe(false);
+    await sb.fs.remove("out", { recursive: true });
+    expect((await sb.fs.list()).map((e) => e.name)).toEqual(["data"]);
+  });
+
+  it("throws typed errors with a code and path", async () => {
+    const err = await sb.fs.read("missing.txt").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SandboxError);
+    expect(err).toMatchObject({ code: "not_found", path: "/workspace/missing.txt" });
+  });
+
+  it("runs JavaScript and TypeScript as modules that share the files", async () => {
+    await sb.fs.write("lib.mjs", "export const n = 41;");
+    const js = await sb.runJs(
+      'import { n } from "./lib.mjs";\nimport { writeFileSync } from "node:fs";\nwriteFileSync("n.txt", String(n + 1));\nconsole.log("ok");',
+    );
+    expect(js).toMatchObject({ stdout: "ok\n", exitCode: 0 });
+    expect(await sb.fs.readText("n.txt")).toBe("42");
+    const ts = await sb.runTs("const xs: number[] = [1, 2, 3];\nconsole.log(xs.length);");
+    expect(ts).toMatchObject({ stdout: "3\n", stderr: "", exitCode: 0 });
+    expect(ts.durationMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("reports guest errors as an exit code", async () => {
+    const r = await sb.runJs("throw new Error('boom')");
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("boom");
+  });
+
+  it.runIf(havePython)("runs Python with state between runs", async () => {
+    await sb.fs.write("nums.txt", "1\n2\n3\n");
+    expect((await sb.runPython("total = sum(int(x) for x in open('nums.txt'))")).exitCode).toBe(0);
+    const r = await sb.runPython("print(total)\nopen('total.txt', 'w').write(str(total))");
+    expect(r).toMatchObject({ stdout: "6\n", exitCode: 0 });
+    expect(await sb.fs.readText("total.txt")).toBe("6");
+    const bad = await sb.runPython("import sys\nsys.exit(4)");
+    expect(bad.exitCode).toBe(4);
+  });
+
+  it("reports what it is running under", async () => {
+    const { config, lockdown } = await sb.info();
+    expect(config.deterministic).toBe(true);
+    expect(typeof lockdown.platform).toBe("string");
+  });
+});
+
+describe("Sandbox.create", () => {
+  it("rejects bad options with a ConfigError", async () => {
+    // @ts-expect-error: unknown keys are rejected by the types too.
+    const err = await Sandbox.create({ ...host, limits: { timeout: 1 } }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConfigError);
+    expect(err).toMatchObject({ code: "unknown_key", path: "limits.timeout" });
+  });
+
+  it("refuses options it can't honour yet", async () => {
+    const err = await Sandbox.create({ ...host, network: { mode: "on" } }).catch((e: unknown) => e);
+    expect(err).toMatchObject({
+      name: "SandboxError",
+      code: "unsupported_option",
+      path: "network.mode",
+    });
+  });
+
+  it("refuses installs when they are off, and calls after close", async () => {
+    await using sb = await Sandbox.create({ ...host, packages: { install: false } });
+    await expect(sb.install({ npm: ["zod"] })).rejects.toMatchObject({ code: "install_disabled" });
+    await sb.close();
+    await expect(sb.fs.exists("x")).rejects.toMatchObject({ code: "closed" });
+  });
+});

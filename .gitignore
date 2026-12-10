@@ -15,6 +15,9 @@ bindings/node/native/
 bindings/python/python/trapezium/*.so
 bindings/python/python/trapezium/*.pyd
 bindings/python/python/trapezium/*.dylib
+# The development runtime (links made by scripts/link-runtime.mjs)
+bindings/node/runtime/
+bindings/python/python/trapezium/runtime/
 
 # Python
 .venv/

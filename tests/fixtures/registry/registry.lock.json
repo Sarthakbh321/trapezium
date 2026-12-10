@@ -42,6 +42,14 @@
     },
     {
       "ecosystem": "pypi",
+      "file": "fixture_native-1.0.0-cp314-cp314-manylinux_2_17_x86_64.whl",
+      "integrity": "sha512-yhC6NMBByEYcko2h4IVUlNYZ8OpdEiSZ3nHYlFmZ6ddw09R/9WFmqe6ggw9r+cKMJLQ+LNOhZPeqVQyCgwV3RA==",
+      "name": "fixture-native",
+      "sha256": "16d42bda5fcf558d7e83b2f6cc622e1ac770cfffe8d0ef5062d5f77e75b4f467",
+      "version": "1.0.0"
+    },
+    {
+      "ecosystem": "pypi",
       "file": "fixture_pad-1.0.0-py3-none-any.whl",
       "integrity": "sha512-eExgMIo5N1ERNuhjN63Ky+DMZfyxHsdAJz9lNSlDhXb8t2e/9SbA3HQ3b4nAMDslpWKJyOW/YFtDsOLZFfvMPw==",
       "name": "fixture-pad",

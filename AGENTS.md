@@ -20,7 +20,7 @@ or Node. No containers, VMs or services. It must **just work**
 - **Generated files** (`schema/`, `**/generated/`, `_config_types.py`, `registry.lock.json`) come from
   `cargo xtask gen`. Don't edit them by hand.
 - **Terminal output:** repo scripts and xtask print through the shared helpers (`xtask/src/ui.rs`,
-  `scripts/lib/ui.sh`, `scripts/lib/ui.mjs`): headings, aligned tables, ✓ / ! / ✗ status lines,
+  `scripts/lib/ui.sh`, `scripts/lib/ui.mjs`, `scripts/lib/ui.py`): headings, aligned tables, ✓ / ! / ✗ status lines,
   colour only on a terminal (`NO_COLOR` off, `FORCE_COLOR` / `CLICOLOR_FORCE` on). Machine-readable
   output (Markdown summaries, JSON) stays plain.
 
@@ -31,7 +31,7 @@ Run from the repo root with Node from `.nvmrc` (`nvm use`).
 | Command                            | What it does                                                                                 |
 | ---------------------------------- | -------------------------------------------------------------------------------------------- |
 | `pnpm install`                     | Install JS dependencies and git hooks (`uv sync` happens in `build:native`)                  |
-| `pnpm build:native`                | Build the Node addon (debug) and install the Python extension into `.venv`                   |
+| `pnpm build:native`                | Build the Node addon and worker (debug), link the runtime, install the Python extension      |
 | `pnpm check`                       | `build:native`, then biome, typecheck, Node tests, ruff + pyright + pytest, both docs builds |
 | `pnpm check:rust`                  | `cargo fmt --check`, clippy `-D warnings`, `cargo test`, generated-file drift check          |
 | `pnpm test:conformance`            | The shared conformance cases through Rust, Node and Python                                   |
@@ -42,6 +42,7 @@ Run from the repo root with Node from `.nvmrc` (`nvm use`).
 | `pnpm fuzz <target>`               | Fuzz a target for 60 s (`FUZZ_RUNS=N` = deterministic PR mode). See `fuzz/README.md`         |
 | `pnpm gen`                         | Regenerate schema, config types and the fixture registry lock (`cargo xtask gen`)            |
 | `pnpm workloads`                   | Validate the workload corpus (`tests/workloads`) and print the support summary               |
+| `pnpm workloads:run [--all] [id]`  | Run the corpus through the Python API (needs Pyodide and the network for installs)           |
 | `pnpm security`                    | gitleaks, `pnpm audit`, `cargo deny`, pip-audit, actionlint, zizmor                          |
 | `pnpm format`                      | Format everything (biome, rustfmt, ruff). `format:check` only checks                         |
 | `pnpm fix`                         | Format, then auto-fix lint (biome, rustfmt, ruff)                                            |

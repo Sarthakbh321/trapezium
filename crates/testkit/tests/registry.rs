@@ -168,7 +168,7 @@ fn pypi_json_index_and_wheel() {
         .iter()
         .map(|p| p["name"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(names, ["fixture-greet", "fixture-pad"]);
+    assert_eq!(names, ["fixture-greet", "fixture-native", "fixture-pad"]);
 
     // Non-normalized project names resolve too (PEP 503).
     let page = request(

@@ -1,0 +1,8 @@
+{
+  "name": "fixture-native",
+  "version": "1.0.0",
+  "summary": "Test fixture: a package with only a native (CPython, Linux) wheel.",
+  "requires_python": ">=3.10",
+  "requires_dist": [],
+  "tag": "cp314-cp314-manylinux_2_17_x86_64"
+}

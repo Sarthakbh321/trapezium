@@ -265,3 +265,64 @@ export function mountVfs(pyodide, mountpoint, root = mountpoint, { readOnly = fa
   FS.mkdirTree(mountpoint);
   FS.mount(vfsEmscriptenFs(FS, ERRNO_CODES, { readOnly }), { root }, mountpoint);
 }
+
+// The sandbox's Python: one interpreter per worker, started on first use (`Sandbox` in the core).
+let python = null;
+
+// Runs guest code in `__main__` (so names persist between runs, like a notebook) with top-level
+// `await`, and turns the outcome into an exit code: `sys.exit(n)` gives `n`, an uncaught exception
+// prints its traceback (without our frames) to stderr and gives 1.
+const RUNNER = `
+import sys, traceback, __main__
+from pyodide.code import eval_code_async
+
+FILENAME = "<sandbox>"
+
+def _exit_code(e):
+    if e.code is None:
+        return 0
+    if isinstance(e.code, int):
+        return e.code
+    print(e.code, file=sys.stderr)
+    return 1
+
+async def run(code):
+    try:
+        await eval_code_async(code, __main__.__dict__, filename=FILENAME)
+        return 0
+    except SystemExit as e:
+        return _exit_code(e)
+    except BaseException as e:
+        tb = e.__traceback__
+        while tb is not None and tb.tb_frame.f_code.co_filename != FILENAME:
+            tb = tb.tb_next
+        traceback.print_exception(type(e), e, tb)
+        return 1
+    finally:
+        sys.stdout.flush()
+        sys.stderr.flush()
+`;
+
+// Start Pyodide with the VFS mounted: `writable` directories read-write, `sitePackages` read-only
+// and on `sys.path`, the working directory `cwd`.
+export async function startPython({ sitePackages, writable, cwd }) {
+  if (python) return;
+  const pyodide = await bootPyodide();
+  for (const dir of writable) mountVfs(pyodide, dir);
+  mountVfs(pyodide, sitePackages, sitePackages, { readOnly: true });
+  const module = pyodide.runPython("import types; types.ModuleType('_trapezium')");
+  pyodide.runPython(RUNNER, { globals: module.__dict__ });
+  const sys = pyodide.pyimport("sys");
+  sys.modules.set("_trapezium", module);
+  pyodide.runPython(
+    `import os, site; site.addsitedir(${JSON.stringify(sitePackages)}); os.chdir(${JSON.stringify(cwd)})`,
+  );
+  python = { pyodide, run: module.run };
+}
+
+// Run Python `code`; resolves to its exit code. `invalidateCaches` after packages were installed.
+export async function runPython(code, { invalidateCaches = false } = {}) {
+  if (!python) throw new Error("Python has not been started");
+  if (invalidateCaches) python.pyodide.runPython("import importlib; importlib.invalidate_caches()");
+  return await python.run(code);
+}

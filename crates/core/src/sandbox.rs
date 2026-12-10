@@ -1,0 +1,937 @@
+//! A sandbox: one worker process, its virtual filesystem and its Python interpreter, configured by a
+//! resolved [`Config`]. This is what the public API (`Sandbox` in Python and Node) drives, through
+//! [`crate::envelope`]. See ADR 0011.
+//!
+//! - **Files** live in the host's VFS. `fs_*` calls read and change it directly; they are host
+//!   operations, so quotas apply but guest policy hooks don't.
+//! - **Runs** go to the worker: JavaScript and TypeScript as ES modules placed in the working
+//!   directory, Python in Pyodide's `__main__` (names persist between runs, like a notebook).
+//! - **Installs** run on the host (`trapezium_pkg`) and write into the VFS: npm packages into
+//!   `<cwd>/node_modules`, PyPI wheels into Pyodide's site-packages.
+//!
+//! A run that passes `limits.timeout_s`, or a worker that dies, costs the interpreter state but
+//! not the files: the next call starts a fresh worker over the same filesystem.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
+
+use serde::Serialize;
+use trapezium_ipc::LockdownReport;
+use trapezium_pkg::{Fetch, HttpFetch, Installed, PkgError, npm, pypi};
+use trapezium_vfs::{Kind, Limits, Vfs, VfsError};
+
+use crate::assets::Assets;
+use crate::calls::strip_types;
+use crate::clock::{Clock, FixedClock, SystemClock};
+use crate::config::{
+    Backend, Config, IsolationLevel, IsolationMode, NetworkMode, Packages as PackagesConfig,
+};
+use crate::worker::{EvalOutcome, Worker, WorkerError, WorkerOptions};
+
+/// The Pyodide release the engine is built for (`scripts/fetch-pyodide.mjs` fetches it).
+pub const PYODIDE_VERSION: &str = "314.0.8";
+/// The worker binary's file name.
+pub const WORKER_BINARY: &str = if cfg!(windows) {
+    "trapezium-worker.exe"
+} else {
+    "trapezium-worker"
+};
+/// Set to the worker binary to use instead of the packaged one.
+pub const WORKER_ENV: &str = "TRAPEZIUM_WORKER";
+/// Set to a Pyodide distribution directory to use instead of the packaged one.
+pub const PYODIDE_ENV: &str = "TRAPEZIUM_PYODIDE_DIR";
+/// Directories guests can always write, besides the working directory.
+const SCRATCH_DIRS: &[&str] = &["/tmp"];
+/// How long starting Python may take, whatever `limits.timeout_s` says.
+const PYTHON_START_LIMIT: Duration = Duration::from_secs(120);
+
+/// Why a sandbox call failed (`SandboxError.code` in Python and TypeScript).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    /// A configuration option that is valid but not implemented yet.
+    UnsupportedOption,
+    /// The host can't provide the isolation `isolation.minimum` asks for.
+    IsolationUnavailable,
+    /// The worker binary or the Pyodide files weren't found.
+    RuntimeNotFound,
+    /// The language is disabled in `runtimes`.
+    RuntimeDisabled,
+    /// The worker crashed or broke the protocol. Files are kept; interpreter state is lost.
+    WorkerFailed,
+    /// A run passed `limits.timeout_s`. Files are kept; interpreter state is lost.
+    Timeout,
+    /// The sandbox was closed.
+    Closed,
+    /// An unknown operation or malformed arguments (a binding bug).
+    InvalidRequest,
+    /// No such file or directory.
+    NotFound,
+    /// A path component is a file.
+    NotADirectory,
+    /// A file operation on a directory.
+    IsADirectory,
+    /// A malformed path, or a move into itself.
+    InvalidPath,
+    /// Something already exists at the path.
+    AlreadyExists,
+    /// The directory isn't empty.
+    NotEmpty,
+    /// A name or path is too long.
+    NameTooLong,
+    /// The sandbox filesystem is full (`fs.max_bytes` or `fs.max_files`).
+    NoSpace,
+    /// `packages.install` is off.
+    InstallDisabled,
+    /// No such package, or no version that satisfies the request.
+    PackageNotFound,
+    /// The package exists but has no wheel that runs in Pyodide (pure Python).
+    NoCompatibleWheel,
+    /// A requirement couldn't be parsed.
+    InvalidRequirement,
+    /// Fetching, verifying or unpacking a package failed, or versions conflict.
+    InstallFailed,
+}
+
+/// A failed sandbox call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
+#[error("{message}")]
+pub struct SandboxError {
+    pub code: ErrorCode,
+    /// The sandbox path or configuration key it's about, if any.
+    pub path: String,
+    pub message: String,
+}
+
+impl SandboxError {
+    pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            path: String::new(),
+            message: message.into(),
+        }
+    }
+
+    fn at(code: ErrorCode, path: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            path: path.into(),
+            message: message.into(),
+        }
+    }
+}
+
+impl From<VfsError> for SandboxError {
+    fn from(e: VfsError) -> Self {
+        let (code, path) = match &e {
+            VfsError::NotFound(p) => (ErrorCode::NotFound, p),
+            VfsError::NotADirectory(p) => (ErrorCode::NotADirectory, p),
+            VfsError::IsADirectory(p) => (ErrorCode::IsADirectory, p),
+            VfsError::InvalidPath(p) => (ErrorCode::InvalidPath, p),
+            VfsError::AlreadyExists(p) => (ErrorCode::AlreadyExists, p),
+            VfsError::NotEmpty(p) => (ErrorCode::NotEmpty, p),
+            VfsError::NameTooLong(p) => (ErrorCode::NameTooLong, p),
+            VfsError::NoSpace(p) => (ErrorCode::NoSpace, p),
+        };
+        Self::at(code, path.clone(), e.to_string())
+    }
+}
+
+impl From<PkgError> for SandboxError {
+    fn from(e: PkgError) -> Self {
+        let code = match &e {
+            PkgError::NotFound(_) => ErrorCode::PackageNotFound,
+            PkgError::NoCompatibleWheel(_) => ErrorCode::NoCompatibleWheel,
+            PkgError::InvalidSpec { .. } => ErrorCode::InvalidRequirement,
+            PkgError::Vfs(v) => return v.clone().into(),
+            PkgError::Fetch { .. }
+            | PkgError::BadResponse { .. }
+            | PkgError::Conflict(_)
+            | PkgError::Integrity { .. }
+            | PkgError::Archive { .. } => ErrorCode::InstallFailed,
+        };
+        Self::new(code, e.to_string())
+    }
+}
+
+/// Where the worker binary and the Pyodide distribution are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Runtime {
+    pub worker: PathBuf,
+    /// `None` when the Pyodide files aren't installed: Python runs then fail with
+    /// [`ErrorCode::RuntimeNotFound`].
+    pub pyodide: Option<PathBuf>,
+}
+
+impl Runtime {
+    /// Find the runtime: [`WORKER_ENV`] and [`PYODIDE_ENV`] if set, else `runtime/` inside the
+    /// binding's package directory (`runtime/trapezium-worker`, `runtime/pyodide/`).
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::RuntimeNotFound`] if there's no worker binary.
+    pub fn locate(package_dir: Option<&Path>) -> Result<Self, SandboxError> {
+        let packaged = package_dir.map(|dir| dir.join("runtime"));
+        let worker = std::env::var_os(WORKER_ENV)
+            .map(PathBuf::from)
+            .or_else(|| packaged.as_ref().map(|dir| dir.join(WORKER_BINARY)))
+            .filter(|path| path.is_file())
+            .ok_or_else(|| {
+                SandboxError::new(
+                    ErrorCode::RuntimeNotFound,
+                    format!(
+                        "the trapezium worker binary wasn't found (looked in {WORKER_ENV} and {}); \
+                         reinstall the package",
+                        packaged.as_ref().map_or_else(
+                            || "the package".to_owned(),
+                            |dir| dir.display().to_string()
+                        )
+                    ),
+                )
+            })?;
+        let pyodide = std::env::var_os(PYODIDE_ENV)
+            .map(PathBuf::from)
+            .or_else(|| packaged.map(|dir| dir.join("pyodide")))
+            .filter(|dir| dir.join("pyodide.asm.wasm").is_file());
+        Ok(Self { worker, pyodide })
+    }
+}
+
+/// A guest language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    Python,
+    Javascript,
+    Typescript,
+}
+
+/// The outcome of a run. A guest error is a nonzero `exit_code` with the error on `stderr`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RunResult {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: i32,
+    pub duration_ms: u64,
+}
+
+/// What `fs_stat` reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct FileInfo {
+    pub kind: FileKind,
+    /// Bytes; 0 for directories.
+    pub size: u64,
+    /// Last modification, in milliseconds since the Unix epoch.
+    pub modified_ms: u64,
+}
+
+/// One entry of `fs_list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListEntry {
+    pub name: String,
+    pub kind: FileKind,
+    pub size: u64,
+}
+
+/// File or directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileKind {
+    File,
+    Directory,
+}
+
+impl From<Kind> for FileKind {
+    fn from(k: Kind) -> Self {
+        match k {
+            Kind::File => Self::File,
+            Kind::Dir => Self::Directory,
+        }
+    }
+}
+
+/// A package `install` wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InstalledPackage {
+    /// `npm` or `pypi`.
+    pub ecosystem: &'static str,
+    pub name: String,
+    pub version: String,
+}
+
+/// A sandbox. Not thread-safe by itself: bindings keep it behind a lock.
+pub struct Sandbox {
+    config: Config,
+    runtime: Runtime,
+    clock: Arc<dyn Clock>,
+    fetch: Arc<dyn Fetch + Send + Sync>,
+    /// `None` only after [`Sandbox::close`], or while a failed worker is being replaced.
+    worker: Option<Worker>,
+    python_started: bool,
+    /// Packages were installed since Python last ran: its import caches are stale.
+    python_stale: bool,
+    runs: u64,
+}
+
+impl std::fmt::Debug for Sandbox {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sandbox")
+            .field("runtime", &self.runtime)
+            .field("worker", &self.worker)
+            .field("python_started", &self.python_started)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Sandbox {
+    /// Start a sandbox: check the config is supported here, start a worker and (with
+    /// `runtimes.python.load = "eager"`) Python.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::UnsupportedOption`], [`ErrorCode::IsolationUnavailable`],
+    /// [`ErrorCode::RuntimeNotFound`] or [`ErrorCode::WorkerFailed`].
+    pub fn new(config: Config, runtime: Runtime) -> Result<Self, SandboxError> {
+        Self::with_fetch(config, runtime, Arc::new(HttpFetch::new()))
+    }
+
+    /// [`Sandbox::new`] with the network access installs use (tests serve fixtures).
+    ///
+    /// # Errors
+    ///
+    /// As [`Sandbox::new`].
+    pub fn with_fetch(
+        config: Config,
+        runtime: Runtime,
+        fetch: Arc<dyn Fetch + Send + Sync>,
+    ) -> Result<Self, SandboxError> {
+        check_supported(&config)?;
+        let clock: Arc<dyn Clock> = if config.deterministic {
+            Arc::new(FixedClock::default())
+        } else {
+            Arc::new(SystemClock::new())
+        };
+        let mut vfs = Vfs::with_limits(Limits {
+            max_bytes: config.fs.max_bytes,
+            max_files: config.fs.max_files,
+        });
+        vfs.set_now(epoch_ms(clock.wall()));
+        vfs.create_dir_all(&config.fs.cwd)?;
+        for dir in SCRATCH_DIRS {
+            vfs.create_dir_all(dir)?;
+        }
+        let mut sandbox = Self {
+            config,
+            runtime,
+            clock,
+            fetch,
+            worker: None,
+            python_started: false,
+            python_stale: false,
+            runs: 0,
+        };
+        sandbox.worker = Some(sandbox.spawn(vfs)?);
+        if sandbox.config.runtimes.python.enabled
+            && sandbox.config.runtimes.python.load == crate::config::LoadMode::Eager
+        {
+            sandbox.start_python()?;
+        }
+        Ok(sandbox)
+    }
+
+    /// The resolved configuration.
+    #[must_use]
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    /// The OS lockdown the worker applied.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Closed`].
+    pub fn lockdown(&self) -> Result<&LockdownReport, SandboxError> {
+        Ok(self.worker()?.lockdown())
+    }
+
+    /// Stop the worker. Later calls fail with [`ErrorCode::Closed`]. Closing twice is fine.
+    pub fn close(&mut self) {
+        self.worker = None;
+    }
+
+    /// Run `code` and wait for it (and everything it scheduled) to finish.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::RuntimeDisabled`], [`ErrorCode::RuntimeNotFound`] (Python),
+    /// [`ErrorCode::Timeout`], [`ErrorCode::WorkerFailed`], [`ErrorCode::Closed`]. Errors in the
+    /// guest code are a nonzero [`RunResult::exit_code`], not an `Err`.
+    pub fn run(&mut self, language: Language, code: &str) -> Result<RunResult, SandboxError> {
+        let start = self.clock.monotonic();
+        let outcome = match language {
+            Language::Python => self.run_python(code)?,
+            Language::Javascript | Language::Typescript => self.run_js(language, code)?,
+        };
+        let duration = self.clock.monotonic().saturating_sub(start);
+        Ok(self.result(outcome, duration))
+    }
+
+    fn run_js(&mut self, language: Language, code: &str) -> Result<RunOutcome, SandboxError> {
+        if !self.config.runtimes.javascript.enabled {
+            return Err(SandboxError::new(
+                ErrorCode::RuntimeDisabled,
+                "JavaScript is disabled (runtimes.javascript.enabled)",
+            ));
+        }
+        self.runs += 1;
+        let cwd = self.config.fs.cwd.trim_end_matches('/');
+        let (path, code) = if language == Language::Typescript {
+            let path = format!("{cwd}/[run-{}].ts", self.runs);
+            match strip_types(&path, code.to_owned()) {
+                Ok(code) => (path, code),
+                // A syntax error is the guest's error, like any other.
+                Err(e) => {
+                    return Ok(RunOutcome::Exit {
+                        code: 1,
+                        stdout: String::new(),
+                        stderr: format!("{}\n", e.message),
+                    });
+                }
+            }
+        } else {
+            (format!("{cwd}/[run-{}].mjs", self.runs), code.to_owned())
+        };
+        let timeout = self.timeout();
+        let outcome = self.with_worker(timeout, |w| w.run_code(&path, &code))?;
+        Ok(RunOutcome::from_eval(outcome, |_| 0))
+    }
+
+    fn run_python(&mut self, code: &str) -> Result<RunOutcome, SandboxError> {
+        self.start_python()?;
+        let script = format!(
+            "{INTERNAL}.runPython({}, {{ invalidateCaches: {} }})",
+            json_string(code),
+            self.python_stale
+        );
+        let timeout = self.timeout();
+        let outcome = self.with_worker(timeout, |w| w.eval("[python].js", &script))?;
+        self.python_stale = false;
+        Ok(RunOutcome::from_eval(outcome, |value| {
+            value
+                .as_i64()
+                .and_then(|n| i32::try_from(n).ok())
+                .unwrap_or(1)
+        }))
+    }
+
+    fn start_python(&mut self) -> Result<(), SandboxError> {
+        if self.python_started {
+            return Ok(());
+        }
+        if !self.config.runtimes.python.enabled {
+            return Err(SandboxError::new(
+                ErrorCode::RuntimeDisabled,
+                "Python is disabled (runtimes.python.enabled)",
+            ));
+        }
+        if self.runtime.pyodide.is_none() {
+            return Err(SandboxError::new(
+                ErrorCode::RuntimeNotFound,
+                format!(
+                    "the Python runtime (Pyodide {PYODIDE_VERSION}) wasn't found (looked in \
+                     {PYODIDE_ENV} and the package's runtime/pyodide); reinstall the package"
+                ),
+            ));
+        }
+        let mut writable = vec![self.config.fs.cwd.clone()];
+        writable.extend(SCRATCH_DIRS.iter().map(|d| (*d).to_owned()));
+        let options = serde_json::json!({
+            "sitePackages": pypi::SITE_PACKAGES,
+            "writable": writable,
+            "cwd": self.config.fs.cwd,
+        });
+        let script = format!("{INTERNAL}.startPython({options})");
+        self.worker_mut()?
+            .vfs_mut()
+            .create_dir_all(pypi::SITE_PACKAGES)?;
+        let outcome =
+            self.with_worker(PYTHON_START_LIMIT, |w| w.eval("[python-start].js", &script))?;
+        if let Err(message) = outcome.result {
+            return Err(SandboxError::new(
+                ErrorCode::WorkerFailed,
+                format!("Python failed to start: {message}\n{}", outcome.stderr),
+            ));
+        }
+        self.python_started = true;
+        self.python_stale = false;
+        Ok(())
+    }
+
+    /// Install npm packages into `<cwd>/node_modules` and PyPI wheels into Python's site-packages,
+    /// with their dependencies. Runs on the host; no install scripts run.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::InstallDisabled`], [`ErrorCode::PackageNotFound`],
+    /// [`ErrorCode::NoCompatibleWheel`], [`ErrorCode::InvalidRequirement`],
+    /// [`ErrorCode::InstallFailed`], [`ErrorCode::NoSpace`], [`ErrorCode::Closed`].
+    pub fn install(
+        &mut self,
+        npm_specs: &[String],
+        pypi_specs: &[String],
+    ) -> Result<Vec<InstalledPackage>, SandboxError> {
+        let PackagesConfig {
+            install,
+            registries,
+            ..
+        } = self.config.packages.clone();
+        if !install {
+            return Err(SandboxError::new(
+                ErrorCode::InstallDisabled,
+                "installing packages is disabled (packages.install)",
+            ));
+        }
+        let fetch = Arc::clone(&self.fetch);
+        let cwd = self.config.fs.cwd.clone();
+        let now = epoch_ms(self.clock.wall());
+        let vfs = self.worker_mut()?.vfs_mut();
+        vfs.set_now(now);
+        let mut done = Vec::new();
+        let tag = |ecosystem, list: Vec<Installed>| {
+            list.into_iter().map(move |p| InstalledPackage {
+                ecosystem,
+                name: p.name,
+                version: p.version,
+            })
+        };
+        if !npm_specs.is_empty() {
+            let specs: Vec<&str> = npm_specs.iter().map(String::as_str).collect();
+            let list = npm::install(vfs, fetch.as_ref(), &registries.npm, &cwd, &specs)?;
+            done.extend(tag("npm", list));
+        }
+        if !pypi_specs.is_empty() {
+            let specs: Vec<&str> = pypi_specs.iter().map(String::as_str).collect();
+            let list = pypi::install(
+                vfs,
+                fetch.as_ref(),
+                &registries.pypi,
+                pypi::SITE_PACKAGES,
+                &specs,
+                &pypi::pyodide_environment(),
+            )?;
+            done.extend(tag("pypi", list));
+            self.python_stale = true;
+        }
+        Ok(done)
+    }
+
+    /// The bytes of a file.
+    ///
+    /// # Errors
+    ///
+    /// Filesystem errors ([`ErrorCode::NotFound`], [`ErrorCode::IsADirectory`]…), [`ErrorCode::Closed`].
+    pub fn fs_read(&self, path: &str) -> Result<Vec<u8>, SandboxError> {
+        let path = self.absolute(path);
+        Ok(self.worker()?.vfs().read(&path)?.to_vec())
+    }
+
+    /// Write a file, replacing it if it exists and creating missing parent directories.
+    ///
+    /// # Errors
+    ///
+    /// Filesystem errors ([`ErrorCode::NoSpace`], [`ErrorCode::IsADirectory`]…), [`ErrorCode::Closed`].
+    pub fn fs_write(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), SandboxError> {
+        let path = self.absolute(path);
+        let vfs = self.vfs_now()?;
+        if let Some((parent, _)) = path.rsplit_once('/')
+            && !parent.is_empty()
+        {
+            vfs.create_dir_all(parent)?;
+        }
+        Ok(vfs.write(&path, bytes)?)
+    }
+
+    /// The entries of a directory, sorted by name.
+    ///
+    /// # Errors
+    ///
+    /// Filesystem errors ([`ErrorCode::NotFound`], [`ErrorCode::NotADirectory`]…), [`ErrorCode::Closed`].
+    pub fn fs_list(&self, path: &str) -> Result<Vec<ListEntry>, SandboxError> {
+        let path = self.absolute(path);
+        let vfs = self.worker()?.vfs();
+        let mut entries = Vec::new();
+        for entry in vfs.read_dir(&path)? {
+            let child = format!("{}/{}", path.trim_end_matches('/'), entry.name);
+            let size = vfs.metadata(&child)?.len;
+            entries.push(ListEntry {
+                name: entry.name,
+                kind: entry.kind.into(),
+                size,
+            });
+        }
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(entries)
+    }
+
+    /// What is at `path`.
+    ///
+    /// # Errors
+    ///
+    /// Filesystem errors ([`ErrorCode::NotFound`]…), [`ErrorCode::Closed`].
+    pub fn fs_stat(&self, path: &str) -> Result<FileInfo, SandboxError> {
+        let path = self.absolute(path);
+        let meta = self.worker()?.vfs().metadata(&path)?;
+        Ok(FileInfo {
+            kind: meta.kind.into(),
+            size: meta.len,
+            modified_ms: meta.modified_ms,
+        })
+    }
+
+    /// Whether anything is at `path`.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Closed`].
+    pub fn fs_exists(&self, path: &str) -> Result<bool, SandboxError> {
+        let path = self.absolute(path);
+        Ok(self.worker()?.vfs().exists(&path))
+    }
+
+    /// Create a directory and any missing parents. An existing directory is fine.
+    ///
+    /// # Errors
+    ///
+    /// Filesystem errors ([`ErrorCode::NotADirectory`], [`ErrorCode::NoSpace`]…), [`ErrorCode::Closed`].
+    pub fn fs_mkdir(&mut self, path: &str) -> Result<(), SandboxError> {
+        let path = self.absolute(path);
+        Ok(self.vfs_now()?.create_dir_all(&path)?)
+    }
+
+    /// Remove a file or an empty directory; with `recursive`, a directory and everything in it.
+    ///
+    /// # Errors
+    ///
+    /// Filesystem errors ([`ErrorCode::NotFound`], [`ErrorCode::NotEmpty`]…), [`ErrorCode::Closed`].
+    pub fn fs_remove(&mut self, path: &str, recursive: bool) -> Result<(), SandboxError> {
+        let path = self.absolute(path);
+        let vfs = self.vfs_now()?;
+        if recursive {
+            return Ok(vfs.remove_all(&path)?);
+        }
+        match vfs.metadata(&path)?.kind {
+            Kind::File => Ok(vfs.remove_file(&path)?),
+            Kind::Dir => Ok(vfs.remove_dir(&path)?),
+        }
+    }
+
+    /// Move a file or directory, replacing a file at `to`.
+    ///
+    /// # Errors
+    ///
+    /// Filesystem errors ([`ErrorCode::NotFound`], [`ErrorCode::InvalidPath`]…), [`ErrorCode::Closed`].
+    pub fn fs_rename(&mut self, from: &str, to: &str) -> Result<(), SandboxError> {
+        let (from, to) = (self.absolute(from), self.absolute(to));
+        Ok(self.vfs_now()?.rename(&from, &to)?)
+    }
+
+    /// A relative path is relative to the working directory, as it is for guest code; an empty
+    /// path is the working directory.
+    fn absolute(&self, path: &str) -> String {
+        let cwd = self.config.fs.cwd.trim_end_matches('/');
+        match path {
+            "" | "." => self.config.fs.cwd.clone(),
+            p if p.starts_with('/') => p.to_owned(),
+            p => format!("{cwd}/{p}"),
+        }
+    }
+
+    fn worker(&self) -> Result<&Worker, SandboxError> {
+        self.worker.as_ref().ok_or_else(closed)
+    }
+
+    fn worker_mut(&mut self) -> Result<&mut Worker, SandboxError> {
+        self.worker.as_mut().ok_or_else(closed)
+    }
+
+    /// The VFS, with its clock set for the change about to be made.
+    fn vfs_now(&mut self) -> Result<&mut Vfs, SandboxError> {
+        let now = epoch_ms(self.clock.wall());
+        let vfs = self.worker_mut()?.vfs_mut();
+        vfs.set_now(now);
+        Ok(vfs)
+    }
+
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(self.config.limits.timeout_s)
+    }
+
+    fn spawn(&self, vfs: Vfs) -> Result<Worker, SandboxError> {
+        let mut assets = Assets::new();
+        if let Some(dir) = &self.runtime.pyodide {
+            assets = pyodide_assets(dir)?;
+        }
+        let worker = Worker::spawn(WorkerOptions {
+            program: self.runtime.worker.clone(),
+            assets,
+            vfs,
+            require_lockdown: self.config.isolation.minimum == IsolationLevel::Locked,
+            clock: Arc::clone(&self.clock),
+        });
+        match worker {
+            Ok(worker) => Ok(worker),
+            Err(WorkerError::NotLocked(report)) => Err(SandboxError::at(
+                ErrorCode::IsolationUnavailable,
+                "isolation.minimum",
+                format!(
+                    "this host can't lock the worker down ({}); set isolation.minimum to \
+                     \"process\" to run without OS lockdown",
+                    describe_lockdown(&report)
+                ),
+            )),
+            Err(e @ WorkerError::Spawn { .. }) => {
+                Err(SandboxError::new(ErrorCode::RuntimeNotFound, e.to_string()))
+            }
+            Err(e) => Err(SandboxError::new(ErrorCode::WorkerFailed, e.to_string())),
+        }
+    }
+
+    /// Run `f` on the worker with a time limit. If the worker times out or fails, replace it with
+    /// a fresh one over the same filesystem (Python starts again on its next run).
+    fn with_worker<T>(
+        &mut self,
+        limit: Duration,
+        f: impl FnOnce(&mut Worker) -> Result<T, WorkerError>,
+    ) -> Result<T, SandboxError> {
+        let worker = self.worker_mut()?;
+        worker.set_timeout(Some(limit));
+        let e = match f(worker) {
+            Ok(value) => return Ok(value),
+            Err(e) => e,
+        };
+        let error = match e {
+            WorkerError::Timeout(limit) => SandboxError::new(
+                ErrorCode::Timeout,
+                format!(
+                    "the run took longer than {}s (limits.timeout_s) and was stopped; files are \
+                     kept, interpreter state is lost",
+                    limit.as_secs()
+                ),
+            ),
+            e => SandboxError::new(
+                ErrorCode::WorkerFailed,
+                format!("the worker failed ({e}); files are kept, interpreter state is lost"),
+            ),
+        };
+        if let Some(dead) = self.worker.take() {
+            self.python_started = false;
+            self.worker = Some(self.spawn(dead.into_vfs())?);
+        }
+        Err(error)
+    }
+
+    fn result(&self, outcome: RunOutcome, duration: Duration) -> RunResult {
+        let RunOutcome::Exit {
+            code,
+            stdout,
+            stderr,
+        } = outcome;
+        let limit = usize::try_from(self.config.limits.output_bytes).unwrap_or(usize::MAX);
+        RunResult {
+            stdout: truncate(stdout, limit),
+            stderr: truncate(stderr, limit),
+            exit_code: code,
+            duration_ms: u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
+        }
+    }
+}
+
+/// How guest code reaches the engine's internal helpers.
+const INTERNAL: &str = "globalThis[Symbol.for(\"trapezium.internal\")]";
+
+enum RunOutcome {
+    Exit {
+        code: i32,
+        stdout: String,
+        stderr: String,
+    },
+}
+
+impl RunOutcome {
+    /// A settled run is exit code `code(value)`; a thrown error is exit 1 with the error on stderr.
+    fn from_eval(outcome: EvalOutcome, code: impl FnOnce(&serde_json::Value) -> i32) -> Self {
+        let EvalOutcome {
+            result,
+            stdout,
+            mut stderr,
+        } = outcome;
+        let code = match result {
+            Ok(value) => code(&value),
+            Err(message) => {
+                if !stderr.is_empty() && !stderr.ends_with('\n') {
+                    stderr.push('\n');
+                }
+                stderr.push_str(&message);
+                stderr.push('\n');
+                1
+            }
+        };
+        Self::Exit {
+            code,
+            stdout,
+            stderr,
+        }
+    }
+}
+
+fn closed() -> SandboxError {
+    SandboxError::new(ErrorCode::Closed, "the sandbox is closed")
+}
+
+/// Options that are valid configuration but not implemented yet. Failing loudly beats silently
+/// ignoring a security-relevant setting.
+fn check_supported(config: &Config) -> Result<(), SandboxError> {
+    let unsupported = |path: &str, what: &str| {
+        Err(SandboxError::at(
+            ErrorCode::UnsupportedOption,
+            path,
+            format!("{what} isn't supported yet"),
+        ))
+    };
+    if !config.fs.mounts.is_empty() {
+        return unsupported("fs.mounts", "mounting host directories");
+    }
+    if config.network.mode != NetworkMode::Off {
+        return unsupported("network.mode", "network access for guest code");
+    }
+    if !config.runtimes.python.preload.is_empty() {
+        return unsupported("runtimes.python.preload", "preloading Python packages");
+    }
+    if config.isolation.mode == IsolationMode::InProcess {
+        return unsupported("isolation.mode", "running guest code in the host process");
+    }
+    if config.isolation.backend == Backend::Native {
+        return unsupported("isolation.backend", "the native backend");
+    }
+    Ok(())
+}
+
+fn describe_lockdown(report: &LockdownReport) -> String {
+    let on = |b: bool| if b { "on" } else { "off" };
+    format!(
+        "no_new_privs {}, syscall filter {}",
+        on(report.no_new_privs),
+        on(report.syscall_filter)
+    )
+}
+
+/// The Pyodide files as engine assets, read once per process and directory.
+fn pyodide_assets(dir: &Path) -> Result<Assets, SandboxError> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Assets>>> = OnceLock::new();
+    let mut cache = CACHE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(assets) = cache.get(dir) {
+        return Ok(assets.clone());
+    }
+    let mut assets = Assets::new();
+    assets.insert_dir("/assets/pyodide", dir).map_err(|e| {
+        SandboxError::new(
+            ErrorCode::RuntimeNotFound,
+            format!("reading the Python runtime in {}: {e}", dir.display()),
+        )
+    })?;
+    assets.set_cwd("/assets/pyodide");
+    cache.insert(dir.to_owned(), assets.clone());
+    Ok(assets)
+}
+
+/// Cut `text` to at most `limit` bytes (on a character boundary) and say how much was dropped.
+fn truncate(mut text: String, limit: usize) -> String {
+    if text.len() <= limit {
+        return text;
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let dropped = text.len() - end;
+    text.truncate(end);
+    text.push_str(&format!(
+        "\n[trapezium: output truncated, {dropped} more bytes]\n"
+    ));
+    text
+}
+
+fn json_string(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_owned())
+}
+
+fn epoch_ms(t: std::time::SystemTime) -> u64 {
+    t.duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn truncates_on_a_char_boundary() {
+        assert_eq!(truncate("abc".into(), 3), "abc");
+        // 12 bytes; byte 2 is inside the first `é`, so the cut falls back to byte 1.
+        let text = "aé".repeat(4);
+        assert_eq!(
+            truncate(text.clone(), 4),
+            "aéa\n[trapezium: output truncated, 8 more bytes]\n"
+        );
+        assert_eq!(
+            truncate(text, 2),
+            "a\n[trapezium: output truncated, 11 more bytes]\n"
+        );
+    }
+
+    #[test]
+    fn unsupported_options_fail_loudly() {
+        let config = crate::config::resolve(r#"{"network": {"mode": "on"}}"#).unwrap();
+        let err = check_supported(&config).unwrap_err();
+        assert_eq!(err.code, ErrorCode::UnsupportedOption);
+        assert_eq!(err.path, "network.mode");
+        assert!(check_supported(&Config::default()).is_ok());
+    }
+
+    #[test]
+    fn maps_filesystem_and_package_errors() {
+        let e: SandboxError = VfsError::NoSpace("/w/a".into()).into();
+        assert_eq!((e.code, e.path.as_str()), (ErrorCode::NoSpace, "/w/a"));
+        let e: SandboxError = PkgError::NoCompatibleWheel("torch".into()).into();
+        assert_eq!(e.code, ErrorCode::NoCompatibleWheel);
+        let e: SandboxError = PkgError::Vfs(VfsError::NotFound("/x".into())).into();
+        assert_eq!(e.code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn locates_the_runtime_in_the_package() {
+        let dir = std::env::temp_dir().join(format!("trz-runtime-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("runtime/pyodide")).unwrap();
+        // Without the worker binary there's nothing to run.
+        if std::env::var_os(WORKER_ENV).is_none() {
+            let err = Runtime::locate(Some(&dir)).unwrap_err();
+            assert_eq!(err.code, ErrorCode::RuntimeNotFound);
+        }
+        std::fs::write(dir.join("runtime").join(WORKER_BINARY), b"").unwrap();
+        let runtime = Runtime::locate(Some(&dir)).unwrap();
+        if std::env::var_os(WORKER_ENV).is_none() {
+            assert_eq!(runtime.worker, dir.join("runtime").join(WORKER_BINARY));
+        }
+        if std::env::var_os(PYODIDE_ENV).is_none() {
+            // An empty pyodide directory isn't a runtime.
+            assert_eq!(runtime.pyodide, None);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

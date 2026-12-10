@@ -6,8 +6,8 @@ Small, made-up packages that `trapezium-testkit` serves from a local registry
 - `npm/<name>/<version>/`: the files of an npm package. They are packed into
   `package/…` inside a gzipped tarball. `package.json` must match the directory.
 - `pypi/<project>/<version>/`: `fixture.json` (name, version, summary,
-  requires_python, requires_dist) and `src/` (the wheel contents). Packed into a
-  `py3-none-any` wheel with generated `.dist-info` metadata.
+  requires_python, requires_dist, and an optional wheel `tag`, default `py3-none-any`) and `src/`
+  (the wheel contents). Packed into a wheel with generated `.dist-info` metadata.
 - `registry.lock.json`: **generated** by `cargo xtask gen`. It pins the SHA-256
   of every packed artifact. Packing is deterministic (fixed timestamps, modes and
   ordering), so the pins are identical on every OS. The registry refuses to start
@@ -20,5 +20,6 @@ Small, made-up packages that `trapezium-testkit` serves from a local registry
 | npm `fixture-postinstall` 1.0.0 | Install scripts must never run |
 | PyPI `fixture-pad` 1.0.0 | Wheels, PEP 503/691 index |
 | PyPI `fixture-greet` 0.1.0 | `Requires-Dist` dependencies |
+| PyPI `fixture-native` 1.0.0 | Only a native wheel: `no_compatible_wheel` |
 
 To add a package, add its directory and run `cargo xtask gen`.

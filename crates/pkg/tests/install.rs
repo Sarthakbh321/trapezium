@@ -173,4 +173,7 @@ fn pypi_reports_conflicts_and_missing_versions() {
     let err =
         pypi::install(&mut vfs, &fetch, &url, "/sp", &["not a requirement!"], &env).unwrap_err();
     assert!(matches!(err, PkgError::InvalidSpec { .. }), "{err}");
+    // Only a native wheel: nothing runs in Pyodide.
+    let err = pypi::install(&mut vfs, &fetch, &url, "/sp", &["fixture-native"], &env).unwrap_err();
+    assert!(matches!(err, PkgError::NoCompatibleWheel(_)), "{err}");
 }

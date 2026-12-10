@@ -1,19 +1,13 @@
-//! The workload corpus (`tests/workloads/<category>/<name>/workload.yaml`): the format, a validator
-//! and the support summary. Phase 2 adds the runner; until then this keeps the corpus well formed.
-//! The format is documented in `tests/workloads/README.md`.
-
-// Most fields are only validated here; the phase 2 runner reads them.
-#![allow(
-    dead_code,
-    reason = "the format's fields are read by the phase 2 runner"
-)]
+//! The workload corpus (`tests/workloads/<category>/<name>/workload.yaml`): the format, a validator,
+//! the support summary, and the validated corpus as JSON for the runner
+//! (`scripts/run-workloads.py`). The format is documented in `tests/workloads/README.md`.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub const CATEGORIES: &[&str] = &[
     "data-analysis",
@@ -26,7 +20,7 @@ pub const CATEGORIES: &[&str] = &[
     "expected-unsupported",
 ];
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Workload {
     pub description: String,
@@ -50,7 +44,7 @@ pub struct Workload {
     pub expect: Expect,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Packages {
     #[serde(default)]
@@ -59,14 +53,14 @@ pub struct Packages {
     pub pypi: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum FileSpec {
     Inline(String),
     Fixture { fixture: String },
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Response {
     pub url: String,
@@ -84,7 +78,7 @@ const fn ok() -> u16 {
     200
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
     #[serde(default)]
@@ -111,7 +105,7 @@ pub struct Step {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Match {
     #[serde(default)]
@@ -125,7 +119,7 @@ pub struct Match {
     pub json: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Output {
     pub path: String,
@@ -167,7 +161,7 @@ pub struct Output {
     pub json: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Text,
@@ -184,7 +178,7 @@ pub enum Kind {
     Tar,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub enum Expect {
     /// Runs today, apart from the runner itself. Gating once the runner lands.
@@ -196,7 +190,7 @@ pub enum Expect {
 }
 
 /// Capabilities a workload can wait for. Each maps to a roadmap item; see the README.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Gap {
     Shell,
@@ -236,11 +230,18 @@ impl Gap {
 }
 
 /// A loaded workload and its id (`<category>/<name>`).
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 pub struct Entry {
     pub id: String,
     pub category: String,
+    #[serde(flatten)]
     pub workload: Workload,
+}
+
+/// The validated corpus as JSON, for the runner: one object per workload with its `id`,
+/// `category` and every field of `workload.yaml`. Fixture paths stay relative to the workload.
+pub fn to_json(entries: &[Entry]) -> Result<String> {
+    Ok(serde_json::to_string(entries)?)
 }
 
 /// Load and validate every workload under `dir`. All problems are reported together.

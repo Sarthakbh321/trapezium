@@ -26,6 +26,10 @@ pub enum PkgError {
     /// A requested package, or a version that satisfies the request, doesn't exist.
     #[error("{0}")]
     NotFound(String),
+    /// The package exists, but none of its wheels is pure Python (so none runs in Pyodide) for the
+    /// requested version.
+    #[error("{0}")]
+    NoCompatibleWheel(String),
     /// A requirement couldn't be parsed.
     #[error("invalid requirement {spec:?}: {message}")]
     InvalidSpec { spec: String, message: String },

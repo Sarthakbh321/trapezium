@@ -1,13 +1,19 @@
 //! The JSON boundary shared by every binding.
 //!
-//! Each function takes and returns JSON strings, so the Python and Node bindings are one-line
-//! wrappers and can't drift apart. Results are `{"ok": …}` or
-//! `{"error": {"code", "path", "message"}}`.
+//! Each function takes and returns JSON strings (plus raw bytes for file contents), so the Python
+//! and Node bindings are one-line wrappers and can't drift apart. Results are `{"ok": …}` or
+//! `{"error": {"kind", "code", "path", "message"}}`, where `kind` is `config` (a rejected option;
+//! the code is a [`config::ErrorCode`]) or `sandbox` (a [`crate::sandbox::ErrorCode`]).
 
-use serde::Serialize;
+use std::path::Path;
+use std::sync::{Mutex, PoisonError};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::config;
+use crate::sandbox::{ErrorCode, Language, Runtime, Sandbox, SandboxError};
 
 /// Resolve sandbox options (a JSON object) into the effective config.
 #[must_use]
@@ -18,13 +24,208 @@ pub fn resolve_config(options_json: &str) -> String {
     }
 }
 
+/// Create a sandbox from options (a JSON object). `package_dir` is the binding's installed package
+/// directory, where the runtime (worker binary, Pyodide) is found ([`Runtime::locate`]).
+///
+/// # Errors
+///
+/// The error envelope, as JSON: a rejected option (`kind: "config"`) or a sandbox error.
+pub fn sandbox_create(options_json: &str, package_dir: Option<&str>) -> Result<Sandbox, String> {
+    let config = config::resolve(options_json)
+        .map_err(|err| to_json(&json!({ "error": { "kind": "config", "code": err.code, "path": err.path, "message": err.message } })))?;
+    Runtime::locate(package_dir.map(Path::new))
+        .and_then(|runtime| Sandbox::new(config, runtime))
+        .map_err(|e| sandbox_error(&e))
+}
+
+/// A sandbox slot a binding owns: [`Handle::open`] once, then [`Handle::call`] from any thread.
+/// Calls are serialized; a run holds the sandbox until it finishes.
+#[derive(Debug, Default)]
+pub struct Handle(Mutex<Option<Sandbox>>);
+
+impl Handle {
+    /// Create the sandbox ([`sandbox_create`]). Returns `{"ok": null}` or the error envelope.
+    pub fn open(&self, options_json: &str, package_dir: Option<&str>) -> String {
+        match sandbox_create(options_json, package_dir) {
+            Ok(sb) => {
+                *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(sb);
+                ok(&())
+            }
+            Err(json) => json,
+        }
+    }
+
+    /// Run one operation ([`sandbox_call`]). Before `open` succeeds, every call fails as `closed`.
+    pub fn call(&self, op: &str, args_json: &str, data: Vec<u8>) -> CallOutput {
+        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match slot.as_mut() {
+            Some(sb) => sandbox_call(sb, op, args_json, data),
+            None => CallOutput {
+                json: sandbox_error(&SandboxError::new(
+                    ErrorCode::Closed,
+                    "the sandbox is closed",
+                )),
+                data: Vec::new(),
+            },
+        }
+    }
+}
+
+/// What [`sandbox_call`] returns: the JSON envelope, and the bytes of a file for `fs.read`.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CallOutput {
+    pub json: String,
+    pub data: Vec<u8>,
+}
+
+/// Run one sandbox operation. `args_json` is a JSON object; `data` is the file contents for
+/// `fs.write`.
+///
+/// | `op` | args | `ok` |
+/// |---|---|---|
+/// | `run` | `language` (`python`, `javascript`, `typescript`), `code` | `{stdout, stderr, exit_code, duration_ms}` |
+/// | `install` | `npm?`, `pypi?` (lists of specs) | `[{ecosystem, name, version}]` |
+/// | `fs.read` | `path` | `null`, bytes in [`CallOutput::data`] |
+/// | `fs.write` | `path`, bytes in `data` | `null` |
+/// | `fs.list` | `path` | `[{name, kind, size}]` |
+/// | `fs.stat` | `path` | `{kind, size, modified_ms}` |
+/// | `fs.exists` | `path` | `bool` |
+/// | `fs.mkdir` | `path` | `null` |
+/// | `fs.remove` | `path`, `recursive?` | `null` |
+/// | `fs.rename` | `from`, `to` | `null` |
+/// | `info` | | `{config, lockdown}` |
+/// | `close` | | `null` |
+#[must_use]
+pub fn sandbox_call(sb: &mut Sandbox, op: &str, args_json: &str, data: Vec<u8>) -> CallOutput {
+    match dispatch(sb, op, args_json, data) {
+        Ok((value, data)) => CallOutput {
+            json: to_json(&json!({ "ok": value })),
+            data,
+        },
+        Err(e) => CallOutput {
+            json: sandbox_error(&e),
+            data: Vec::new(),
+        },
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunArgs {
+    language: Language,
+    code: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InstallArgs {
+    #[serde(default)]
+    npm: Vec<String>,
+    #[serde(default)]
+    pypi: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PathArgs {
+    path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoveArgs {
+    path: String,
+    #[serde(default)]
+    recursive: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RenameArgs {
+    from: String,
+    to: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoArgs {}
+
+type Done = (serde_json::Value, Vec<u8>);
+
+fn dispatch(sb: &mut Sandbox, op: &str, args: &str, data: Vec<u8>) -> Result<Done, SandboxError> {
+    fn value<T: Serialize>(v: T) -> Result<Done, SandboxError> {
+        serde_json::to_value(v)
+            .map(|v| (v, Vec::new()))
+            .map_err(|e| SandboxError::new(ErrorCode::InvalidRequest, e.to_string()))
+    }
+    match op {
+        "run" => {
+            let a: RunArgs = parse(op, args)?;
+            value(sb.run(a.language, &a.code)?)
+        }
+        "install" => {
+            let a: InstallArgs = parse(op, args)?;
+            value(sb.install(&a.npm, &a.pypi)?)
+        }
+        "fs.read" => {
+            let a: PathArgs = parse(op, args)?;
+            Ok((serde_json::Value::Null, sb.fs_read(&a.path)?))
+        }
+        "fs.write" => {
+            let a: PathArgs = parse(op, args)?;
+            value(sb.fs_write(&a.path, data)?)
+        }
+        "fs.list" => value(sb.fs_list(&parse::<PathArgs>(op, args)?.path)?),
+        "fs.stat" => value(sb.fs_stat(&parse::<PathArgs>(op, args)?.path)?),
+        "fs.exists" => value(sb.fs_exists(&parse::<PathArgs>(op, args)?.path)?),
+        "fs.mkdir" => value(sb.fs_mkdir(&parse::<PathArgs>(op, args)?.path)?),
+        "fs.remove" => {
+            let a: RemoveArgs = parse(op, args)?;
+            value(sb.fs_remove(&a.path, a.recursive)?)
+        }
+        "fs.rename" => {
+            let a: RenameArgs = parse(op, args)?;
+            value(sb.fs_rename(&a.from, &a.to)?)
+        }
+        "info" => {
+            parse::<NoArgs>(op, args)?;
+            let lockdown = sb.lockdown()?.clone();
+            value(json!({ "config": sb.config(), "lockdown": lockdown }))
+        }
+        "close" => {
+            parse::<NoArgs>(op, args)?;
+            sb.close();
+            value(())
+        }
+        _ => Err(SandboxError::new(
+            ErrorCode::InvalidRequest,
+            format!("unknown operation {op:?}"),
+        )),
+    }
+}
+
+fn parse<T: DeserializeOwned>(op: &str, args: &str) -> Result<T, SandboxError> {
+    serde_json::from_str(args).map_err(|e| {
+        SandboxError::new(
+            ErrorCode::InvalidRequest,
+            format!("bad arguments for {op}: {e}"),
+        )
+    })
+}
+
+fn sandbox_error(e: &SandboxError) -> String {
+    to_json(
+        &json!({ "error": { "kind": "sandbox", "code": e.code, "path": e.path, "message": e.message } }),
+    )
+}
+
 fn ok<T: Serialize>(value: &T) -> String {
     to_json(&json!({ "ok": value }))
 }
 
 fn to_json(value: &serde_json::Value) -> String {
     serde_json::to_string(value).unwrap_or_else(|e| {
-        format!(r#"{{"error":{{"code":"internal","path":"","message":"{e}"}}}}"#)
+        format!(r#"{{"error":{{"kind":"sandbox","code":"internal","path":"","message":"{e}"}}}}"#)
     })
 }
 

@@ -9,6 +9,10 @@ use deno_core::{
     ModuleLoadOptions, ModuleLoadReferrer, ModuleLoadResponse, ModuleLoader, ModuleResolveResponse,
     ModuleSource, ModuleSourceCode, ModuleSpecifier, ModuleType, ResolutionKind, resolve_import,
 };
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::rc::Rc;
+
 use deno_error::JsErrorBox;
 use trapezium_ipc::{Call, ModuleFormat, Reply, ResolveMode};
 
@@ -135,14 +139,23 @@ fn builtin_exports(name: &str) -> Option<&'static [&'static str]> {
     })
 }
 
+/// Modules whose code the host sent with `RunCode`: they resolve to themselves and are never read
+/// from the VFS.
+pub(crate) type CodeModules = Rc<RefCell<HashSet<ModuleSpecifier>>>;
+
 pub(crate) struct Loader {
     assets: SharedAssets,
     calls: SharedCalls,
+    code_modules: CodeModules,
 }
 
 impl Loader {
-    pub(crate) fn new(assets: SharedAssets, calls: SharedCalls) -> Self {
-        Self { assets, calls }
+    pub(crate) fn new(assets: SharedAssets, calls: SharedCalls, code_modules: CodeModules) -> Self {
+        Self {
+            assets,
+            calls,
+            code_modules,
+        }
     }
 
     fn resolve_guest(
@@ -253,6 +266,11 @@ impl ModuleLoader for Loader {
         // Assets import each other by URL; nothing else may import an asset except by `asset:`.
         if specifier.starts_with("asset:") || referrer.starts_with("asset:") {
             return resolve_import(specifier, referrer).map_err(JsErrorBox::from_err);
+        }
+        if let Ok(url) = ModuleSpecifier::parse(specifier)
+            && self.code_modules.borrow().contains(&url)
+        {
+            return Ok(url);
         }
         self.resolve_guest(specifier, referrer)
     }

@@ -261,11 +261,19 @@ pub fn install(
             continue;
         }
 
-        let candidate = best(index.candidates(&req.name)?, spec).ok_or_else(|| {
+        let candidates = index.candidates(&req.name)?;
+        let python = &env.python_full_version().version;
+        if candidates.is_empty() {
+            // Only native wheels or source distributions: nothing that runs in Pyodide.
+            return Err(PkgError::NoCompatibleWheel(format!(
+                "{} has no pure-Python wheel for Python {python}",
+                req.name
+            )));
+        }
+        let candidate = best(candidates, spec).ok_or_else(|| {
             PkgError::NotFound(format!(
-                "no pure-Python wheel of {} matches {req} for Python {}",
-                req.name,
-                env.python_full_version().version
+                "no pure-Python wheel of {} matches {req} for Python {python}",
+                req.name
             ))
         })?;
         let wheel = fetch.get(&candidate.url, "application/octet-stream")?;

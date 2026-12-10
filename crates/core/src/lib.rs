@@ -10,6 +10,7 @@ pub mod calls;
 pub mod clock;
 pub mod config;
 pub mod envelope;
+pub mod sandbox;
 pub mod worker;
 
 /// The library version, shared by every crate and package.

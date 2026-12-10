@@ -346,7 +346,7 @@ impl io::Write for Diagnostics {
 
 /// Remove TypeScript syntax, as Node does. Erasable syntax is blanked out in place (line and
 /// column numbers stay correct); `enum`, `namespace` and parameter properties are transformed.
-fn strip_types(path: &str, source: String) -> Result<String, CallError> {
+pub(crate) fn strip_types(path: &str, source: String) -> Result<String, CallError> {
     use swc_common::errors::Handler;
     use swc_common::sync::Lrc;
     use swc_common::{GLOBALS, Globals, SourceMap};
