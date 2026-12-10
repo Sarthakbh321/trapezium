@@ -83,10 +83,27 @@ Spike, 2026-12-10, Apple M-series, release build, Pyodide 314.0.8, no snapshot:
 Far from the targets, so startup optimisation (snapshots that include packages, compiled-WASM cache,
 pool) is its own phase (4b). The spike only records the numbers.
 
+## Package size
+
+Base = release worker binary (V8 + engine) + Pyodide core assets (wasm, JS, stdlib, lock file),
+measured by `pnpm size` (`scripts/measure-size.sh`). Compressed = deflate -9, close to a wheel or
+npm tarball download. 2026-12-10, macOS arm64:
+
+| Piece | Installed | Compressed |
+|---|---|---|
+| Worker binary | 47.1 MB | 17.2 MB |
+| Pyodide core | 13.5 MB | 6.3 MB |
+| **Base** | **60.7 MB** | **23.6 MB** |
+
+The download is well inside the 60 MB budget. Installed size is right at it. No size work yet:
+candidates for later are V8 build flags, ICU (no ICU data is loaded today, so guest `Intl` is
+limited; the workload corpus will show whether that matters) and splitting Pyodide's stdlib. CI
+(`size` job) reports Linux x86_64 and macOS on every push and fails above 60 MB compressed.
+
 ## Spike exit criteria
 
 1. ✅ Pyodide 314 boots inside our deno_core host with only our ops, and `import pandas` works.
 2. ~~Engine-level snapshot restores a pandas-ready interpreter in < 300 ms.~~ Moved to phase 4b. The spike records [measurements](#startup-measurements) only.
-3. A worker with the seccomp allowlist + Landlock runs JS and Python in default Docker (✅ arm64; x86_64 in CI), kind `restricted` and a real Lambda function.
+3. A worker with the seccomp allowlist + Landlock runs JS and Python in default Docker (✅ arm64 and x86_64), kind `restricted` (CI job `kind`) and a real Lambda function.
 4. `npm install zod lodash date-fns` into the VFS, and running a TS file that imports them works.
-5. Measured per-platform package size ≤ 60 MB base.
+5. ✅ Measured per-platform package size ≤ 60 MB base: 23.6 MB compressed (60.7 MB installed) on macOS arm64. Linux in CI ([above](#package-size)).

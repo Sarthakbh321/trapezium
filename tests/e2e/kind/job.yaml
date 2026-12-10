@@ -1,0 +1,32 @@
+# Runs the worker lockdown tests (escape tests + Pyodide/pandas in a locked-down worker) in a pod
+# that satisfies the `restricted` Pod Security Standard. Image built by scripts/kind-lockdown.sh.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: lockdown
+  namespace: trapezium-restricted
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: tests
+          image: trapezium-lockdown:ci
+          imagePullPolicy: Never
+          command: ["/run-tests.sh"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              memory: 2Gi

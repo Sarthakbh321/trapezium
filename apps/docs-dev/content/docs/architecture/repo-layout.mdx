@@ -29,7 +29,7 @@ description: One monorepo with a Rust core, Python and Node bindings, test suite
     <File name="conformance/ — language-agnostic YAML cases + Rust/Python/Node runners" />
     <File name="escapes/ — adversarial suite" />
     <File name="compat/ — package compatibility lists and runner" />
-    <File name="e2e/ — Docker, kind, serverless and example-agent harnesses" />
+    <File name="e2e/ — Docker, kind (kind/: restricted-namespace job), serverless and example-agent harnesses" />
     <File name="fixtures/registry/ — fixture npm packages + wheels as sources; registry.lock.json pins packed hashes" />
   </Folder>
   <Folder name="fuzz">
@@ -40,6 +40,8 @@ description: One monorepo with a Rust core, Python and Node bindings, test suite
     <File name="fuzz.sh — run a fuzz target (time budget or fixed seed + run count)" />
     <File name="fetch-pyodide.mjs — pinned Pyodide + packages into target/pyodide/ (hash-verified)" />
     <File name="linux.sh — run any command in a Linux container (default seccomp), e.g. from macOS" />
+    <File name="kind-lockdown.sh — lockdown tests in kind under the restricted Pod Security Standard" />
+    <File name="measure-size.sh — base package size (installed + compressed), 60 MB gate" />
   </Folder>
   <Folder name="docker">
     <File name="linux-dev.Dockerfile — the image linux.sh uses (pinned rust image + strace)" />

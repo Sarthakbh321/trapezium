@@ -1,0 +1,9 @@
+# The strictest built-in Pod Security Standard, enforced: non-root, no privilege escalation, all
+# capabilities dropped, RuntimeDefault seccomp.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: trapezium-restricted
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

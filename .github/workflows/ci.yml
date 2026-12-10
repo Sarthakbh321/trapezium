@@ -87,6 +87,45 @@ jobs:
         if: failure()
         run: sudo dmesg | grep -E 'type=1326' || true
 
+  kind:
+    name: Worker lockdown (kind, restricted)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: node scripts/fetch-pyodide.mjs pandas
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          cluster_name: kind
+      # Pod Security Standard `restricted`: non-root, no privilege escalation, no capabilities,
+      # RuntimeDefault seccomp, read-only root filesystem.
+      - run: scripts/kind-lockdown.sh
+      - name: Seccomp kills (on failure)
+        if: failure()
+        run: sudo dmesg | grep -E 'type=1326' || true
+
+  size:
+    name: Size (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked -p trapezium-worker
+      - run: node scripts/fetch-pyodide.mjs
+      # Fails if the compressed base (worker + Pyodide core) exceeds 60 MB.
+      - run: scripts/measure-size.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
   coverage:
     name: Coverage (gates)
     runs-on: ubuntu-latest

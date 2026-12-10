@@ -34,6 +34,7 @@ Run from the repo root with Node from `.nvmrc` (`nvm use`).
 | `pnpm coverage`                    | Rust, Node and Python coverage; fails under 90% lines                                        |
 | `pnpm pyodide:fetch [pkg ...]`     | Download pinned Pyodide (+ packages) into `target/pyodide/` for the engine tests             |
 | `pnpm linux <cmd>`                 | Run a command in a Linux container (default seccomp), e.g. lockdown tests from macOS         |
+| `pnpm size`                        | Base package size (release worker + Pyodide core), fails above 60 MB compressed              |
 | `pnpm fuzz <target>`               | Fuzz a target for 60 s (`FUZZ_RUNS=N` = deterministic PR mode). See `fuzz/README.md`         |
 | `pnpm gen`                         | Regenerate schema, config types and the fixture registry lock (`cargo xtask gen`)            |
 | `pnpm security`                    | gitleaks, `pnpm audit`, `cargo deny`, pip-audit, zizmor                                      |

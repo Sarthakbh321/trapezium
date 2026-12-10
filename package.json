@@ -22,6 +22,7 @@
     "fuzz": "scripts/fuzz.sh",
     "pyodide:fetch": "node scripts/fetch-pyodide.mjs",
     "linux": "scripts/linux.sh",
+    "size": "scripts/measure-size.sh",
     "lint": "biome check .",
     "format": "biome format --write . && cargo fmt --all && uv run --no-sync ruff format",
     "format:check": "biome format . && cargo fmt --all --check && uv run --no-sync ruff format --check",
