@@ -10,6 +10,7 @@ fn options(assets: Assets) -> WorkerOptions {
     WorkerOptions {
         program: env!("CARGO_BIN_EXE_trapezium-worker").into(),
         assets,
+        vfs: trapezium_vfs::Vfs::new(),
         // Lockdown is checked by `lockdown_*` tests; these run everywhere.
         require_lockdown: false,
     }
@@ -47,7 +48,10 @@ fn assets_and_modules_are_served_by_the_host() {
         Ok(json!("text"))
     );
     let out = w
-        .eval("b.js", "import('/assets/m.mjs').then((m) => m.default)")
+        .eval(
+            "b.js",
+            "import('asset:///assets/m.mjs').then((m) => m.default)",
+        )
         .unwrap();
     assert_eq!(out.result, Ok(json!("from host")));
     assert!(w.eval("c.js", "read('/nope')").unwrap().result.is_err());
@@ -56,13 +60,23 @@ fn assets_and_modules_are_served_by_the_host() {
 #[test]
 fn worker_environment_is_empty() {
     let mut w = Worker::spawn(options(Assets::new())).unwrap();
-    // No `process`, no `Deno`, nothing from the host's env reaches the guest.
+    // `process` is the Node layer's: nothing from the host's env, argv or cwd reaches the guest.
+    // No `Deno`, and no global `require` (as in a Node ES module).
     let out = w
-        .eval("a.js", "[typeof process, typeof Deno, typeof require]")
+        .eval(
+            "a.js",
+            "[Object.keys(process.env), process.argv, process.cwd(), typeof Deno, typeof require]",
+        )
         .unwrap();
     assert_eq!(
         out.result,
-        Ok(json!(["undefined", "undefined", "undefined"]))
+        Ok(json!([
+            [],
+            ["/usr/local/bin/node"],
+            "/workspace",
+            "undefined",
+            "undefined"
+        ]))
     );
 }
 

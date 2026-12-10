@@ -6,7 +6,9 @@
 use std::path::PathBuf;
 
 use serde_json::json;
-use trapezium_engine::{Assets, Engine};
+use trapezium_core::assets::Assets;
+use trapezium_core::calls::VfsCalls;
+use trapezium_engine::Engine;
 
 fn pyodide_dir() -> Option<PathBuf> {
     if let Ok(dir) = std::env::var("TRZ_PYODIDE_DIR") {
@@ -22,13 +24,8 @@ fn pyodide_dir() -> Option<PathBuf> {
 }
 
 const BOOT: &str = r#"(async () => {
-    const { loadPyodide } = await import("/assets/pyodide/pyodide.mjs");
-    globalThis.WorkerGlobalScope = class WorkerGlobalScope {};
-    try {
-        globalThis.pyodide = await loadPyodide({ indexURL: "/assets/pyodide/" });
-    } finally {
-        delete globalThis.WorkerGlobalScope;
-    }
+    const { bootPyodide } = globalThis[Symbol.for("trapezium.internal")];
+    globalThis.pyodide = await bootPyodide();
 })()"#;
 
 #[test]
@@ -37,7 +34,7 @@ fn pyodide_boots_and_imports_pandas() {
     let mut assets = Assets::new();
     assets.insert_dir("/assets/pyodide", &dir).unwrap();
     assets.set_cwd("/assets/pyodide");
-    let mut engine = Engine::new(assets).unwrap();
+    let mut engine = Engine::new(assets, VfsCalls::default()).unwrap();
     engine.eval("boot.js", BOOT.into()).unwrap();
 
     let v = engine

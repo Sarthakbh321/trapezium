@@ -12,8 +12,10 @@ use std::time::{Duration, Instant};
 use trapezium_ipc::{
     Frame, HostMsg, IpcError, LockdownReport, PROTOCOL_VERSION, WorkerMsg, read_frame, write_frame,
 };
+use trapezium_vfs::Vfs;
 
 use crate::assets::{AssetSource, Assets};
+use crate::calls;
 
 /// How long a worker gets to exit after `Shutdown` before it's killed.
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(100);
@@ -25,6 +27,8 @@ pub struct WorkerOptions {
     pub program: PathBuf,
     /// Assets the worker may request.
     pub assets: Assets,
+    /// The guest's filesystem. The worker reads it through host calls; it never holds it.
+    pub vfs: Vfs,
     /// Refuse to run guest code unless the worker is locked down (`isolation.minimum = "locked"`).
     pub require_lockdown: bool,
 }
@@ -65,6 +69,7 @@ pub struct Worker {
     tx: BufWriter<ChildStdin>,
     rx: BufReader<ChildStdout>,
     assets: Assets,
+    vfs: Vfs,
     lockdown: LockdownReport,
     next_id: u64,
 }
@@ -105,6 +110,7 @@ impl Worker {
             tx: BufWriter::new(stdin),
             rx: BufReader::new(stdout),
             assets: options.assets,
+            vfs: options.vfs,
             lockdown: LockdownReport::default(),
             next_id: 0,
         };
@@ -133,22 +139,55 @@ impl Worker {
         &self.lockdown
     }
 
+    /// The guest's filesystem.
+    #[must_use]
+    pub fn vfs(&self) -> &Vfs {
+        &self.vfs
+    }
+
+    /// The guest's filesystem, to change between runs (install packages, add files).
+    pub fn vfs_mut(&mut self) -> &mut Vfs {
+        &mut self.vfs
+    }
+
     /// Evaluate JS in the worker (a classic script; a returned promise is awaited).
     ///
     /// # Errors
     ///
     /// Channel and protocol errors. Guest errors are in [`EvalOutcome::result`].
     pub fn eval(&mut self, name: &str, code: &str) -> Result<EvalOutcome, WorkerError> {
+        let id = self.next_id();
+        let msg = HostMsg::Eval {
+            id,
+            name: name.to_owned(),
+        };
+        self.run(id, &msg, code.as_bytes())
+    }
+
+    /// Run the module at `path` in the VFS (JS or TS, ESM or CommonJS) as the main module.
+    /// [`EvalOutcome::result`] is `null` on success.
+    ///
+    /// # Errors
+    ///
+    /// Channel and protocol errors. Guest errors are in [`EvalOutcome::result`].
+    pub fn run_module(&mut self, path: &str) -> Result<EvalOutcome, WorkerError> {
+        let id = self.next_id();
+        let msg = HostMsg::RunModule {
+            id,
+            path: path.to_owned(),
+        };
+        self.run(id, &msg, &[])
+    }
+
+    fn next_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        write_frame(
-            &mut self.tx,
-            &HostMsg::Eval {
-                id,
-                name: name.to_owned(),
-            },
-            code.as_bytes(),
-        )?;
+        id
+    }
+
+    /// Send a request and serve the worker's asset and host-call requests until it's done.
+    fn run(&mut self, id: u64, msg: &HostMsg, body: &[u8]) -> Result<EvalOutcome, WorkerError> {
+        write_frame(&mut self.tx, msg, body)?;
         loop {
             match self.recv()?.msg {
                 WorkerMsg::AssetRequest { id: req, path } => {
@@ -158,6 +197,13 @@ impl Worker {
                         found: found.is_some(),
                     };
                     write_frame(&mut self.tx, &reply, found.as_deref().unwrap_or_default())?;
+                }
+                WorkerMsg::Call { id: req, call } => {
+                    let (result, body) = match calls::serve(&self.vfs, call) {
+                        Ok((reply, body)) => (Ok(reply), body),
+                        Err(e) => (Err(e), Vec::new()),
+                    };
+                    write_frame(&mut self.tx, &HostMsg::Reply { id: req, result }, &body)?;
                 }
                 WorkerMsg::EvalDone {
                     id: done,

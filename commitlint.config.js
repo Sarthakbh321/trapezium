@@ -13,7 +13,19 @@ export default {
       return [
         level,
         when,
-        [...scopes, "repo", "deps", "ci", "release", "core", "engine", "worker", "bindings"],
+        [
+          ...scopes,
+          "repo",
+          "deps",
+          "ci",
+          "release",
+          "core",
+          "engine",
+          "worker",
+          "vfs",
+          "pkg",
+          "bindings",
+        ],
       ];
     },
     "subject-case": [2, "never", ["sentence-case", "start-case", "pascal-case", "upper-case"]],

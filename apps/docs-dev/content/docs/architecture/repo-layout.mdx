@@ -5,12 +5,12 @@ description: One monorepo with a Rust core, Python and Node bindings, test suite
 
 <Files>
   <Folder name="crates" defaultOpen>
-    <File name="core/ — Sandbox API, config schema, policy, worker pool, audit" />
+    <File name="core/ — Sandbox API, config schema, policy, worker pool, audit; calls.rs serves guest host calls (resolution, TS stripping)" />
     <File name="vfs/ — virtual filesystem (in-memory by default), overlay, tar import/export" />
     <File name="shell/ — parser, interpreter, builtins" />
     <File name="pkg/ — npm / PyPI / Pyodide installers, lockfiles, CAS cache" />
     <File name="ipc/ — versioned core⇄worker protocol" />
-    <File name="engine/ — deno_core host, ops, bootstrap globals (js/), Node API layer, Pyodide host" />
+    <File name="engine/ — deno_core host, ops, module loader; js/: bootstrap globals, node.js (Node API layer), pyodide.js (boot, VFS mount)" />
     <File name="worker/ — worker binary: lockdown then engine" />
     <File name="lockdown-linux/ — seccomp, Landlock, rlimits" />
     <File name="lockdown-macos/ — Seatbelt" />
@@ -18,8 +18,8 @@ description: One monorepo with a Rust core, Python and Node bindings, test suite
     <File name="testkit/ — fake clock, fixture registry, fuzz properties, escape harness" />
   </Folder>
   <Folder name="guest">
-    <File name="node-api/ — TS implementation of node:* modules over ops" />
-    <File name="pyodide-host/ — Pyodide bootstrap, micropip glue" />
+    <File name="node-api/ — (planned) TS implementation of node:* modules over ops; spike version in crates/engine/js/node.js" />
+    <File name="pyodide-host/ — (planned) Pyodide bootstrap; spike version in crates/engine/js/pyodide.js" />
   </Folder>
   <Folder name="bindings">
     <File name="python/ — PyO3 + maturin → PyPI `trapezium`" />

@@ -10,9 +10,10 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use trapezium_engine::{AssetSource, Engine, EngineError};
+use trapezium_engine::{AssetSource, Engine, EngineError, HostCalls};
 use trapezium_ipc::{
-    Frame, HostMsg, IpcError, LockdownReport, PROTOCOL_VERSION, WorkerMsg, read_frame, write_frame,
+    Call, CallError, ErrorCode, Frame, HostMsg, IpcError, LockdownReport, PROTOCOL_VERSION, Reply,
+    WorkerMsg, read_frame, write_frame,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -40,16 +41,44 @@ impl Channel {
 
 type SharedChannel = Rc<RefCell<Channel>>;
 
-/// Assets served by the host: each read is a request/response on the channel.
-struct IpcAssets {
+/// Assets and host calls served by the host: each one is a request/response on the channel.
+#[derive(Clone)]
+struct IpcHost {
     channel: SharedChannel,
-    next_id: Cell<u64>,
+    next_id: Rc<Cell<u64>>,
 }
 
-impl AssetSource for IpcAssets {
-    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
+impl IpcHost {
+    fn next_id(&self) -> u64 {
         let id = self.next_id.get();
         self.next_id.set(id + 1);
+        id
+    }
+}
+
+impl HostCalls for IpcHost {
+    fn call(&self, call: Call) -> Result<(Reply, Vec<u8>), CallError> {
+        let id = self.next_id();
+        let mut ch = self.channel.borrow_mut();
+        let broken = |e: &dyn std::fmt::Display| {
+            CallError::new(ErrorCode::Invalid, format!("host channel: {e}"))
+        };
+        ch.send(&WorkerMsg::Call { id, call }, &[])
+            .map_err(|e| broken(&e))?;
+        match ch.recv() {
+            Ok(Frame {
+                msg: HostMsg::Reply { id: got, result },
+                body,
+            }) if got == id => result.map(|reply| (reply, body)),
+            Ok(frame) => Err(broken(&format!("unexpected {:?}", frame.msg))),
+            Err(e) => Err(broken(&e)),
+        }
+    }
+}
+
+impl AssetSource for IpcHost {
+    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
+        let id = self.next_id();
         let mut ch = self.channel.borrow_mut();
         ch.send(
             &WorkerMsg::AssetRequest {
@@ -107,10 +136,11 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
     }
 
     // Everything that needs the OS (V8 platform threads, the event loop) is created before lockdown.
-    let mut engine = Engine::new(IpcAssets {
+    let host = IpcHost {
         channel: Rc::clone(channel),
-        next_id: Cell::new(0),
-    })?;
+        next_id: Rc::new(Cell::new(0)),
+    };
+    let mut engine = Engine::new(host.clone(), host)?;
     // Load and cache the time zone now: libc and V8 read zoneinfo files lazily, which the
     // locked-down worker can't open.
     engine.eval("trapezium:warmup", "new Date(0).toString()".to_owned())?;
@@ -135,6 +165,20 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                     Ok(code) => engine.eval(name, code).map_err(|e| e.to_string()),
                     Err(_) => Err("code is not UTF-8".to_owned()),
                 };
+                let out = engine.take_output();
+                let done = WorkerMsg::EvalDone {
+                    id,
+                    result,
+                    stdout: out.stdout,
+                    stderr: out.stderr,
+                };
+                channel.borrow_mut().send(&done, &[])?;
+            }
+            HostMsg::RunModule { id, path } => {
+                let result = engine
+                    .run_module(&path)
+                    .map(|()| serde_json::Value::Null)
+                    .map_err(|e| e.to_string());
                 let out = engine.take_output();
                 let done = WorkerMsg::EvalDone {
                     id,

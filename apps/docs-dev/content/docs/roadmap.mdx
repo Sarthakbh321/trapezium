@@ -6,8 +6,8 @@ description: Phases, each gated by the tests that prove its requirements.
 | Phase | Scope | Exit gate |
 |---|---|---|
 | **0. Foundations** (done) | Scaffold the monorepo, toolchain, CI skeleton (`pr.yml` static + unit), both docs sites, config schema + codegen, testkit (fake clock, fixture registry) | `pnpm check` green locally and in CI. Docs build |
-| **1. Spike (2 weeks)** | deno_core host + Pyodide. Node API core (fs/path/buffer). Seccomp/Landlock worker in Docker, kind and Lambda. Size measurement | [Spike exit criteria](/docs/research/findings#spike-exit-criteria). ADRs 0002/0003 accepted or revised |
-| **2. Linux MVP** | VFS, shell, installer (npm + PyPI/Pyodide), JS/TS + Python guests, policy, limits, both bindings, escape suite v1, conformance v1, E2E install matrix, [workload corpus](#workload-corpus) runner and gate | R1–R8 gating tests green on Linux. Workload support matrix published, no `supported` workload failing. First alpha on PyPI and npm |
+| **1. Spike (2 weeks)** | deno_core host + Pyodide. Node API core (fs/path/buffer). npm and PyPI install into the VFS. Seccomp/Landlock worker in Docker, kind and Lambda. Size measurement | [Spike exit criteria](/docs/research/findings#spike-exit-criteria). ADRs 0002/0003 accepted or revised |
+| **2. Linux MVP** | VFS (guest writes, `sb.fs` [file API](/docs/architecture#files-in-and-out)), shell, installer (npm + PyPI/Pyodide), JS/TS + Python guests, [Node API layer](#node-api-layer), policy, limits, both bindings, escape suite v1, conformance v1, E2E install matrix, [workload corpus](#workload-corpus) runner and gate | R1–R8 gating tests green on Linux. Workload support matrix published, no `supported` workload failing. First alpha on PyPI and npm |
 | **3. macOS** | Seatbelt lockdown, macOS wheels and packages, macOS escape suite | Gates green on macOS |
 | **4. Windows + edge** | AppContainer lockdown. `in-process` mode for edge runtimes | Gates green on Windows |
 | **4b. Performance** | Startup: Pyodide memory snapshots, V8 compiled-WASM cache, pre-warmed pool. Measured against the [performance targets](/docs/architecture#performance-targets-to-be-validated-by-the-spike) | Targets met, or revised with measurements |
@@ -42,8 +42,26 @@ description: Phases, each gated by the tests that prove its requirements.
 | Pyodide + pandas in a locked-down worker, assets over IPC | Done in default Docker (arm64 locally, x86_64 in CI; Landlock `full` on the CI kernel) |
 | kind `restricted` (CI job: Pod Security Admission enforced, non-root, no capabilities, read-only root) | Done. First run found the worker read its bootstrap JS from disk (fixed) |
 | Real Lambda | Not started (needs an AWS account) |
-| Node API core, `npm install` into the VFS, TS run | Not started |
+| `crates/vfs` (in-memory, read-only to guests for now), host calls over IPC (`Call`/`Reply`), [ADR 0009](/docs/decisions/0009-host-side-modules-and-installs) | Done |
+| `crates/pkg`: npm (hoisted) and PyPI (pure-Python wheels) installers, hash-checked, no scripts | Done. Tested against the fixture registry and, with `TRZ_LIVE_REGISTRY=1`, the real registries |
+| Node API core (`require`, CommonJS, `fs`/`path`/`buffer`/`process` reads), TS via swc, Node resolution via oxc | Done. `zod lodash date-fns` from a TS file in the worker |
+| Pyodide imports from the VFS (read-only Emscripten filesystem) | Done. `rich tabulate python-dateutil` from PyPI |
 | Size measurement (`pnpm size`, CI gate at 60 MB compressed) | Done: base 25.8 / 23.6 MB compressed, 67.7 / 60.7 MB installed (Linux x86_64 / macOS arm64) |
+
+## Node API layer
+
+The spike's `crates/engine/js/node.js` is hand-written and throwaway for the pure-JS modules. Phase 2
+replaces it (planned home: `guest/node-api`, per [ADR 0004](/docs/decisions/0004-deno-core-own-ops)):
+
+| Kind | Modules | Approach |
+|---|---|---|
+| Pure JS, no OS access | `path`, `buffer`, `events`, `util`, `url`, `string_decoder`, `assert` | **Vendor** maintained MIT implementations: Node's own `lib/*.js` (e.g. `path.js`), Deno's `ext/node` polyfills, or long-standing npm ports (`buffer`, `events`). Pinned, licence-checked, updated deliberately |
+| OS-facing | `fs`, `process`, `child_process`, `net`/`http`, `os`, `crypto` (randomness, hashing) | **Ours**, over capability-checked ops (VFS, shell, host network). Deno's `ext/node` JS can be borrowed for the API surface, never its ops |
+| Module system | `require`, CommonJS, ESM interop, named exports from CommonJS | Ours. Named exports via a CommonJS export lexer on the host |
+
+Compatibility is measured, not assumed: Node's own test cases for these modules (the subset that
+applies without a real OS) run in the conformance suite, and the [workload corpus](#workload-corpus)
+ranks which missing built-ins matter.
 
 ## Workload corpus
 
@@ -62,13 +80,14 @@ tags, and an expectation:
 
 | Category | Examples |
 |---|---|
-| Data analysis | pandas/polars on CSV/Parquet, matplotlib → PNG, duckdb SQL, sklearn |
+| Data analysis | pandas/polars on CSV/Parquet, matplotlib → PNG, plotly → HTML, duckdb SQL, sklearn |
 | Coding agent | write files, `npm install`, `vitest` / `pytest`, `tsc`, apply a patch, grep the tree |
 | Shell | pipelines with `grep`/`sed`/`awk`/`find`/`jq`, heredocs, `&&`/`||`, env vars, globbing |
-| File processing | PDF (pypdf), Excel (openpyxl), images (Pillow), zip/tar, JSON/YAML |
+| File processing | Reading and transforming: PDF (pypdf), Excel (openpyxl), images (Pillow), zip/tar, JSON/YAML |
+| Document generation | An agent writing a script that produces a deliverable. PDF (reportlab, fpdf2; pdf-lib, pdfkit, jsPDF), PowerPoint (python-pptx; pptxgenjs), Excel with formulas, formatting and charts (openpyxl, XlsxWriter; exceljs, SheetJS), Word (python-docx; docx), CSV/TSV (csv, pandas; papaparse), charts as PNG/SVG embedded in those files (matplotlib) and interactive HTML charts (plotly; plotly.js), Markdown → HTML. Assertions re-open the output with an independent reader (page, slide and sheet counts, cell values and formulas, extracted text), not byte comparison |
 | Web and APIs | `fetch` / `requests` to allowlisted hosts (recorded responses), scraping (cheerio, BeautifulSoup) |
 | Multi-step state | files and installs across calls, long sessions, snapshot and restore |
-| Expected unsupported | `gcc`, `apt install`, `docker`, PyTorch, multiprocessing, dev servers on ports |
+| Expected unsupported | `gcc`, `apt install`, `docker`, PyTorch, multiprocessing, dev servers on ports, headless browsers (Puppeteer/Playwright HTML → PDF), LibreOffice conversion (`soffice --convert-to`), native image modules (sharp, canvas), plotly static image export (kaleido drives a headless Chrome) |
 
 **Sources:** command patterns from public agent benchmarks (Terminal-Bench, SWE-bench-style repo
 tasks, DS-1000), typical tool calls emitted by agent frameworks, and every user-reported failure.

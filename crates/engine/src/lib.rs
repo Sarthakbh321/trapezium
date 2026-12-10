@@ -1,24 +1,29 @@
 //! trapezium engine: a V8 isolate (via `deno_core`) with only our own ops.
 //!
-//! The engine never touches the host OS on behalf of a guest. Its assets (Pyodide, guest modules) come
-//! from an [`AssetSource`] the host provides, and guest output is captured into
-//! [`Output`]. See ADR 0004.
+//! The engine never touches the host OS on behalf of a guest. Its assets (Pyodide) come from an
+//! [`AssetSource`], guest files and modules from [`HostCalls`] (the host's VFS), and guest output
+//! is captured into [`Output`]. See ADR 0004.
 
 mod loader;
 mod ops;
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
-use std::borrow::Cow;
-
 use deno_core::{
-    Extension, ExtensionFileSource, JsRuntime, PollEventLoopOptions, RuntimeOptions, serde_v8, v8,
+    Extension, ExtensionFileSource, JsRuntime, ModuleSpecifier, PollEventLoopOptions,
+    RuntimeOptions, serde_v8, v8,
 };
 
-pub use trapezium_core::assets::{AssetSource, Assets};
+pub use trapezium_ipc::{AssetSource, HostCalls};
 
 /// The asset source the engine's ops and module loader share.
 pub(crate) type SharedAssets = Rc<dyn AssetSource>;
+/// The host calls the engine's ops and module loader share.
+pub(crate) type SharedCalls = Rc<dyn HostCalls>;
+
+/// The guest's working directory: `process.cwd()`, and where `Engine::eval` code resolves imports.
+pub const GUEST_CWD: &str = "/workspace";
 pub use ops::Output;
 
 /// Errors from running guest code.
@@ -52,10 +57,20 @@ const BOOTSTRAP_SPECIFIER: &str = "ext:trapezium/bootstrap.js";
 /// The bootstrap, compiled into the binary. deno_core's `esm = [...]` records extension files by
 /// absolute path and reads them from disk at startup (unless a snapshot is used), which breaks once
 /// the worker runs anywhere but the build machine.
-static BOOTSTRAP: [ExtensionFileSource; 1] = [ExtensionFileSource::new(
-    BOOTSTRAP_SPECIFIER,
-    deno_core::ascii_str_include!("../js/bootstrap.js"),
-)];
+static BOOTSTRAP: [ExtensionFileSource; 3] = [
+    ExtensionFileSource::new(
+        BOOTSTRAP_SPECIFIER,
+        deno_core::ascii_str_include!("../js/bootstrap.js"),
+    ),
+    ExtensionFileSource::new(
+        "ext:trapezium/node.js",
+        deno_core::ascii_str_include!("../js/node.js"),
+    ),
+    ExtensionFileSource::new(
+        "ext:trapezium/pyodide.js",
+        deno_core::ascii_str_include!("../js/pyodide.js"),
+    ),
+];
 
 deno_core::extension!(
     trapezium,
@@ -63,35 +78,49 @@ deno_core::extension!(
         ops::op_trz_asset_read,
         ops::op_trz_asset_read_text,
         ops::op_trz_decode,
+        ops::op_trz_fs_read,
+        ops::op_trz_fs_readdir,
+        ops::op_trz_fs_stat,
+        ops::op_trz_load,
+        ops::op_trz_resolve,
         ops::op_trz_random_fill,
         ops::op_trz_write,
     ],
     esm_entry_point = BOOTSTRAP_SPECIFIER,
-    options = { assets: SharedAssets },
+    options = { assets: SharedAssets, calls: SharedCalls },
     state = |state, options| {
         state.put(options.assets);
+        state.put(options.calls);
         state.put(Output::default());
     },
 );
 
 impl Engine {
-    /// Create an isolate whose asset reads and module loads are served from `assets`.
+    /// Create an isolate whose asset reads come from `assets` and whose file reads and module
+    /// loads come from `calls`.
     ///
     /// # Errors
     ///
     /// If the host-side event loop can't start.
-    pub fn new(assets: impl AssetSource + 'static) -> Result<Self, EngineError> {
+    pub fn new(
+        assets: impl AssetSource + 'static,
+        calls: impl HostCalls + 'static,
+    ) -> Result<Self, EngineError> {
         let assets: SharedAssets = Rc::new(assets);
+        let calls: SharedCalls = Rc::new(calls);
         let tokio = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .build()?;
         // V8 posts delayed tasks (e.g. WebAssembly tier-up) through the tokio runtime it was created in.
         let _guard = tokio.enter();
         let runtime = JsRuntime::new(RuntimeOptions {
-            module_loader: Some(Rc::new(loader::AssetLoader::new(Rc::clone(&assets)))),
+            module_loader: Some(Rc::new(loader::Loader::new(
+                Rc::clone(&assets),
+                Rc::clone(&calls),
+            ))),
             extensions: vec![Extension {
                 esm_files: Cow::Borrowed(&BOOTSTRAP),
-                ..trapezium::init(assets)
+                ..trapezium::init(assets, calls)
             }],
             ..Default::default()
         });
@@ -129,6 +158,29 @@ impl Engine {
             return Ok(serde_json::Value::Null);
         }
         serde_v8::from_v8(scope, local).map_err(|e| EngineError::Result(e.to_string()))
+    }
+
+    /// Run the module at `path` in the VFS (JS or TS, ESM or CommonJS) as the main module, and
+    /// drive the event loop until it and everything it scheduled has finished.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::Js`] if the module can't be resolved, loaded or compiled, or it throws.
+    pub fn run_module(&mut self, path: &str) -> Result<(), EngineError> {
+        let _guard = self.tokio.enter();
+        let specifier = ModuleSpecifier::from_file_path(path)
+            .map_err(|()| EngineError::Js(format!("not an absolute path: {path}")))?;
+        let runtime = &mut self.runtime;
+        self.tokio
+            .block_on(async {
+                let id = runtime.load_main_es_module(&specifier).await?;
+                let evaluated = runtime.mod_evaluate(id);
+                runtime
+                    .run_event_loop(PollEventLoopOptions::default())
+                    .await?;
+                evaluated.await
+            })
+            .map_err(|e| EngineError::Js(e.to_string()))
     }
 
     /// Take everything the guest has written to stdout and stderr so far.

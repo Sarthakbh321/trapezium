@@ -12,10 +12,15 @@ deno_core = "=0.414.0"
 deno_error = "=0.7.1"
 encoding_rs = "0.8.44"
 getrandom = "0.4.4"
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt", "time"] }
-trapezium-core = { version = "0.0.0", path = "../core" }
+trapezium-ipc = { version = "0.0.0", path = "../ipc" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+trapezium-core = { path = "../core" }
+trapezium-vfs = { path = "../vfs" }

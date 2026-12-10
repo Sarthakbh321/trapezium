@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -50,8 +50,15 @@ pub enum HostMsg {
     Hello { protocol: u32 },
     /// Evaluate the body (UTF-8 JS) as a classic script and await its result.
     Eval { id: u64, name: String },
+    /// Run the module at `path` in the VFS (JS or TS, ESM or CommonJS) as the main module.
+    RunModule { id: u64, path: String },
     /// Reply to [`WorkerMsg::AssetRequest`]. Body = the bytes when `found`.
     Asset { id: u64, found: bool },
+    /// Reply to [`WorkerMsg::Call`]. Body: see [`Reply`].
+    Reply {
+        id: u64,
+        result: Result<Reply, CallError>,
+    },
     /// Exit cleanly.
     Shutdown {},
 }
@@ -67,7 +74,10 @@ pub enum WorkerMsg {
     },
     /// Ask the host for an asset. Answered by [`HostMsg::Asset`] with the same `id`.
     AssetRequest { id: u64, path: String },
-    /// Result of [`HostMsg::Eval`].
+    /// A synchronous request to the host (VFS reads, module resolution). Answered by
+    /// [`HostMsg::Reply`] with the same `id`.
+    Call { id: u64, call: Call },
+    /// Result of [`HostMsg::Eval`] or [`HostMsg::RunModule`].
     EvalDone {
         id: u64,
         /// The settled value as JSON, or the error message.
@@ -77,6 +87,157 @@ pub enum WorkerMsg {
     },
     /// The worker hit an unrecoverable error and will exit.
     Fatal { message: String },
+}
+
+/// A request from the guest side to the host. Paths are absolute VFS paths.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Call {
+    /// What is at `path`. Replies [`Reply::Stat`].
+    Stat { path: String },
+    /// The bytes of a file. Replies [`Reply::File`].
+    ReadFile { path: String },
+    /// The entries of a directory. Replies [`Reply::Dir`].
+    ReadDir { path: String },
+    /// Resolve a module specifier the way Node does. Replies [`Reply::Resolved`].
+    Resolve {
+        specifier: String,
+        /// The importing module's path (or a directory ending in `/` for the entry point).
+        referrer: String,
+        mode: ResolveMode,
+    },
+    /// Load a module for execution (TypeScript is type-stripped). Replies [`Reply::Module`].
+    LoadModule { path: String },
+}
+
+/// Which Node resolution conditions apply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResolveMode {
+    /// `import` / `import()`.
+    Import,
+    /// `require()`.
+    Require,
+}
+
+/// What kind of filesystem entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileKind {
+    File,
+    Dir,
+}
+
+/// How a loaded module is to be evaluated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModuleFormat {
+    Esm,
+    CommonJs,
+    Json,
+}
+
+/// The host's answer to a [`Call`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Reply {
+    Stat {
+        file_kind: FileKind,
+        size: u64,
+    },
+    /// Body = the file's bytes.
+    File {},
+    /// Body = the entries, each a kind byte (`d` or `f`) followed by the name, separated by NUL.
+    Dir {},
+    /// `path` is an absolute VFS path, or `node:<name>` for a built-in module.
+    Resolved {
+        path: String,
+    },
+    /// Body = the JavaScript source (or JSON text).
+    Module {
+        format: ModuleFormat,
+    },
+}
+
+/// Why a [`Call`] failed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[error("{code:?}: {message}")]
+#[serde(deny_unknown_fields)]
+pub struct CallError {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+/// Error classes a guest can act on (they map to errno values and Node error codes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    NotFound,
+    NotADirectory,
+    IsADirectory,
+    Invalid,
+    /// A module that can't be resolved, or source that can't be compiled.
+    Module,
+}
+
+impl CallError {
+    #[must_use]
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+/// Encode directory entries for a [`Reply::Dir`] body.
+#[must_use]
+pub fn encode_dir<'a>(entries: impl IntoIterator<Item = (FileKind, &'a str)>) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (kind, name) in entries {
+        if !out.is_empty() {
+            out.push(0);
+        }
+        out.push(match kind {
+            FileKind::Dir => b'd',
+            FileKind::File => b'f',
+        });
+        out.extend_from_slice(name.as_bytes());
+    }
+    out
+}
+
+/// Decode a [`Reply::Dir`] body. Malformed entries are skipped.
+#[must_use]
+pub fn decode_dir(body: &[u8]) -> Vec<(FileKind, String)> {
+    body.split(|b| *b == 0)
+        .filter_map(|entry| {
+            let (kind, name) = entry.split_first()?;
+            let kind = match kind {
+                b'd' => FileKind::Dir,
+                b'f' => FileKind::File,
+                _ => return None,
+            };
+            let name = std::str::from_utf8(name).ok()?;
+            (!name.is_empty()).then(|| (kind, name.to_owned()))
+        })
+        .collect()
+}
+
+/// Serves engine assets by path: in-process, or over IPC from inside a locked-down worker.
+pub trait AssetSource {
+    /// The bytes of `path`, or `None` if there is no such asset.
+    fn read(&self, path: &str) -> Option<std::sync::Arc<[u8]>>;
+}
+
+/// Answers [`Call`]s: in-process (tests, the host itself), or over IPC from inside a worker.
+pub trait HostCalls {
+    /// The reply header and body.
+    ///
+    /// # Errors
+    ///
+    /// The host's [`CallError`]; transport failures are reported as [`ErrorCode::Invalid`].
+    fn call(&self, call: Call) -> Result<(Reply, Vec<u8>), CallError>;
 }
 
 /// What OS lockdown the worker applied to itself.
@@ -216,6 +377,40 @@ mod tests {
         roundtrip(HostMsg::Asset { id: 1, found: true }, &[0, 159, 255]);
         roundtrip(HostMsg::Shutdown {}, b"");
         roundtrip(
+            HostMsg::RunModule {
+                id: 4,
+                path: "/w/main.ts".into(),
+            },
+            b"",
+        );
+        roundtrip(
+            HostMsg::Reply {
+                id: 5,
+                result: Ok(Reply::Module {
+                    format: ModuleFormat::CommonJs,
+                }),
+            },
+            b"module.exports = 1",
+        );
+        roundtrip(
+            HostMsg::Reply {
+                id: 6,
+                result: Err(CallError::new(ErrorCode::NotFound, "/x")),
+            },
+            b"",
+        );
+        roundtrip(
+            WorkerMsg::Call {
+                id: 8,
+                call: Call::Resolve {
+                    specifier: "zod".into(),
+                    referrer: "/w/main.ts".into(),
+                    mode: ResolveMode::Import,
+                },
+            },
+            b"",
+        );
+        roundtrip(
             WorkerMsg::Ready {
                 protocol: 1,
                 lockdown: LockdownReport::default(),
@@ -297,6 +492,20 @@ mod tests {
                 Err(IpcError::Header(_))
             ));
         }
+    }
+
+    #[test]
+    fn dir_bodies_roundtrip() {
+        let body = encode_dir([(FileKind::Dir, "a"), (FileKind::File, "b.txt")]);
+        assert_eq!(
+            decode_dir(&body),
+            vec![
+                (FileKind::Dir, "a".into()),
+                (FileKind::File, "b.txt".into())
+            ]
+        );
+        assert!(decode_dir(b"").is_empty());
+        assert!(decode_dir(b"xbad\0d").is_empty());
     }
 
     #[test]

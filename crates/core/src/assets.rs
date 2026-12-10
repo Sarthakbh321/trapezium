@@ -4,12 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-/// Something that serves engine assets by path. The engine calls this for every asset read and
-/// module load: in-process from [`Assets`], or over IPC from inside a locked-down worker.
-pub trait AssetSource {
-    /// The bytes of `path`, or `None` if there is no such asset.
-    fn read(&self, path: &str) -> Option<Arc<[u8]>>;
-}
+pub use trapezium_ipc::AssetSource;
 
 impl AssetSource for Assets {
     fn read(&self, path: &str) -> Option<Arc<[u8]>> {

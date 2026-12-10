@@ -5,7 +5,10 @@ use deno_error::JsErrorBox;
 
 use std::sync::Arc;
 
-use crate::SharedAssets;
+use serde::Serialize;
+use trapezium_ipc::{Call, CallError, ErrorCode, FileKind, ModuleFormat, Reply, ResolveMode};
+
+use crate::{SharedAssets, SharedCalls};
 
 /// What the guest wrote to stdout and stderr.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -83,4 +86,147 @@ pub(crate) fn op_trz_write(state: &mut OpState, #[smi] stream: u32, #[string] te
         2 => out.stderr.push_str(text),
         _ => out.stdout.push_str(text),
     }
+}
+
+/// Errors from host calls reach JS as `Error("[CODE] message")`; the JS side turns the prefix
+/// into Node's `err.code`.
+fn call_error(e: &CallError) -> JsErrorBox {
+    let code = match e.code {
+        ErrorCode::NotFound => "ENOENT",
+        ErrorCode::NotADirectory => "ENOTDIR",
+        ErrorCode::IsADirectory => "EISDIR",
+        ErrorCode::Invalid => "EINVAL",
+        ErrorCode::Module => "ERR_MODULE_NOT_FOUND",
+    };
+    JsErrorBox::generic(format!("[{code}] {}", e.message))
+}
+
+fn host_call(state: &OpState, call: Call) -> Result<(Reply, Vec<u8>), JsErrorBox> {
+    state
+        .borrow::<SharedCalls>()
+        .call(call)
+        .map_err(|e| call_error(&e))
+}
+
+fn unexpected(reply: &Reply) -> JsErrorBox {
+    JsErrorBox::generic(format!("[EINVAL] unexpected reply from host: {reply:?}"))
+}
+
+#[derive(Serialize)]
+pub(crate) struct Stat {
+    is_dir: bool,
+    size: u64,
+}
+
+/// `null` when nothing is at `path`.
+#[op2]
+#[serde]
+pub(crate) fn op_trz_fs_stat(
+    state: &mut OpState,
+    #[string] path: String,
+) -> Result<Option<Stat>, JsErrorBox> {
+    match state.borrow::<SharedCalls>().call(Call::Stat { path }) {
+        Ok((Reply::Stat { file_kind, size }, _)) => Ok(Some(Stat {
+            is_dir: file_kind == FileKind::Dir,
+            size,
+        })),
+        Ok((other, _)) => Err(unexpected(&other)),
+        Err(e) if e.code == ErrorCode::NotFound => Ok(None),
+        Err(e) => Err(call_error(&e)),
+    }
+}
+
+#[op2]
+#[buffer]
+pub(crate) fn op_trz_fs_read(
+    state: &mut OpState,
+    #[string] path: String,
+) -> Result<Vec<u8>, JsErrorBox> {
+    match host_call(state, Call::ReadFile { path })? {
+        (Reply::File {}, body) => Ok(body),
+        (other, _) => Err(unexpected(&other)),
+    }
+}
+
+/// `[[name, isDir], ...]`
+#[op2]
+#[serde]
+pub(crate) fn op_trz_fs_readdir(
+    state: &mut OpState,
+    #[string] path: String,
+) -> Result<Vec<(String, bool)>, JsErrorBox> {
+    match host_call(state, Call::ReadDir { path })? {
+        (Reply::Dir {}, body) => Ok(trapezium_ipc::decode_dir(&body)
+            .into_iter()
+            .map(|(kind, name)| (name, kind == FileKind::Dir))
+            .collect()),
+        (other, _) => Err(unexpected(&other)),
+    }
+}
+
+/// Resolve for `require()` (`kind` = `require`) or `import` (anything else).
+#[op2]
+#[string]
+pub(crate) fn op_trz_resolve(
+    state: &mut OpState,
+    #[string] specifier: String,
+    #[string] referrer: String,
+    #[string] kind: &str,
+) -> Result<String, JsErrorBox> {
+    let mode = if kind == "require" {
+        ResolveMode::Require
+    } else {
+        ResolveMode::Import
+    };
+    resolve(state, specifier, referrer, mode)
+}
+
+pub(crate) fn resolve(
+    state: &OpState,
+    specifier: String,
+    referrer: String,
+    mode: ResolveMode,
+) -> Result<String, JsErrorBox> {
+    match host_call(
+        state,
+        Call::Resolve {
+            specifier,
+            referrer,
+            mode,
+        },
+    )? {
+        (Reply::Resolved { path }, _) => Ok(path),
+        (other, _) => Err(unexpected(&other)),
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct Loaded {
+    format: &'static str,
+    source: String,
+}
+
+pub(crate) fn load(state: &OpState, path: String) -> Result<(ModuleFormat, String), JsErrorBox> {
+    match host_call(state, Call::LoadModule { path: path.clone() })? {
+        (Reply::Module { format }, body) => String::from_utf8(body)
+            .map(|source| (format, source))
+            .map_err(|_| JsErrorBox::generic(format!("[EINVAL] {path} isn't UTF-8"))),
+        (other, _) => Err(unexpected(&other)),
+    }
+}
+
+/// `{ format: "esm" | "commonjs" | "json", source }`
+#[op2]
+#[serde]
+pub(crate) fn op_trz_load(
+    state: &mut OpState,
+    #[string] path: String,
+) -> Result<Loaded, JsErrorBox> {
+    let (format, source) = load(state, path)?;
+    let format = match format {
+        ModuleFormat::Esm => "esm",
+        ModuleFormat::CommonJs => "commonjs",
+        ModuleFormat::Json => "json",
+    };
+    Ok(Loaded { format, source })
 }

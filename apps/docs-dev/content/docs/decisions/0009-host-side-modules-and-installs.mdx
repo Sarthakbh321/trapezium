@@ -1,0 +1,46 @@
+---
+title: "0009: Module resolution, TypeScript and package installs run on the host"
+description: The worker asks the host to resolve and load modules and to read files; installers, the resolver and the TS stripper live in the core.
+---
+
+**Status:** Proposed (spike) · 2026-12-10
+
+## Decision
+The worker never decides where a module or file comes from. Guest file reads, `import`/`require`
+resolution and module loading are synchronous **host calls** over IPC (`Call` / `Reply` in
+`crates/ipc`), answered by `trapezium_core::calls::serve` from a VFS snapshot:
+
+- **Resolution:** Node's algorithm (`exports`/`imports` conditions, `main`, extensions,
+  `.js` → `.ts` aliasing) via `oxc_resolver` over the VFS.
+- **TypeScript:** type-stripped on the host by `swc_ts_fast_strip`, the stripper Node itself ships
+  (as WebAssembly, in amaro). Strip-only first, so line and column numbers stay correct; on
+  `enum`/`namespace`/parameter properties it falls back to swc's transform mode.
+- **Format:** `.mjs`/`.cjs`/`.json` by extension, otherwise the nearest `package.json` `type`.
+  Files with no `package.json` above them are ES modules if they contain `import`/`export`
+  statements (Node parses to decide; a line check is the spike's approximation).
+- **Installs:** `crates/pkg` resolves npm (hoisted `node_modules`) and PyPI (pure-Python wheels,
+  greedy, no backtracking yet) on the host and writes into the VFS. Install scripts never run,
+  artifacts must match the registry's SHA-512 (npm) or SHA-256 (PyPI), and archive entries are
+  confined to their package (no absolute paths, `..` or links).
+
+In the worker, `node:*` built-ins, `require` and CommonJS (via `compileFunction`) live in
+`crates/engine/js/node.js`. Pyodide reads the VFS through a read-only Emscripten filesystem
+(`js/pyodide.js`) mounted at the VFS site-packages and `/workspace`.
+
+## Alternatives
+- **Resolve and strip inside the worker** (ship amaro's WebAssembly, a JS resolver): adds size and
+  startup cost to every sandbox and gives the guest side more logic to attack, for no gain.
+- **Write our own Node resolver:** `exports` conditions, extension rules and their edge cases are
+  where compatibility bugs live; `oxc_resolver` is maintained and used by Rolldown and Rspack.
+- **micropip in Pyodide for PyPI:** downloads from inside the guest, which would need network
+  access in the worker and can't share the host's hash checks, cache and policy.
+- **oxc's TS transformer instead of swc:** viable, and would share a toolchain with the resolver.
+  swc was chosen to match Node's stripping exactly.
+
+## Consequences
+- The worker binary links none of this (no swc, oxc or HTTP client): checked with `cargo tree`.
+- Each guest file read or module load is an IPC round trip. Fine for the spike; batching and
+  caching are phase 4b work.
+- The core gains heavy dependencies (swc, oxc_resolver, ureq with rustls/aws-lc).
+- Guest writes to the VFS aren't wired yet: `fs.writeFileSync` and Python writes fail with
+  `EROFS`/`EACCES` until the write calls land in phase 2.

@@ -67,7 +67,7 @@ refuses to use it unless config says otherwise.
 2. Unknown config keys are errors. Typos must not weaken security.
 3. A new op ships with a policy check and an adversarial test, or it doesn't merge.
 4. Host paths, env and network are opt-in, item by item, never via wildcards by default.
-5. Package installs never execute install scripts (`postinstall`, `setup.py`). Only prebuilt wheels and tarballs are used.
+5. Package installs never execute install scripts (`postinstall`, `setup.py`). Only prebuilt wheels and tarballs are used. Every artifact must match the hash its registry published (npm SHA-512 integrity, PyPI SHA-256), or it's refused. Archive entries are confined to their package directory: absolute paths, `..` and links are refused or skipped.
 
 ## Network
 

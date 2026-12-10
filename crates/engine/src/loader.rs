@@ -1,37 +1,183 @@
-//! ES module loader over the engine's [`AssetSource`](crate::AssetSource). Only `file:///…` specifiers that name an asset load; there is no
-//! network, no `node:` and no host filesystem.
+//! ES module loader. Three kinds of specifier load, none of them from the host OS:
+//!
+//! - `file:///…`: guest modules in the VFS. The host resolves them (Node's algorithm) and loads
+//!   them (TypeScript type-stripped). CommonJS modules are wrapped in an ES facade.
+//! - `node:<name>`: the built-in Node modules implemented in `js/node.js`.
+//! - `asset:///…`: the engine's read-only assets (Pyodide).
 
 use deno_core::{
     ModuleLoadOptions, ModuleLoadReferrer, ModuleLoadResponse, ModuleLoader, ModuleResolveResponse,
     ModuleSource, ModuleSourceCode, ModuleSpecifier, ModuleType, ResolutionKind, resolve_import,
 };
 use deno_error::JsErrorBox;
+use trapezium_ipc::{Call, ModuleFormat, Reply, ResolveMode};
 
-use crate::SharedAssets;
+use crate::{GUEST_CWD, SharedAssets, SharedCalls};
 
-pub(crate) struct AssetLoader {
-    assets: SharedAssets,
+/// How guest code reaches the engine's internal helpers (defined in `js/node.js`).
+pub(crate) const INTERNAL: &str = "globalThis[Symbol.for(\"trapezium.internal\")]";
+
+/// The named exports of each built-in module, so `import { readFileSync } from "node:fs"` works.
+fn builtin_exports(name: &str) -> Option<&'static [&'static str]> {
+    Some(match name {
+        "fs" => &[
+            "existsSync",
+            "readFileSync",
+            "readdirSync",
+            "statSync",
+            "lstatSync",
+            "realpathSync",
+            "writeFileSync",
+            "mkdirSync",
+            "promises",
+        ],
+        "path" => &[
+            "basename",
+            "delimiter",
+            "dirname",
+            "extname",
+            "format",
+            "isAbsolute",
+            "join",
+            "normalize",
+            "parse",
+            "posix",
+            "relative",
+            "resolve",
+            "sep",
+        ],
+        "buffer" => &["Buffer"],
+        "process" => &[
+            "argv", "cwd", "env", "nextTick", "platform", "version", "versions",
+        ],
+        "url" => &["fileURLToPath", "pathToFileURL"],
+        "util" => &[
+            "format",
+            "inherits",
+            "inspect",
+            "promisify",
+            "types",
+            "TextDecoder",
+            "TextEncoder",
+        ],
+        _ => return None,
+    })
 }
 
-impl AssetLoader {
-    pub(crate) fn new(assets: SharedAssets) -> Self {
-        Self { assets }
+pub(crate) struct Loader {
+    assets: SharedAssets,
+    calls: SharedCalls,
+}
+
+impl Loader {
+    pub(crate) fn new(assets: SharedAssets, calls: SharedCalls) -> Self {
+        Self { assets, calls }
+    }
+
+    fn resolve_guest(
+        &self,
+        specifier: &str,
+        referrer: &str,
+    ) -> Result<ModuleSpecifier, JsErrorBox> {
+        let referrer_path = ModuleSpecifier::parse(referrer)
+            .ok()
+            .filter(|u| u.scheme() == "file")
+            .and_then(|u| u.to_file_path().ok())
+            .and_then(|p| p.to_str().map(str::to_owned))
+            // Classic scripts (`Engine::eval`) import relative to the working directory.
+            .unwrap_or_else(|| format!("{GUEST_CWD}/"));
+        let specifier = match ModuleSpecifier::parse(specifier) {
+            Ok(url) if url.scheme() == "file" => url
+                .to_file_path()
+                .ok()
+                .and_then(|p| p.to_str().map(str::to_owned))
+                .unwrap_or_else(|| specifier.to_owned()),
+            _ => specifier.to_owned(),
+        };
+        let reply = self.calls.call(Call::Resolve {
+            specifier,
+            referrer: referrer_path,
+            mode: ResolveMode::Import,
+        });
+        match reply {
+            Ok((Reply::Resolved { path }, _)) if path.starts_with("node:") => {
+                ModuleSpecifier::parse(&path).map_err(JsErrorBox::from_err)
+            }
+            Ok((Reply::Resolved { path }, _)) => ModuleSpecifier::from_file_path(&path)
+                .map_err(|()| JsErrorBox::type_error(format!("bad module path {path}"))),
+            Ok((other, _)) => Err(JsErrorBox::type_error(format!(
+                "unexpected reply {other:?}"
+            ))),
+            Err(e) => Err(JsErrorBox::type_error(e.message)),
+        }
+    }
+
+    fn load_guest(&self, specifier: &ModuleSpecifier) -> Result<ModuleSource, JsErrorBox> {
+        let path = specifier
+            .to_file_path()
+            .ok()
+            .and_then(|p| p.to_str().map(str::to_owned))
+            .ok_or_else(|| JsErrorBox::type_error(format!("Module not found: {specifier}")))?;
+        let (format, body) = match self.calls.call(Call::LoadModule { path: path.clone() }) {
+            Ok((Reply::Module { format }, body)) => (format, body),
+            Ok((other, _)) => {
+                return Err(JsErrorBox::type_error(format!(
+                    "unexpected reply {other:?}"
+                )));
+            }
+            Err(e) => return Err(JsErrorBox::type_error(e.message)),
+        };
+        let (module_type, code) = match format {
+            ModuleFormat::Esm => (ModuleType::JavaScript, body),
+            ModuleFormat::Json => (ModuleType::Json, body),
+            ModuleFormat::CommonJs => {
+                // CommonJS runs through `require` (so its cache is shared); ESM importers get
+                // `module.exports` as the default export.
+                let path = serde_json::to_string(&path).unwrap_or_default();
+                let facade = format!(
+                    "const m = {INTERNAL}.requireCjs({path});\nexport default m;\nexport {{ m as \"module.exports\" }};\n"
+                );
+                (ModuleType::JavaScript, facade.into_bytes())
+            }
+        };
+        Ok(ModuleSource::new(
+            module_type,
+            ModuleSourceCode::Bytes(code.into_boxed_slice().into()),
+            specifier,
+            None,
+        ))
     }
 }
 
-impl ModuleLoader for AssetLoader {
+fn builtin_facade(specifier: &ModuleSpecifier) -> Result<ModuleSource, JsErrorBox> {
+    let name = specifier.path();
+    let exports = builtin_exports(name)
+        .ok_or_else(|| JsErrorBox::type_error(format!("Module not found: {specifier}")))?;
+    let name_json = serde_json::to_string(name).unwrap_or_default();
+    let mut code = format!("const m = {INTERNAL}.builtin({name_json});\nexport default m;\n");
+    for export in exports {
+        code.push_str(&format!("export const {export} = m.{export};\n"));
+    }
+    Ok(ModuleSource::new(
+        ModuleType::JavaScript,
+        ModuleSourceCode::Bytes(code.into_bytes().into_boxed_slice().into()),
+        specifier,
+        None,
+    ))
+}
+
+impl ModuleLoader for Loader {
     fn resolve(
         &self,
         specifier: &str,
         referrer: &str,
         _kind: ResolutionKind,
     ) -> ModuleResolveResponse {
-        let referrer = if referrer.starts_with("file://") {
-            referrer
-        } else {
-            "file:///"
-        };
-        resolve_import(specifier, referrer).map_err(JsErrorBox::from_err)
+        // Assets import each other by URL; nothing else may import an asset except by `asset:`.
+        if specifier.starts_with("asset:") || referrer.starts_with("asset:") {
+            return resolve_import(specifier, referrer).map_err(JsErrorBox::from_err);
+        }
+        self.resolve_guest(specifier, referrer)
     }
 
     fn load(
@@ -40,17 +186,21 @@ impl ModuleLoader for AssetLoader {
         _referrer: Option<&ModuleLoadReferrer>,
         _options: ModuleLoadOptions,
     ) -> ModuleLoadResponse {
-        let found = (specifier.scheme() == "file")
-            .then(|| self.assets.read(specifier.path()))
-            .flatten();
-        let result = match found {
-            Some(bytes) => Ok(ModuleSource::new(
-                ModuleType::JavaScript,
-                ModuleSourceCode::Bytes(bytes.to_vec().into_boxed_slice().into()),
-                specifier,
-                None,
-            )),
-            None => Err(JsErrorBox::type_error(format!(
+        let result = match specifier.scheme() {
+            "asset" => match self.assets.read(specifier.path()) {
+                Some(bytes) => Ok(ModuleSource::new(
+                    ModuleType::JavaScript,
+                    ModuleSourceCode::Bytes(bytes.to_vec().into_boxed_slice().into()),
+                    specifier,
+                    None,
+                )),
+                None => Err(JsErrorBox::type_error(format!(
+                    "Module not found: {specifier}"
+                ))),
+            },
+            "node" => builtin_facade(specifier),
+            "file" => self.load_guest(specifier),
+            _ => Err(JsErrorBox::type_error(format!(
                 "Module not found: {specifier}"
             ))),
         };

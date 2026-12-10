@@ -24,13 +24,8 @@ fn pyodide_dir() -> Option<PathBuf> {
 }
 
 const BOOT: &str = r#"(async () => {
-    const { loadPyodide } = await import("/assets/pyodide/pyodide.mjs");
-    globalThis.WorkerGlobalScope = class WorkerGlobalScope {};
-    try {
-        globalThis.pyodide = await loadPyodide({ indexURL: "/assets/pyodide/" });
-    } finally {
-        delete globalThis.WorkerGlobalScope;
-    }
+    const { bootPyodide } = globalThis[Symbol.for("trapezium.internal")];
+    globalThis.pyodide = await bootPyodide();
 })()"#;
 
 #[test]
@@ -42,6 +37,7 @@ fn pandas_runs_in_a_locked_down_worker() {
     let mut worker = Worker::spawn(WorkerOptions {
         program: env!("CARGO_BIN_EXE_trapezium-worker").into(),
         assets,
+        vfs: trapezium_vfs::Vfs::new(),
         require_lockdown: cfg!(target_os = "linux"),
     })
     .unwrap();

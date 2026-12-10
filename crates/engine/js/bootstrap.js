@@ -1,5 +1,7 @@
 // trapezium guest bootstrap: the small set of web globals that guests (and Pyodide) expect.
 // Every capability here is one of our ops. Nothing reaches the host OS directly.
+import { install as installNode } from "ext:trapezium/node.js";
+
 const core = globalThis.Deno.core;
 const {
   op_trz_asset_read,
@@ -191,6 +193,8 @@ Object.assign(globalThis, {
   print: (...args) => op_trz_write(STDOUT, `${format(args)}\n`),
   printErr: (...args) => op_trz_write(STDERR, `${format(args)}\n`),
 });
+
+installNode();
 
 // Guests must not see deno_core's internals (and Pyodide would otherwise detect "Deno").
 delete globalThis.Deno;

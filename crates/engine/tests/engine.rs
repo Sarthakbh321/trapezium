@@ -3,14 +3,16 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use serde_json::json;
-use trapezium_engine::{Assets, Engine, EngineError};
+use trapezium_core::assets::Assets;
+use trapezium_core::calls::VfsCalls;
+use trapezium_engine::{Engine, EngineError};
 
 fn engine() -> Engine {
     let mut assets = Assets::new();
     assets.insert("/assets/a.txt", b"hello".to_vec());
     assets.insert("/assets/mod.mjs", b"export const x = 41 + 1;".to_vec());
     assets.set_cwd("/assets");
-    Engine::new(assets).unwrap()
+    Engine::new(assets, VfsCalls::default()).unwrap()
 }
 
 fn eval(code: &str) -> Result<serde_json::Value, EngineError> {
@@ -77,14 +79,17 @@ fn assets_are_readable_relative_and_absolute() {
 }
 
 #[test]
-fn modules_load_only_from_assets() {
+fn modules_load_from_assets_and_the_vfs_only() {
     assert_eq!(
-        eval("import('/assets/mod.mjs').then((m) => m.x)").unwrap(),
+        eval("import('asset:///assets/mod.mjs').then((m) => m.x)").unwrap(),
         json!(42)
     );
-    assert!(eval("import('node:fs')").is_err());
+    // `/assets/...` is a VFS path, not an asset; and the VFS here is empty.
+    assert!(eval("import('/assets/mod.mjs')").is_err());
     assert!(eval("import('https://example.com/x.js')").is_err());
     assert!(eval("import('/etc/hosts')").is_err());
+    assert!(eval("import('file:///etc/hosts')").is_err());
+    assert!(eval("import('node:child_process')").is_err());
 }
 
 #[test]

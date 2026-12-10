@@ -43,6 +43,9 @@ unused-allowed-license = "allow"
 # Reviewed exceptions. MPL-2.0 is file-level copyleft: fine to depend on unmodified.
 exceptions = [
   { crate = "cooked-waker", allow = ["MPL-2.0"] }, # via deno_core
+  { crate = "version-ranges", allow = ["MPL-2.0"] }, # via pep508_rs
+  # Mozilla's CA certificates as data; CDLA-Permissive-2.0 is a permissive data licence.
+  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }, # via ureq
 ]
 
 [licenses.private]

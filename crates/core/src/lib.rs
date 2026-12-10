@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod assets;
+pub mod calls;
 pub mod clock;
 pub mod config;
 pub mod envelope;

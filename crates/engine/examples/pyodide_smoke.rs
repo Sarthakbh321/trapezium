@@ -6,7 +6,9 @@
 
 use std::time::Instant;
 
-use trapezium_engine::{Assets, Engine};
+use trapezium_core::assets::Assets;
+use trapezium_core::calls::VfsCalls;
+use trapezium_engine::Engine;
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -30,19 +32,13 @@ fn main() {
     );
 
     let t = Instant::now();
-    let mut engine = Engine::new(assets).expect("engine");
+    let mut engine = Engine::new(assets, VfsCalls::default()).expect("engine");
     eprintln!("isolate: {:?}", t.elapsed());
 
     let t = Instant::now();
     let boot = r#"(async () => {
-        const { loadPyodide } = await import("/assets/pyodide/pyodide.mjs");
-        // Emscripten's d8-shell mode gets randomness via os.system(); as a "worker" it uses crypto.
-        globalThis.WorkerGlobalScope = class WorkerGlobalScope {};
-        try {
-            globalThis.pyodide = await loadPyodide({ indexURL: "/assets/pyodide/" });
-        } finally {
-            delete globalThis.WorkerGlobalScope;
-        }
+        const { bootPyodide } = globalThis[Symbol.for("trapezium.internal")];
+        globalThis.pyodide = await bootPyodide();
     })()"#;
     if let Err(e) = engine.eval("boot.js", boot.into()) {
         eprintln!("boot failed: {e}\n{:?}", engine.take_output());

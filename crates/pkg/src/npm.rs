@@ -1,0 +1,360 @@
+//! npm: resolve packages from a registry and unpack them into `<prefix>/node_modules`.
+//!
+//! The layout is npm's hoisted one: a package goes to the top-level `node_modules` unless a
+//! different version is already visible from where it's needed, in which case it's nested under
+//! the package that needs it. Install scripts are never run. `optionalDependencies` (mostly
+//! native binaries that can't run in the sandbox) and `peerDependencies` aren't installed.
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::io::Read;
+
+use base64::Engine as _;
+use nodejs_semver::{Range, Version};
+use serde::Deserialize;
+use sha2::{Digest, Sha512};
+use trapezium_vfs::Vfs;
+
+use crate::{Fetch, Installed, PkgError, confined_join, write_file};
+
+/// The public npm registry.
+pub const NPMJS: &str = "https://registry.npmjs.org/";
+
+/// Largest unpacked size accepted for one package.
+const MAX_UNPACKED: u64 = 1024 * 1024 * 1024;
+
+#[derive(Debug, Deserialize)]
+struct Packument {
+    #[serde(default, rename = "dist-tags")]
+    dist_tags: HashMap<String, String>,
+    #[serde(default)]
+    versions: HashMap<String, Manifest>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Manifest {
+    #[serde(default)]
+    dependencies: BTreeMap<String, String>,
+    dist: Dist,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Dist {
+    tarball: String,
+    integrity: Option<String>,
+}
+
+/// A request like `zod`, `zod@^3`, `@scope/name@1.2.3` or `lodash@latest`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Spec {
+    name: String,
+    /// A semver range or a dist-tag. Empty means `latest`.
+    want: String,
+}
+
+fn parse_spec(spec: &str) -> Result<Spec, PkgError> {
+    let (name, want) = match spec.rfind('@') {
+        Some(i) if i > 0 => (&spec[..i], &spec[i + 1..]),
+        _ => (spec, ""),
+    };
+    let valid = !name.is_empty()
+        && name.len() <= 214
+        && name
+            .trim_start_matches('@')
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+        && name.matches('/').count() == usize::from(name.starts_with('@'))
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "@/-._~".contains(c));
+    if !valid {
+        return Err(PkgError::InvalidSpec {
+            spec: spec.to_owned(),
+            message: "not a valid npm package name".into(),
+        });
+    }
+    Ok(Spec {
+        name: name.to_owned(),
+        want: want.to_owned(),
+    })
+}
+
+struct Resolver<'a> {
+    fetch: &'a dyn Fetch,
+    registry: String,
+    packuments: HashMap<String, Packument>,
+}
+
+impl Resolver<'_> {
+    fn packument(&mut self, name: &str) -> Result<&Packument, PkgError> {
+        if !self.packuments.contains_key(name) {
+            // Scoped names keep the `@` and encode the `/`.
+            let url = format!("{}{}", self.registry, name.replace('/', "%2f"));
+            let body = self.fetch.get(&url, "application/json")?;
+            let packument: Packument =
+                serde_json::from_slice(&body).map_err(|e| PkgError::BadResponse {
+                    url,
+                    message: e.to_string(),
+                })?;
+            self.packuments.insert(name.to_owned(), packument);
+        }
+        self.packuments
+            .get(name)
+            .ok_or_else(|| PkgError::NotFound(name.to_owned()))
+    }
+
+    /// The highest version of `spec.name` that satisfies `spec.want`.
+    fn pick(&mut self, spec: &Spec) -> Result<(Version, Manifest), PkgError> {
+        let packument = self.packument(&spec.name)?;
+        let want = if spec.want.is_empty() {
+            "latest"
+        } else {
+            &spec.want
+        };
+        let not_found =
+            || PkgError::NotFound(format!("no version of {} matches {want:?}", spec.name));
+        let version = if let Some(tagged) = packument.dist_tags.get(want) {
+            Version::parse(tagged).map_err(|_| not_found())?
+        } else {
+            let range = Range::parse(want).map_err(|e| PkgError::InvalidSpec {
+                spec: format!("{}@{want}", spec.name),
+                message: e.to_string(),
+            })?;
+            packument
+                .versions
+                .keys()
+                .filter_map(|v| Version::parse(v).ok())
+                .filter(|v| range.satisfies(v))
+                .max()
+                .ok_or_else(not_found)?
+        };
+        let manifest = packument
+            .versions
+            .get(&version.to_string())
+            .cloned()
+            .ok_or_else(not_found)?;
+        Ok((version, manifest))
+    }
+}
+
+/// Whether `version` satisfies what `spec` asks for (a tag matches only its exact version).
+fn satisfies(resolver: &mut Resolver<'_>, spec: &Spec, version: &Version) -> bool {
+    match Range::parse(if spec.want.is_empty() {
+        "*"
+    } else {
+        &spec.want
+    }) {
+        Ok(range) => range.satisfies(version),
+        Err(_) => resolver
+            .packument(&spec.name)
+            .ok()
+            .and_then(|p| p.dist_tags.get(&spec.want))
+            .is_some_and(|v| *v == version.to_string()),
+    }
+}
+
+/// The `node_modules` directories Node searches from package directory `dir`, nearest first,
+/// stopping at `<prefix>/node_modules`.
+fn lookup_chain(dir: &str, top: &str) -> Vec<String> {
+    let mut chain = vec![format!("{dir}/node_modules")];
+    let mut cur = dir;
+    // Each step strips `/node_modules/<name>` (or `/node_modules/@scope/<name>`).
+    while chain.last().map(String::as_str) != Some(top) {
+        let Some(i) = cur.rfind("/node_modules/") else {
+            chain.push(top.to_owned());
+            break;
+        };
+        cur = &cur[..i];
+        chain.push(format!("{cur}/node_modules"));
+    }
+    chain
+}
+
+/// Install `specs` (and their dependencies) into `<prefix>/node_modules`, replacing any existing
+/// copies of the packages it writes.
+///
+/// # Errors
+///
+/// Unknown packages or versions, registry or network failures, integrity failures and bad archives.
+pub fn install(
+    vfs: &mut Vfs,
+    fetch: &dyn Fetch,
+    registry: &str,
+    prefix: &str,
+    specs: &[&str],
+) -> Result<Vec<Installed>, PkgError> {
+    let prefix = trapezium_vfs::normalize(prefix)?;
+    let top = format!("{}/node_modules", prefix.trim_end_matches('/'));
+    let mut resolver = Resolver {
+        fetch,
+        registry: format!("{}/", registry.trim_end_matches('/')),
+        packuments: HashMap::new(),
+    };
+    // Install directory -> (name, version, manifest).
+    let mut placed: BTreeMap<String, (String, Version, Manifest)> = BTreeMap::new();
+    // (spec, directory of the package that needs it; `None` for a top-level request).
+    let mut queue: VecDeque<(Spec, Option<String>)> = specs
+        .iter()
+        .map(|s| parse_spec(s).map(|spec| (spec, None)))
+        .collect::<Result<_, _>>()?;
+
+    while let Some((spec, needed_by)) = queue.pop_front() {
+        let target = match &needed_by {
+            // Top-level requests always go to the top and win over anything there.
+            None => format!("{top}/{}", spec.name),
+            Some(dir) => {
+                let chain = lookup_chain(dir, &top);
+                let visible = chain
+                    .iter()
+                    .map(|nm| format!("{nm}/{}", spec.name))
+                    .find(|path| placed.contains_key(path));
+                match visible {
+                    Some(path) => {
+                        let ok = placed
+                            .get(&path)
+                            .is_some_and(|(_, v, _)| satisfies(&mut resolver, &spec, &v.clone()));
+                        if ok {
+                            continue;
+                        }
+                        // A different version is visible: nest under the package that needs it.
+                        format!("{dir}/node_modules/{}", spec.name)
+                    }
+                    None => format!("{top}/{}", spec.name),
+                }
+            }
+        };
+        if let Some((_, existing, _)) = placed.get(&target) {
+            if needed_by.is_none() && !satisfies(&mut resolver, &spec, &existing.clone()) {
+                return Err(PkgError::Conflict(format!(
+                    "{} is requested twice with incompatible versions",
+                    spec.name
+                )));
+            }
+            continue;
+        }
+        let (version, manifest) = resolver.pick(&spec)?;
+        for (name, want) in &manifest.dependencies {
+            queue.push_back((
+                Spec {
+                    name: name.clone(),
+                    want: want.clone(),
+                },
+                Some(target.clone()),
+            ));
+        }
+        placed.insert(target, (spec.name, version, manifest));
+    }
+
+    let mut installed = Vec::with_capacity(placed.len());
+    for (dir, (name, version, manifest)) in placed {
+        let tarball = fetch.get(&manifest.dist.tarball, "application/octet-stream")?;
+        verify_integrity(&manifest.dist, &tarball)?;
+        if vfs.exists(&dir) {
+            vfs.remove_all(&dir)?;
+        }
+        vfs.create_dir_all(&dir)?;
+        unpack(vfs, &dir, &name, &tarball)?;
+        installed.push(Installed {
+            name,
+            version: version.to_string(),
+            path: dir,
+        });
+    }
+    Ok(installed)
+}
+
+/// Check the tarball against the registry's SHA-512 subresource integrity. Packages without one
+/// (only a SHA-1 `shasum`) are refused.
+fn verify_integrity(dist: &Dist, bytes: &[u8]) -> Result<(), PkgError> {
+    let digest = base64::engine::general_purpose::STANDARD.encode(Sha512::digest(bytes));
+    let matches = dist.integrity.as_deref().is_some_and(|sri| {
+        sri.split_whitespace()
+            .filter_map(|h| h.strip_prefix("sha512-"))
+            .any(|h| h == digest)
+    });
+    if matches {
+        Ok(())
+    } else {
+        Err(PkgError::Integrity {
+            url: dist.tarball.clone(),
+        })
+    }
+}
+
+/// Unpack a gzipped npm tarball into `dir`, dropping the first path component (`package/`).
+/// Only regular files and directories are written; links and devices are skipped.
+fn unpack(vfs: &mut Vfs, dir: &str, name: &str, tarball: &[u8]) -> Result<(), PkgError> {
+    let bad = |message: String| PkgError::Archive {
+        name: name.to_owned(),
+        message,
+    };
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(tarball));
+    let mut total = 0u64;
+    for entry in archive.entries().map_err(|e| bad(e.to_string()))? {
+        let mut entry = entry.map_err(|e| bad(e.to_string()))?;
+        let kind = entry.header().entry_type();
+        if !(kind.is_file() || kind.is_dir()) {
+            continue;
+        }
+        let path = entry.path().map_err(|e| bad(e.to_string()))?;
+        let path = path.to_string_lossy().into_owned();
+        let Some((_, rest)) = path.split_once('/') else {
+            continue;
+        };
+        if rest.trim_matches('/').is_empty() {
+            continue;
+        }
+        let dest = confined_join(dir, rest, name)?;
+        if kind.is_dir() {
+            vfs.create_dir_all(&dest)?;
+            continue;
+        }
+        total += entry.size();
+        if total > MAX_UNPACKED {
+            return Err(bad("unpacks to more than 1 GiB".into()));
+        }
+        let mut bytes = Vec::with_capacity(usize::try_from(entry.size()).unwrap_or(0));
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|e| bad(e.to_string()))?;
+        write_file(vfs, &dest, bytes)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn parses_specs() {
+        let spec = |name: &str, want: &str| Spec {
+            name: name.into(),
+            want: want.into(),
+        };
+        assert_eq!(parse_spec("zod").unwrap(), spec("zod", ""));
+        assert_eq!(parse_spec("zod@^3").unwrap(), spec("zod", "^3"));
+        assert_eq!(parse_spec("@s/n@1.2.3").unwrap(), spec("@s/n", "1.2.3"));
+        assert_eq!(parse_spec("@s/n").unwrap(), spec("@s/n", ""));
+        for bad in ["", "@s", "a/b", "@s/../x", "../x", "a b", "@/x"] {
+            assert!(parse_spec(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn lookup_chain_walks_up_to_the_top() {
+        let top = "/w/node_modules";
+        assert_eq!(
+            lookup_chain("/w/node_modules/a", top),
+            vec!["/w/node_modules/a/node_modules", "/w/node_modules"]
+        );
+        assert_eq!(
+            lookup_chain("/w/node_modules/@s/a/node_modules/b", top),
+            vec![
+                "/w/node_modules/@s/a/node_modules/b/node_modules",
+                "/w/node_modules/@s/a/node_modules",
+                "/w/node_modules"
+            ]
+        );
+    }
+}

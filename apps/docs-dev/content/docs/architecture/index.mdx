@@ -3,7 +3,7 @@ title: Architecture overview
 description: A Rust core with thin Python/Node bindings, and a locked-down worker process running V8 and Pyodide over a virtual filesystem.
 ---
 
-<Callout type="info" title="Status">Mostly design. Implemented so far (phase 1 spike): the engine (deno_core + Pyodide), the IPC protocol, the worker process and the Linux lockdown. See the [roadmap](/docs/roadmap). Open questions are tracked in [Research findings](/docs/research/findings).</Callout>
+<Callout type="info" title="Status">Mostly design. Implemented so far (phase 1 spike): the engine (deno_core + Pyodide), the IPC protocol, the worker process, the Linux lockdown, the in-memory VFS, the npm and PyPI installers, and the core of the Node API layer ([ADR 0009](/docs/decisions/0009-host-side-modules-and-installs)). See the [roadmap](/docs/roadmap). Open questions are tracked in [Research findings](/docs/research/findings).</Callout>
 
 ## The shape
 
@@ -73,6 +73,42 @@ sequenceDiagram
   wheels from PyPI plus Pyodide/PEP 783 wheels.
 - **Startup:** a pre-warmed worker pool is the baseline. WASM memory snapshots (pre-imported numpy and
   pandas) are an optimisation, because Pyodide has no public snapshot API ([ADR 0002](/docs/decisions/0002-v8-pyodide-engine)).
+
+## Files in and out
+
+The VFS lives in the **host process** (the Python or Node process that imported trapezium), not in
+the worker. Every guest file operation is a host call answered from it. So a file a guest script
+writes is already in the host's memory; "getting it out" is reading the VFS.
+
+**Planned public API** (both bindings, parity enforced by the conformance suite; async variants in
+Node and Python):
+
+```python
+sb = Sandbox()
+sb.fs.write("/workspace/data.csv", csv_bytes)    # inputs in
+sb.shell("python make_report.py")                # guest writes /workspace/report.pdf
+pdf: bytes = sb.fs.read("/workspace/report.pdf") # outputs out
+sb.fs.list("/workspace")                         # name, kind, size
+sb.fs.stat(path); sb.fs.mkdir(path); sb.fs.remove(path); sb.fs.rename(src, dst)
+for chunk in sb.fs.open_read(path): ...          # streaming, for large outputs
+tar_bytes = sb.fs.export_tar("/workspace")       # whole trees
+sb.fs.import_tar(tar_bytes, "/workspace")
+```
+
+- Writing to the real disk is the host code's choice (`open(...).write(pdf)`), or an explicit
+  `fs.mounts` entry with `mode: "rw"`. The guest can never write to host paths on its own.
+- Host-side `sb.fs` calls aren't guest operations: policy hooks for guest writes don't apply,
+  quotas do.
+- Generated files count against the sandbox's VFS quota (in host RAM). Large outputs are what the
+  [disk-backed filesystem](/docs/roadmap#later-disk-backed-filesystem) is for.
+
+**Guest writes (phase 2).** The spike's guest side is read-only: JS `fs` writes fail with `EROFS`,
+Python writes into the VFS mount with `EACCES`. (Python can write to Pyodide's private in-memory
+filesystem, e.g. `/tmp`, but those files stay inside the worker and are lost with it.) Writes become
+host calls like reads: write (whole file and positional), mkdir, rename, remove, truncate. The host
+checks each against the quota and policy (read-only paths, `writes outside the workspace` hook) before
+changing the VFS. On the guest side they back JS `fs` write functions and a writable Pyodide mount,
+with Pyodide's `/tmp` also mapped to the VFS so nothing is silently kept only in the worker.
 
 ## Performance targets (to be validated by the spike)
 

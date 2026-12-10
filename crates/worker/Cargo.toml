@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde_json = "1.0.157"
 thiserror = "2.0.21"
 trapezium-engine = { version = "0.0.0", path = "../engine" }
 trapezium-ipc = { version = "0.0.0", path = "../ipc" }
@@ -21,3 +22,6 @@ trapezium-lockdown-linux = { version = "0.0.0", path = "../lockdown-linux" }
 [dev-dependencies]
 serde_json = "1.0.157"
 trapezium-core = { path = "../core" }
+trapezium-pkg = { path = "../pkg" }
+trapezium-testkit = { path = "../testkit" }
+trapezium-vfs = { path = "../vfs" }
