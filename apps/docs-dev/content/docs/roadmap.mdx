@@ -7,7 +7,7 @@ description: Phases, each gated by the tests that prove its requirements.
 |---|---|---|
 | **0. Foundations** (done) | Scaffold the monorepo, toolchain, CI skeleton (`pr.yml` static + unit), both docs sites, config schema + codegen, testkit (fake clock, fixture registry) | `pnpm check` green locally and in CI. Docs build |
 | **1. Spike (2 weeks)** | deno_core host + Pyodide. Node API core (fs/path/buffer). Seccomp/Landlock worker in Docker, kind and Lambda. Size measurement | [Spike exit criteria](/docs/research/findings#spike-exit-criteria). ADRs 0002/0003 accepted or revised |
-| **2. Linux MVP** | VFS, shell, installer (npm + PyPI/Pyodide), JS/TS + Python guests, policy, limits, both bindings, escape suite v1, conformance v1, E2E install matrix | R1–R8 gating tests green on Linux. First alpha on PyPI and npm |
+| **2. Linux MVP** | VFS, shell, installer (npm + PyPI/Pyodide), JS/TS + Python guests, policy, limits, both bindings, escape suite v1, conformance v1, E2E install matrix, [workload corpus](#workload-corpus) runner and gate | R1–R8 gating tests green on Linux. Workload support matrix published, no `supported` workload failing. First alpha on PyPI and npm |
 | **3. macOS** | Seatbelt lockdown, macOS wheels and packages, macOS escape suite | Gates green on macOS |
 | **4. Windows + edge** | AppContainer lockdown. `in-process` mode for edge runtimes | Gates green on Windows |
 | **4b. Performance** | Startup: Pyodide memory snapshots, V8 compiled-WASM cache, pre-warmed pool. Measured against the [performance targets](/docs/architecture#performance-targets-to-be-validated-by-the-spike) | Targets met, or revised with measurements |
@@ -37,9 +37,57 @@ description: Phases, each gated by the tests that prove its requirements.
 | Pyodide 314.0.8 boots in the engine. `import pandas` works | Done |
 | Pinned Pyodide fetch (`pnpm pyodide:fetch [pkg ...]`, sha512/sha256 verified) | Done |
 | Startup performance | Measured, optimisation moved to phase 4b ([findings](/docs/research/findings#startup-measurements)) |
-| Worker process + seccomp/Landlock in Docker, kind, Lambda | Not started |
+| `crates/ipc` (framed, versioned protocol), `crates/worker`, host side in `trapezium_core::worker` | Done |
+| Linux lockdown (`crates/lockdown-linux`): pdeathsig, rlimits, `no_new_privs`, Landlock, seccomp allowlist | Done. Escape tests (open, socket, spawn, new thread, kill) |
+| Pyodide + pandas in a locked-down worker, assets over IPC | Done in default Docker (arm64 locally, x86_64 in CI) |
+| kind `restricted`, real Lambda | Not started |
 | Node API core, `npm install` into the VFS, TS run | Not started |
 | Size measurement | First number only |
+
+## Workload corpus
+
+Realistic agent tasks, written as data, that tell us what share of real agent work runs and what
+breaks. It complements package compatibility (does a package import?) and E2E agents (does the
+library plug into a framework?).
+
+**Format:** one `tests/workloads/<category>/<name>/workload.yaml` per task: input files, shell or
+code steps (what the agent would run), assertions (exit code, output, files produced), capability
+tags, and an expectation:
+- `supported`;
+- `unsupported(reason)`, which must fail with a clear, documented error and never hang or crash;
+- `gap(#issue)`.
+
+**Categories:**
+
+| Category | Examples |
+|---|---|
+| Data analysis | pandas/polars on CSV/Parquet, matplotlib → PNG, duckdb SQL, sklearn |
+| Coding agent | write files, `npm install`, `vitest` / `pytest`, `tsc`, apply a patch, grep the tree |
+| Shell | pipelines with `grep`/`sed`/`awk`/`find`/`jq`, heredocs, `&&`/`||`, env vars, globbing |
+| File processing | PDF (pypdf), Excel (openpyxl), images (Pillow), zip/tar, JSON/YAML |
+| Web and APIs | `fetch` / `requests` to allowlisted hosts (recorded responses), scraping (cheerio, BeautifulSoup) |
+| Multi-step state | files and installs across calls, long sessions, snapshot and restore |
+| Expected unsupported | `gcc`, `apt install`, `docker`, PyTorch, multiprocessing, dev servers on ports |
+
+**Sources:** command patterns from public agent benchmarks (Terminal-Bench, SWE-bench-style repo
+tasks, DS-1000), typical tool calls emitted by agent frameworks, and every user-reported failure.
+
+**How it runs:** through both bindings via the public API. On PRs it is hermetic: the fixture
+registry, plus recorded network responses. A larger corpus against real registries can become a
+scheduled job later.
+
+**Outputs:**
+- A published support matrix: pass rate per category and tag, tracked over time.
+- A gate: a `supported` workload that fails, fails the PR.
+- Triage of every failure into a gap issue or a documented `unsupported`.
+
+**Timeline:**
+
+| Phase | Work |
+|---|---|
+| 1 (now) | Seed the corpus (~40 workloads) as a requirements list for phase 2 |
+| 2 | Runner, gate and support matrix. The Python- and JS-only workloads can run through the worker earlier |
+| 3–4 | The corpus runs on macOS and Windows too |
 
 ## Later: disk-backed filesystem
 
