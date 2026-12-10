@@ -28,4 +28,4 @@ steps:
     stdout:
       contains: ["2 passed"]
 expect:
-  gap: [shell, guest-writes]
+  gap: [shell]

@@ -21,15 +21,85 @@ pub(crate) const INTERNAL: &str = "globalThis[Symbol.for(\"trapezium.internal\")
 fn builtin_exports(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
         "fs" => &[
+            "constants",
+            "F_OK",
+            "R_OK",
+            "W_OK",
+            "X_OK",
+            "Stats",
+            "Dirent",
             "existsSync",
+            "statSync",
             "readFileSync",
             "readdirSync",
-            "statSync",
-            "lstatSync",
             "realpathSync",
+            "accessSync",
             "writeFileSync",
+            "appendFileSync",
             "mkdirSync",
+            "mkdtempSync",
+            "rmSync",
+            "rmdirSync",
+            "unlinkSync",
+            "renameSync",
+            "copyFileSync",
+            "cpSync",
+            "truncateSync",
+            "chmodSync",
+            "chownSync",
+            "utimesSync",
+            "symlinkSync",
+            "linkSync",
+            "readlinkSync",
+            "openSync",
+            "closeSync",
+            "readSync",
+            "writeSync",
+            "fstatSync",
+            "ftruncateSync",
+            "fsyncSync",
+            "fdatasyncSync",
+            "createWriteStream",
+            "createReadStream",
+            "WriteStream",
+            "ReadStream",
+            "lstatSync",
+            "lutimesSync",
+            "lchownSync",
+            "fchmodSync",
+            "futimesSync",
             "promises",
+            "readFile",
+            "readdir",
+            "stat",
+            "lstat",
+            "realpath",
+            "access",
+            "writeFile",
+            "appendFile",
+            "mkdir",
+            "mkdtemp",
+            "rm",
+            "rmdir",
+            "unlink",
+            "rename",
+            "copyFile",
+            "cp",
+            "truncate",
+            "chmod",
+            "chown",
+            "utimes",
+            "symlink",
+            "link",
+            "readlink",
+            "open",
+            "close",
+            "fstat",
+            "ftruncate",
+            "fsync",
+            "write",
+            "read",
+            "exists",
         ],
         "path" => &[
             "basename",
@@ -52,6 +122,7 @@ fn builtin_exports(name: &str) -> Option<&'static [&'static str]> {
         ],
         "url" => &["fileURLToPath", "pathToFileURL"],
         "util" => &[
+            "deprecate",
             "format",
             "inherits",
             "inspect",
@@ -94,11 +165,14 @@ impl Loader {
                 .unwrap_or_else(|| specifier.to_owned()),
             _ => specifier.to_owned(),
         };
-        let reply = self.calls.call(Call::Resolve {
-            specifier,
-            referrer: referrer_path,
-            mode: ResolveMode::Import,
-        });
+        let reply = self.calls.call(
+            Call::Resolve {
+                specifier,
+                referrer: referrer_path,
+                mode: ResolveMode::Import,
+            },
+            &[],
+        );
         match reply {
             Ok((Reply::Resolved { path }, _)) if path.starts_with("node:") => {
                 ModuleSpecifier::parse(&path).map_err(JsErrorBox::from_err)
@@ -118,7 +192,10 @@ impl Loader {
             .ok()
             .and_then(|p| p.to_str().map(str::to_owned))
             .ok_or_else(|| JsErrorBox::type_error(format!("Module not found: {specifier}")))?;
-        let (format, body) = match self.calls.call(Call::LoadModule { path: path.clone() }) {
+        let (format, body) = match self
+            .calls
+            .call(Call::LoadModule { path: path.clone() }, &[])
+        {
             Ok((Reply::Module { format }, body)) => (format, body),
             Ok((other, _)) => {
                 return Err(JsErrorBox::type_error(format!(

@@ -18,6 +18,11 @@ pnpm fuzz resolve_config                       # 60 s, random seed (FUZZ_SECONDS
 FUZZ_RUNS=1000000 pnpm fuzz resolve_config     # fixed seed and run count: what the PR gate runs
 ```
 
+| Target           | Checks                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `resolve_config` | Config resolution never panics, returns a well-formed envelope, and a resolved config is a fixed point       |
+| `host_calls`     | Guest host calls on a small, limited VFS: no panics, limits never exceeded, writes read back, counters match |
+
 | Where                             | How                                                         | Deterministic       |
 | --------------------------------- | ----------------------------------------------------------- | ------------------- |
 | `cargo test` (every PR)           | Replays seeds, regressions and conformance inputs on stable | yes                 |

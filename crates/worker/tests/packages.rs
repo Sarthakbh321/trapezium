@@ -43,6 +43,7 @@ fn spawn(assets: Assets, vfs: Vfs) -> Worker {
         assets,
         vfs,
         require_lockdown: cfg!(target_os = "linux"),
+        clock: std::sync::Arc::new(trapezium_testkit::FakeClock::new()),
     })
     .unwrap();
     eprintln!("lockdown: {:?}", worker.lockdown());
@@ -66,24 +67,31 @@ fn run_ts(vfs: Vfs, main: &str) -> String {
     out.stdout
 }
 
-/// Boot Pyodide, mount the VFS site-packages and /workspace, run `code`, return its stdout.
-fn run_python(dir: &Path, vfs: Vfs, code: &str) -> String {
+/// A worker with Pyodide booted: the VFS site-packages mounted read-only, /workspace writable.
+fn python_worker(dir: &Path, vfs: Vfs) -> Worker {
     let mut assets = Assets::new();
     assets.insert_dir("/assets/pyodide", dir).unwrap();
     assets.set_cwd("/assets/pyodide");
+    let mut vfs = vfs;
+    vfs.create_dir_all(pypi::SITE_PACKAGES).unwrap();
     let mut worker = spawn(assets, vfs);
     let site = serde_json::to_string(pypi::SITE_PACKAGES).unwrap();
     let boot = format!(
         r#"(async () => {{
             const {{ bootPyodide, mountVfs }} = globalThis[Symbol.for("trapezium.internal")];
             globalThis.pyodide = await bootPyodide();
-            mountVfs(pyodide, {site});
+            mountVfs(pyodide, {site}, {site}, {{ readOnly: true }});
             mountVfs(pyodide, "/workspace");
             pyodide.runPython(`import site, os; site.addsitedir({site}); os.chdir("/workspace")`);
         }})()"#
     );
     let out = worker.eval("boot.js", &boot).unwrap();
     assert_eq!(out.result, Ok(json!(null)), "{}", out.stderr);
+    worker
+}
+
+/// Run Python `code` in a booted worker and return its stdout.
+fn python(worker: &mut Worker, code: &str) -> String {
     let run = format!(
         "pyodide.runPythonAsync({}).then(() => null)",
         serde_json::to_string(code).unwrap()
@@ -91,6 +99,11 @@ fn run_python(dir: &Path, vfs: Vfs, code: &str) -> String {
     let out = worker.eval("main.js", &run).unwrap();
     assert_eq!(out.result, Ok(json!(null)), "{}", out.stderr);
     out.stdout
+}
+
+/// Boot Pyodide, run `code`, return its stdout.
+fn run_python(dir: &Path, vfs: Vfs, code: &str) -> String {
+    python(&mut python_worker(dir, vfs), code)
 }
 
 #[test]
@@ -132,25 +145,44 @@ fn python_imports_pypi_wheels_from_the_vfs() {
         &pypi::pyodide_environment(),
     )
     .unwrap();
-    let stdout = run_python(
-        &dir,
-        vfs,
+    let mut worker = python_worker(&dir, vfs);
+    let stdout = python(
+        &mut worker,
         r#"
 import errno, fixture_greet
 print(fixture_greet.greet(open("name.txt").read()))
 print(fixture_greet.__file__)
 try:
-    open("/workspace/new.txt", "w")
+    open(fixture_greet.__file__, "a")
 except OSError as e:
-    print("write refused:", errno.errorcode[e.errno])
+    print("site-packages is read-only:", errno.errorcode[e.errno])
+with open("/workspace/new.txt", "w") as f:
+    f.write("from python")
 "#,
     );
     assert_eq!(
         stdout,
         format!(
-            "hello,       py\n{}/fixture_greet/__init__.py\nwrite refused: EACCES\n",
+            "hello,       py\n{}/fixture_greet/__init__.py\nsite-packages is read-only: EACCES\n",
             pypi::SITE_PACKAGES
         )
+    );
+    // JS in the same worker sees Python's file, and its own write reaches the host.
+    let out = worker
+        .eval(
+            "js.js",
+            r#"(async () => {
+                const fs = (await import("node:fs")).default;
+                fs.writeFileSync("/workspace/from-js.txt", fs.readFileSync("/workspace/new.txt", "utf8") + ", then js");
+            })()"#,
+        )
+        .unwrap();
+    assert_eq!(out.result, Ok(json!(null)), "{}", out.stderr);
+    let stdout = python(&mut worker, r#"print(open("from-js.txt").read())"#);
+    assert_eq!(stdout, "from python, then js\n");
+    assert_eq!(
+        &*worker.vfs().read("/workspace/from-js.txt").unwrap(),
+        b"from python, then js"
     );
 }
 

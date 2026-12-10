@@ -42,5 +42,4 @@ In the worker, `node:*` built-ins, `require` and CommonJS (via `compileFunction`
 - Each guest file read or module load is an IPC round trip. Fine for the spike; batching and
   caching are phase 4b work.
 - The core gains heavy dependencies (swc, oxc_resolver, ureq with rustls/aws-lc).
-- Guest writes to the VFS aren't wired yet: `fs.writeFileSync` and Python writes fail with
-  `EROFS`/`EACCES` until the write calls land in phase 2.
+- Guest writes use the same host calls: see [ADR 0010](/docs/decisions/0010-guest-writes).

@@ -23,5 +23,4 @@ outputs:
   - path: report.html
     kind: html
     text: ["<h1>Weekly report</h1>", "<td>38</td>", "<code"]
-expect:
-  gap: [guest-writes]
+expect: supported

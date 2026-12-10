@@ -20,4 +20,4 @@ outputs:
     pages: 1
     text: ["Invoice 2026-0042", "Widgets: 30.00", "Total: 60.00 EUR"]
 expect:
-  gap: [guest-writes, pyodide-packages]
+  gap: [pyodide-packages]

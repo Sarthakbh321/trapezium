@@ -17,4 +17,4 @@ steps:
         nested
         skip.md
 expect:
-  gap: [shell, guest-writes]
+  gap: [shell]

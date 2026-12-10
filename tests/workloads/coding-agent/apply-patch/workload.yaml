@@ -24,4 +24,4 @@ steps:
     stdout:
       contains: ["fixed"]
 expect:
-  gap: [shell, guest-writes]
+  gap: [shell]

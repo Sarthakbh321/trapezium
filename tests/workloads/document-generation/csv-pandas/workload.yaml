@@ -24,4 +24,4 @@ outputs:
     kind: text
     text: ["north\t15"]
 expect:
-  gap: [guest-writes, pyodide-packages]
+  gap: [pyodide-packages]

@@ -23,3 +23,10 @@ path = "fuzz_targets/resolve_config.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "host_calls"
+path = "fuzz_targets/host_calls.rs"
+test = false
+doc = false
+bench = false

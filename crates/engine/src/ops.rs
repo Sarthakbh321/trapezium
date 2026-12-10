@@ -6,7 +6,9 @@ use deno_error::JsErrorBox;
 use std::sync::Arc;
 
 use serde::Serialize;
-use trapezium_ipc::{Call, CallError, ErrorCode, FileKind, ModuleFormat, Reply, ResolveMode};
+use trapezium_ipc::{
+    Call, CallError, ErrorCode, FileKind, ModuleFormat, Reply, ResolveMode, WriteMode,
+};
 
 use crate::{SharedAssets, SharedCalls};
 
@@ -97,15 +99,35 @@ fn call_error(e: &CallError) -> JsErrorBox {
         ErrorCode::IsADirectory => "EISDIR",
         ErrorCode::Invalid => "EINVAL",
         ErrorCode::Module => "ERR_MODULE_NOT_FOUND",
+        ErrorCode::AlreadyExists => "EEXIST",
+        ErrorCode::NotEmpty => "ENOTEMPTY",
+        ErrorCode::NameTooLong => "ENAMETOOLONG",
+        ErrorCode::NoSpace => "ENOSPC",
     };
     JsErrorBox::generic(format!("[{code}] {}", e.message))
 }
 
 fn host_call(state: &OpState, call: Call) -> Result<(Reply, Vec<u8>), JsErrorBox> {
+    host_call_with(state, call, &[])
+}
+
+fn host_call_with(
+    state: &OpState,
+    call: Call,
+    body: &[u8],
+) -> Result<(Reply, Vec<u8>), JsErrorBox> {
     state
         .borrow::<SharedCalls>()
-        .call(call)
+        .call(call, body)
         .map_err(|e| call_error(&e))
+}
+
+/// A call that changes the VFS and replies [`Reply::Done`].
+fn change(state: &OpState, call: Call, body: &[u8]) -> Result<(), JsErrorBox> {
+    match host_call_with(state, call, body)? {
+        (Reply::Done {}, _) => Ok(()),
+        (other, _) => Err(unexpected(&other)),
+    }
 }
 
 fn unexpected(reply: &Reply) -> JsErrorBox {
@@ -116,6 +138,8 @@ fn unexpected(reply: &Reply) -> JsErrorBox {
 pub(crate) struct Stat {
     is_dir: bool,
     size: u64,
+    /// ms since the Unix epoch.
+    mtime: u64,
 }
 
 /// `null` when nothing is at `path`.
@@ -125,10 +149,18 @@ pub(crate) fn op_trz_fs_stat(
     state: &mut OpState,
     #[string] path: String,
 ) -> Result<Option<Stat>, JsErrorBox> {
-    match state.borrow::<SharedCalls>().call(Call::Stat { path }) {
-        Ok((Reply::Stat { file_kind, size }, _)) => Ok(Some(Stat {
+    match state.borrow::<SharedCalls>().call(Call::Stat { path }, &[]) {
+        Ok((
+            Reply::Stat {
+                file_kind,
+                size,
+                mtime_ms,
+            },
+            _,
+        )) => Ok(Some(Stat {
             is_dir: file_kind == FileKind::Dir,
             size,
+            mtime: mtime_ms,
         })),
         Ok((other, _)) => Err(unexpected(&other)),
         Err(e) if e.code == ErrorCode::NotFound => Ok(None),
@@ -162,6 +194,86 @@ pub(crate) fn op_trz_fs_readdir(
             .collect()),
         (other, _) => Err(unexpected(&other)),
     }
+}
+
+/// Write `bytes` to a file. `mode`: `truncate` (create or replace), `append`, or `create_new`
+/// (fail with `EEXIST`).
+#[op2(fast)]
+pub(crate) fn op_trz_fs_write(
+    state: &mut OpState,
+    #[string] path: String,
+    #[buffer] bytes: &[u8],
+    #[string] mode: &str,
+) -> Result<(), JsErrorBox> {
+    let mode = match mode {
+        "truncate" => WriteMode::Truncate,
+        "append" => WriteMode::Append,
+        "create_new" => WriteMode::CreateNew,
+        other => return Err(JsErrorBox::type_error(format!("bad write mode {other}"))),
+    };
+    change(state, Call::WriteFile { path, mode }, bytes)
+}
+
+#[op2(fast)]
+pub(crate) fn op_trz_fs_mkdir(
+    state: &mut OpState,
+    #[string] path: String,
+    recursive: bool,
+) -> Result<(), JsErrorBox> {
+    change(state, Call::Mkdir { path, recursive }, &[])
+}
+
+#[op2(fast)]
+pub(crate) fn op_trz_fs_unlink(
+    state: &mut OpState,
+    #[string] path: String,
+) -> Result<(), JsErrorBox> {
+    change(state, Call::Unlink { path }, &[])
+}
+
+#[op2(fast)]
+pub(crate) fn op_trz_fs_rmdir(
+    state: &mut OpState,
+    #[string] path: String,
+) -> Result<(), JsErrorBox> {
+    change(state, Call::Rmdir { path }, &[])
+}
+
+/// Remove a file or a whole directory tree.
+#[op2(fast)]
+pub(crate) fn op_trz_fs_remove_all(
+    state: &mut OpState,
+    #[string] path: String,
+) -> Result<(), JsErrorBox> {
+    change(state, Call::RemoveAll { path }, &[])
+}
+
+#[op2(fast)]
+pub(crate) fn op_trz_fs_rename(
+    state: &mut OpState,
+    #[string] from: String,
+    #[string] to: String,
+) -> Result<(), JsErrorBox> {
+    change(state, Call::Rename { from, to }, &[])
+}
+
+#[op2(fast)]
+pub(crate) fn op_trz_fs_truncate(
+    state: &mut OpState,
+    #[string] path: String,
+    #[number] len: u64,
+) -> Result<(), JsErrorBox> {
+    change(state, Call::Truncate { path, len }, &[])
+}
+
+/// Set a modification time, in ms since the Unix epoch.
+#[op2(fast)]
+pub(crate) fn op_trz_fs_utimes(
+    state: &mut OpState,
+    #[string] path: String,
+    #[number] mtime_ms: u64,
+) -> Result<(), JsErrorBox> {
+    change(state, Call::SetTimes { path, mtime_ms }, &[])
 }
 
 /// Resolve for `require()` (`kind` = `require`) or `import` (anything else).

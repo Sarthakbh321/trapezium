@@ -3029,6 +3029,8 @@ dependencies = [
  "sha2",
  "tar",
  "trapezium-core",
+ "trapezium-ipc",
+ "trapezium-vfs",
  "zip",
 ]
 

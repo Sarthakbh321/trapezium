@@ -15,5 +15,4 @@ outputs:
     columns: [sku, qty, note]
     rows: 2
     text: ['"fragile, top"']
-expect:
-  gap: [guest-writes]
+expect: supported

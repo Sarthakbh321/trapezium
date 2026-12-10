@@ -1,6 +1,17 @@
 // Pyodide host glue: boot Pyodide as a d8-style shell, and mount VFS directories into its
 // filesystem. Loaded by node.js before bootstrap.js hides `Deno`.
-const { op_trz_fs_stat, op_trz_fs_read, op_trz_fs_readdir } = globalThis.Deno.core.ops;
+const {
+  op_trz_fs_mkdir,
+  op_trz_fs_read,
+  op_trz_fs_readdir,
+  op_trz_fs_rename,
+  op_trz_fs_rmdir,
+  op_trz_fs_stat,
+  op_trz_fs_truncate,
+  op_trz_fs_unlink,
+  op_trz_fs_utimes,
+  op_trz_fs_write,
+} = globalThis.Deno.core.ops;
 
 // Boot Pyodide from the engine's assets. Pyodide and Emscripten pick their environment from the
 // globals present while they load, so for the duration:
@@ -24,24 +35,83 @@ export async function bootPyodide({
   }
 }
 
-// A read-only Emscripten filesystem whose files live in the VFS. `FS` and `ERRNO_CODES` come from
-// the Emscripten module (`pyodide.FS`, `pyodide.ERRNO_CODES`).
-function vfsEmscriptenFs(FS, ERRNO_CODES) {
+// An Emscripten filesystem whose files live in the host's VFS. `FS` and `ERRNO_CODES` come from the
+// Emscripten module (`pyodide.FS`, `pyodide.ERRNO_CODES`).
+//
+// Paths are computed from the node's place in the tree (as NODEFS does), so renames never leave a
+// stale path behind. An open file is buffered here and written back to the host when its last
+// stream closes; nothing is cached once a file is closed, so changes made by JS or the host are
+// seen on the next open. Writes fail with `ENOSPC` when the sandbox filesystem is full.
+function vfsEmscriptenFs(FS, ERRNO_CODES, { readOnly }) {
   const errno = (e) => {
+    if (e instanceof FS.ErrnoError) return e;
     const code = /^\[([A-Z_]+)\]/.exec(e?.message ?? "")?.[1];
     return new FS.ErrnoError(ERRNO_CODES[code] ?? ERRNO_CODES.EIO);
   };
-  const readOnlyError = () => new FS.ErrnoError(ERRNO_CODES.EROFS);
-  const stat = (p) => {
+  const host = (fn) => {
     try {
-      return op_trz_fs_stat(p);
+      return fn();
     } catch (e) {
       throw errno(e);
     }
   };
+  const writable = () => {
+    if (readOnly) throw new FS.ErrnoError(ERRNO_CODES.EROFS);
+  };
+  const DIR = readOnly ? 0o40555 : 0o40755;
+  const FILE = readOnly ? 0o100444 : 0o100644;
+
+  // The VFS path of `node`: its names up to the mount root, under the mount's `root`.
+  const pathOf = (node) => {
+    const names = [];
+    for (; node !== node.parent; node = node.parent) names.unshift(node.name);
+    const root = node.mount.opts.root ?? "/";
+    if (names.length === 0) return root;
+    return `${root === "/" ? "" : root}/${names.join("/")}`;
+  };
+  const childPath = (parent, name) => {
+    const dir = pathOf(parent);
+    return `${dir === "/" ? "" : dir}/${name}`;
+  };
+
+  // The file's bytes, loaded from the host on first use. `trzData` may be longer than `trzSize`.
+  const load = (node) => {
+    if (node.trzData === null) {
+      const bytes = host(() => op_trz_fs_read(pathOf(node)));
+      node.trzData = bytes;
+      node.trzSize = bytes.length;
+    }
+    return node.trzData;
+  };
+  const resize = (node, size) => {
+    const data = load(node);
+    if (size > data.length) {
+      const grown = new Uint8Array(Math.max(size, data.length * 2, 64));
+      grown.set(data.subarray(0, node.trzSize));
+      node.trzData = grown;
+    } else if (size < node.trzSize) {
+      data.fill(0, size, node.trzSize);
+    }
+    node.trzSize = size;
+  };
+  const flush = (node) => {
+    if (!node.trzDirty) return;
+    host(() => op_trz_fs_write(pathOf(node), node.trzData.subarray(0, node.trzSize), "truncate"));
+    node.trzDirty = false;
+  };
+  const statOf = (node) => {
+    const s = host(() => op_trz_fs_stat(pathOf(node)));
+    if (s === null) throw new FS.ErrnoError(ERRNO_CODES.ENOENT);
+    return s;
+  };
+  // An open file's size is what's buffered here; otherwise the host's.
+  const sizeOf = (node) => (node.trzData !== null ? node.trzSize : statOf(node).size);
 
   const node_ops = {
     getattr(node) {
+      const s = statOf(node);
+      const size = node.trzData !== null ? node.trzSize : s.size;
+      const time = new Date(s.mtime);
       return {
         dev: 1,
         ino: node.id,
@@ -50,46 +120,70 @@ function vfsEmscriptenFs(FS, ERRNO_CODES) {
         uid: 0,
         gid: 0,
         rdev: 0,
-        size: node.trzSize,
-        atime: new Date(0),
-        mtime: new Date(0),
-        ctime: new Date(0),
+        size,
+        atime: time,
+        mtime: time,
+        ctime: time,
         blksize: 4096,
-        blocks: Math.ceil(node.trzSize / 4096),
+        blocks: Math.ceil(size / 4096),
       };
     },
-    setattr() {
-      throw readOnlyError();
-    },
-    lookup(parent, name) {
-      const p = `${parent.trzPath === "/" ? "" : parent.trzPath}/${name}`;
-      const s = stat(p);
-      if (s === null) throw new FS.ErrnoError(ERRNO_CODES.ENOENT);
-      return createNode(parent, name, s.is_dir, s.size, p);
-    },
-    readdir(node) {
-      try {
-        return [".", "..", ...op_trz_fs_readdir(node.trzPath).map(([name]) => name)];
-      } catch (e) {
-        throw errno(e);
+    // Modes aren't stored. A size change truncates; `mtime` (ms) is kept.
+    setattr(node, attr) {
+      if (attr.mtime != null && attr.size === undefined) {
+        writable();
+        flush(node);
+        host(() => op_trz_fs_utimes(pathOf(node), Math.max(0, Math.round(Number(attr.mtime)))));
+      }
+      if (attr.size === undefined) return;
+      writable();
+      if (node.trzData !== null) {
+        resize(node, attr.size);
+        node.trzDirty = true;
+      } else {
+        host(() => op_trz_fs_truncate(pathOf(node), attr.size));
       }
     },
-    mknod: () => {
-      throw readOnlyError();
+    lookup(parent, name) {
+      const s = host(() => op_trz_fs_stat(childPath(parent, name)));
+      if (s === null) throw new FS.ErrnoError(ERRNO_CODES.ENOENT);
+      return createNode(parent, name, s.is_dir);
     },
-    rename: () => {
-      throw readOnlyError();
+    readdir(node) {
+      return [".", "..", ...host(() => op_trz_fs_readdir(pathOf(node))).map(([name]) => name)];
     },
-    unlink: () => {
-      throw readOnlyError();
+    mknod(parent, name, mode) {
+      writable();
+      const p = childPath(parent, name);
+      const isDir = FS.isDir(mode);
+      if (isDir) host(() => op_trz_fs_mkdir(p, false));
+      else if (FS.isFile(mode)) host(() => op_trz_fs_write(p, new Uint8Array(0), "truncate"));
+      else throw new FS.ErrnoError(ERRNO_CODES.EPERM);
+      return createNode(parent, name, isDir);
     },
-    rmdir: () => {
-      throw readOnlyError();
+    rename(oldNode, newDir, newName) {
+      writable();
+      flush(oldNode);
+      host(() => op_trz_fs_rename(pathOf(oldNode), childPath(newDir, newName)));
+      let replaced;
+      try {
+        replaced = FS.lookupNode(newDir, newName);
+      } catch {}
+      if (replaced && replaced !== oldNode) FS.hashRemoveNode(replaced);
+      oldNode.name = newName;
     },
-    symlink: () => {
-      throw readOnlyError();
+    unlink(parent, name) {
+      writable();
+      host(() => op_trz_fs_unlink(childPath(parent, name)));
     },
-    readlink: () => {
+    rmdir(parent, name) {
+      writable();
+      host(() => op_trz_fs_rmdir(childPath(parent, name)));
+    },
+    symlink() {
+      throw new FS.ErrnoError(ERRNO_CODES.EPERM);
+    },
+    readlink() {
       throw new FS.ErrnoError(ERRNO_CODES.EINVAL);
     },
   };
@@ -97,57 +191,77 @@ function vfsEmscriptenFs(FS, ERRNO_CODES) {
   const stream_ops = {
     open(stream) {
       if (FS.isDir(stream.node.mode)) return;
-      if ((stream.flags & 3) !== 0) throw readOnlyError(); // O_WRONLY / O_RDWR
-      if (!stream.node.trzContents) {
-        try {
-          stream.node.trzContents = op_trz_fs_read(stream.node.trzPath);
-        } catch (e) {
-          throw errno(e);
+      load(stream.node);
+      stream.node.trzOpen += 1;
+    },
+    close(stream) {
+      const node = stream.node;
+      if (FS.isDir(node.mode)) return;
+      node.trzOpen -= 1;
+      try {
+        flush(node);
+      } finally {
+        if (node.trzOpen <= 0) {
+          node.trzOpen = 0;
+          node.trzData = null;
+          node.trzDirty = false;
         }
       }
     },
-    close() {},
+    dup(stream) {
+      stream.node.trzOpen += 1;
+    },
     read(stream, buffer, offset, length, position) {
-      const contents = stream.node.trzContents;
-      if (position >= contents.length) return 0;
-      const size = Math.min(contents.length - position, length);
-      buffer.set(contents.subarray(position, position + size), offset);
+      const node = stream.node;
+      const data = load(node);
+      if (position >= node.trzSize) return 0;
+      const size = Math.min(node.trzSize - position, length);
+      buffer.set(data.subarray(position, position + size), offset);
       return size;
     },
-    write() {
-      throw readOnlyError();
+    write(stream, buffer, offset, length, position) {
+      writable();
+      if (length === 0) return 0;
+      const node = stream.node;
+      if (position + length > node.trzSize) resize(node, position + length);
+      node.trzData.set(buffer.subarray(offset, offset + length), position);
+      node.trzDirty = true;
+      return length;
     },
     llseek(stream, offset, whence) {
       let position = offset;
       if (whence === 1) position += stream.position;
-      else if (whence === 2 && FS.isFile(stream.node.mode)) position += stream.node.trzSize;
+      else if (whence === 2 && FS.isFile(stream.node.mode)) position += sizeOf(stream.node);
       if (position < 0) throw new FS.ErrnoError(ERRNO_CODES.EINVAL);
       return position;
     },
   };
 
-  function createNode(parent, name, isDir, size, vfsPath) {
-    const node = FS.createNode(parent, name, isDir ? 0o40555 : 0o100444, 0);
+  function createNode(parent, name, isDir) {
+    const node = FS.createNode(parent, name, isDir ? DIR : FILE, 0);
     node.node_ops = node_ops;
     node.stream_ops = stream_ops;
-    node.trzPath = vfsPath;
-    node.trzSize = size;
+    node.trzData = null;
+    node.trzSize = 0;
+    node.trzDirty = false;
+    node.trzOpen = 0;
     return node;
   }
 
   return {
     mount(mount) {
       const root = mount.opts.root ?? "/";
-      const s = stat(root);
+      const s = host(() => op_trz_fs_stat(root));
       if (s === null || !s.is_dir) throw new FS.ErrnoError(ERRNO_CODES.ENOTDIR);
-      return createNode(null, "/", true, 0, root);
+      return createNode(null, "/", true);
     },
   };
 }
 
 // Mount the VFS directory `root` at `mountpoint` in Pyodide's filesystem (created if needed).
-export function mountVfs(pyodide, mountpoint, root = mountpoint) {
+// `readOnly` mounts refuse every change (`EROFS`, or `EACCES` from the mode bits).
+export function mountVfs(pyodide, mountpoint, root = mountpoint, { readOnly = false } = {}) {
   const { FS, ERRNO_CODES } = pyodide;
   FS.mkdirTree(mountpoint);
-  FS.mount(vfsEmscriptenFs(FS, ERRNO_CODES), { root }, mountpoint);
+  FS.mount(vfsEmscriptenFs(FS, ERRNO_CODES, { readOnly }), { root }, mountpoint);
 }

@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -74,8 +74,8 @@ pub enum WorkerMsg {
     },
     /// Ask the host for an asset. Answered by [`HostMsg::Asset`] with the same `id`.
     AssetRequest { id: u64, path: String },
-    /// A synchronous request to the host (VFS reads, module resolution). Answered by
-    /// [`HostMsg::Reply`] with the same `id`.
+    /// A synchronous request to the host (VFS reads and writes, module resolution). Answered by
+    /// [`HostMsg::Reply`] with the same `id`. Body: the data for [`Call::WriteFile`], else empty.
     Call { id: u64, call: Call },
     /// Result of [`HostMsg::Eval`] or [`HostMsg::RunModule`].
     EvalDone {
@@ -108,6 +108,34 @@ pub enum Call {
     },
     /// Load a module for execution (TypeScript is type-stripped). Replies [`Reply::Module`].
     LoadModule { path: String },
+    /// Write the call's body to a file. Replies [`Reply::Done`].
+    WriteFile { path: String, mode: WriteMode },
+    /// Create a directory (and, if `recursive`, its missing parents). Replies [`Reply::Done`].
+    Mkdir { path: String, recursive: bool },
+    /// Remove a file. Replies [`Reply::Done`].
+    Unlink { path: String },
+    /// Remove an empty directory. Replies [`Reply::Done`].
+    Rmdir { path: String },
+    /// Remove a file or a directory with everything below it. Replies [`Reply::Done`].
+    RemoveAll { path: String },
+    /// Move a file or directory, like `rename(2)`. Replies [`Reply::Done`].
+    Rename { from: String, to: String },
+    /// Resize a file. Replies [`Reply::Done`].
+    Truncate { path: String, len: u64 },
+    /// Set a modification time (`utimes`), in ms since the Unix epoch. Replies [`Reply::Done`].
+    SetTimes { path: String, mtime_ms: u64 },
+}
+
+/// How [`Call::WriteFile`] treats an existing file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteMode {
+    /// Create or replace.
+    Truncate,
+    /// Create or append.
+    Append,
+    /// Create; fail with [`ErrorCode::AlreadyExists`] if anything is there.
+    CreateNew,
 }
 
 /// Which Node resolution conditions apply.
@@ -144,19 +172,19 @@ pub enum Reply {
     Stat {
         file_kind: FileKind,
         size: u64,
+        /// Last modification, in ms since the Unix epoch.
+        mtime_ms: u64,
     },
     /// Body = the file's bytes.
     File {},
     /// Body = the entries, each a kind byte (`d` or `f`) followed by the name, separated by NUL.
     Dir {},
     /// `path` is an absolute VFS path, or `node:<name>` for a built-in module.
-    Resolved {
-        path: String,
-    },
+    Resolved { path: String },
     /// Body = the JavaScript source (or JSON text).
-    Module {
-        format: ModuleFormat,
-    },
+    Module { format: ModuleFormat },
+    /// The change was made.
+    Done {},
 }
 
 /// Why a [`Call`] failed.
@@ -178,6 +206,11 @@ pub enum ErrorCode {
     Invalid,
     /// A module that can't be resolved, or source that can't be compiled.
     Module,
+    AlreadyExists,
+    NotEmpty,
+    NameTooLong,
+    /// The sandbox filesystem is full (`fs.max_bytes` / `fs.max_files`).
+    NoSpace,
 }
 
 impl CallError {
@@ -232,12 +265,12 @@ pub trait AssetSource {
 
 /// Answers [`Call`]s: in-process (tests, the host itself), or over IPC from inside a worker.
 pub trait HostCalls {
-    /// The reply header and body.
+    /// The reply header and body. `body` is the data for [`Call::WriteFile`], else empty.
     ///
     /// # Errors
     ///
     /// The host's [`CallError`]; transport failures are reported as [`ErrorCode::Invalid`].
-    fn call(&self, call: Call) -> Result<(Reply, Vec<u8>), CallError>;
+    fn call(&self, call: Call, body: &[u8]) -> Result<(Reply, Vec<u8>), CallError>;
 }
 
 /// What OS lockdown the worker applied to itself.
@@ -407,6 +440,51 @@ mod tests {
                     referrer: "/w/main.ts".into(),
                     mode: ResolveMode::Import,
                 },
+            },
+            b"",
+        );
+        for call in [
+            Call::WriteFile {
+                path: "/w/a".into(),
+                mode: WriteMode::Append,
+            },
+            Call::Mkdir {
+                path: "/w/d".into(),
+                recursive: true,
+            },
+            Call::Unlink {
+                path: "/w/a".into(),
+            },
+            Call::Rmdir {
+                path: "/w/d".into(),
+            },
+            Call::RemoveAll { path: "/w".into() },
+            Call::Rename {
+                from: "/a".into(),
+                to: "/b".into(),
+            },
+            Call::Truncate {
+                path: "/a".into(),
+                len: 3,
+            },
+            Call::SetTimes {
+                path: "/a".into(),
+                mtime_ms: 1,
+            },
+        ] {
+            roundtrip(WorkerMsg::Call { id: 9, call }, b"data");
+        }
+        roundtrip(
+            HostMsg::Reply {
+                id: 10,
+                result: Ok(Reply::Done {}),
+            },
+            b"",
+        );
+        roundtrip(
+            HostMsg::Reply {
+                id: 11,
+                result: Err(CallError::new(ErrorCode::NoSpace, "/w/big")),
             },
             b"",
         );

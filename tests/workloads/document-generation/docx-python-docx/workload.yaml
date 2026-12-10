@@ -20,4 +20,4 @@ outputs:
     text: ["Incident report", "Raised pool size", "Errors"]
 # python-docx needs lxml from Pyodide's distribution.
 expect:
-  gap: [guest-writes, pyodide-packages]
+  gap: [pyodide-packages]

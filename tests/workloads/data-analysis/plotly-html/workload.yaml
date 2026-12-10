@@ -13,5 +13,4 @@ outputs:
   - path: revenue.html
     kind: html
     text: ["Revenue by region", "Plotly.newPlot"]
-expect:
-  gap: [guest-writes]
+expect: supported

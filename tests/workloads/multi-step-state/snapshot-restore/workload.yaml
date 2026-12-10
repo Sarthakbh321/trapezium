@@ -13,4 +13,4 @@ steps:
       equals: |
         important
 expect:
-  gap: [shell, guest-writes, snapshots]
+  gap: [shell, snapshots]

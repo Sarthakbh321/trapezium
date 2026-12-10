@@ -199,7 +199,6 @@ pub enum Expect {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Gap {
-    GuestWrites,
     Shell,
     PackageBins,
     ChildProcess,
@@ -211,8 +210,7 @@ pub enum Gap {
 }
 
 impl Gap {
-    const ALL: [Self; 9] = [
-        Self::GuestWrites,
+    const ALL: [Self; 8] = [
         Self::Shell,
         Self::PackageBins,
         Self::ChildProcess,
@@ -225,7 +223,6 @@ impl Gap {
 
     const fn id(self) -> &'static str {
         match self {
-            Self::GuestWrites => "guest-writes",
             Self::Shell => "shell",
             Self::PackageBins => "package-bins",
             Self::ChildProcess => "child-process",
@@ -521,8 +518,8 @@ mod tests {
             Expect::Supported
         ));
         assert!(matches!(
-            parse(&format!("{base}expect: {{gap: [shell, guest-writes]}}")).expect,
-            Expect::Gap(g) if g == [Gap::Shell, Gap::GuestWrites]
+            parse(&format!("{base}expect: {{gap: [shell, network]}}")).expect,
+            Expect::Gap(g) if g == [Gap::Shell, Gap::Network]
         ));
         assert!(
             serde_saphyr::from_str::<Workload>(&format!("{base}expect: {{gap: [teleport]}}"))

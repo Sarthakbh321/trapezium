@@ -13,6 +13,7 @@ fn options(assets: Assets) -> WorkerOptions {
         vfs: trapezium_vfs::Vfs::new(),
         // Lockdown is checked by `lockdown_*` tests; these run everywhere.
         require_lockdown: false,
+        clock: std::sync::Arc::new(trapezium_testkit::FakeClock::new()),
     }
 }
 
@@ -105,4 +106,34 @@ fn lockdown_required_fails_closed_when_unavailable() {
         }
         Err(e) => panic!("unexpected: {e}"),
     }
+}
+
+#[test]
+fn guest_writes_reach_the_host_vfs_stamped_by_its_clock() {
+    let mut vfs = trapezium_vfs::Vfs::new();
+    vfs.create_dir_all("/workspace").unwrap();
+    let mut w = Worker::spawn(WorkerOptions {
+        vfs,
+        ..options(Assets::new())
+    })
+    .unwrap();
+    let out = w
+        .eval(
+            "w.js",
+            r#"(async () => {
+                const fs = (await import("node:fs")).default;
+                fs.mkdirSync("/workspace/out");
+                fs.writeFileSync("/workspace/out/r.txt", "report");
+                return fs.statSync("/workspace/out/r.txt").mtime.toISOString();
+            })()"#,
+        )
+        .unwrap();
+    // FakeClock starts at 2026-01-01T00:00:00Z.
+    assert_eq!(
+        out.result,
+        Ok(json!("2026-01-01T00:00:00.000Z")),
+        "{}",
+        out.stderr
+    );
+    assert_eq!(&*w.vfs().read("/workspace/out/r.txt").unwrap(), b"report");
 }

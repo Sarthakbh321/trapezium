@@ -30,4 +30,4 @@ outputs:
     images: 1
     text: ["Growth"]
 expect:
-  gap: [guest-writes, pyodide-packages]
+  gap: [pyodide-packages]

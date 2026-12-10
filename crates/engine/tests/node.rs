@@ -9,7 +9,11 @@ use trapezium_engine::Engine;
 use trapezium_vfs::Vfs;
 
 fn engine(files: &[(&str, &str)]) -> Engine {
-    let mut vfs = Vfs::new();
+    engine_with(files, Vfs::new()).0
+}
+
+/// An engine over `files`, plus a handle that sees the guest's writes.
+fn engine_with(files: &[(&str, &str)], mut vfs: Vfs) -> (Engine, VfsCalls) {
     vfs.create_dir_all("/workspace").unwrap();
     for (path, text) in files {
         let dir = std::path::Path::new(path)
@@ -20,7 +24,8 @@ fn engine(files: &[(&str, &str)]) -> Engine {
         vfs.create_dir_all(dir).unwrap();
         vfs.write(path, text.as_bytes().to_vec()).unwrap();
     }
-    Engine::new(Assets::new(), VfsCalls { vfs }).unwrap()
+    let calls = VfsCalls::new(vfs);
+    (Engine::new(Assets::new(), calls.clone()).unwrap(), calls)
 }
 
 const PKGS: &[(&str, &str)] = &[
@@ -119,16 +124,14 @@ fn fs_reads_the_vfs_only() {
             r#"(async () => {
                 const fs = (await import("node:fs")).default;
                 let err;
-                try { fs.readFileSync("/etc/passwd"); } catch (e) { err = e.code; }
-                let rofs;
-                try { fs.writeFileSync("x", "y"); } catch (e) { rofs = e.code; }
+                try { fs.readFileSync("/etc/passwd"); } catch (e) { err = [e.code, e.errno, e.syscall]; }
                 const st = fs.statSync("a/b.txt");
                 return [
                     fs.readFileSync("/workspace/a/b.txt", "utf8"),
                     fs.readdirSync("a"),
                     fs.readdirSync("/workspace", { withFileTypes: true }).map((d) => [d.name, d.isDirectory()]),
                     fs.existsSync("a"), fs.existsSync("/etc"),
-                    st.isFile(), st.size, err, rofs,
+                    st.isFile(), st.size, err,
                     fs.statSync("missing", { throwIfNoEntry: false }) ?? null,
                     await fs.promises.readFile("a/b.txt", "utf8"),
                 ];
@@ -146,12 +149,141 @@ fn fs_reads_the_vfs_only() {
             false,
             true,
             5,
-            "ENOENT",
-            "EROFS",
+            ["ENOENT", -2, "open"],
             null,
             "hello"
         ])
     );
+}
+
+#[test]
+fn fs_writes_reach_the_host_vfs() {
+    let (mut e, calls) = engine_with(&[("/workspace/keep.txt", "k")], Vfs::new());
+    let v = e
+        .eval(
+            "t.js",
+            r#"(async () => {
+                const fs = (await import("node:fs")).default;
+                const code = (fn) => { try { fn(); return null; } catch (e) { return e.code; } };
+                fs.mkdirSync("out");
+                fs.writeFileSync("out/a.txt", "x");
+                const missingParent = code(() => fs.writeFileSync("nope/a.txt", "x"));
+                const first = fs.mkdirSync("out/deep/er", { recursive: true });
+                fs.writeFileSync("out/a.txt", "one\n");
+                fs.appendFileSync("out/a.txt", Buffer.from("two\n"));
+                fs.writeFileSync("out/hex.bin", "cafe", "hex");
+                const exists = code(() => fs.writeFileSync("out/a.txt", "x", { flag: "wx" }));
+                const notEmpty = code(() => fs.rmdirSync("out"));
+                const isDir = code(() => fs.rmSync("out"));
+                fs.copyFileSync("out/a.txt", "out/deep/copy.txt");
+                fs.renameSync("out/deep", "out/moved");
+                fs.cpSync("out/moved", "out/cp", { recursive: true });
+                fs.truncateSync("out/hex.bin", 1);
+                fs.unlinkSync("out/moved/copy.txt");
+                fs.rmdirSync("out/moved/er");
+                const tmp = fs.mkdtempSync("out/tmp-");
+
+                // File descriptors: buffered, written back on close.
+                const fd = fs.openSync("out/fd.txt", "w+");
+                fs.writeSync(fd, "hello ");
+                fs.writeSync(fd, Buffer.from("world"));
+                fs.writeSync(fd, "H", 0);
+                const buf = Buffer.alloc(5);
+                const n = fs.readSync(fd, buf, 0, 5, 6);
+                const beforeClose = fs.readFileSync("out/fd.txt", "utf8");
+                fs.closeSync(fd);
+                const badFd = code(() => fs.closeSync(fd));
+                const afd = fs.openSync("out/fd.txt", "a");
+                fs.writeSync(afd, "!", 0);
+                fs.closeSync(afd);
+
+                // Streams, promises and callbacks.
+                const ws = fs.createWriteStream("out/stream.txt");
+                ws.write("a");
+                await new Promise((resolve) => ws.end("b", resolve));
+                await fs.promises.writeFile("out/p.txt", "p");
+                await fs.promises.rm("out/p.txt");
+                const fh = await fs.promises.open("out/fh.txt", "w");
+                await fh.writeFile("handle");
+                await fh.close();
+                await new Promise((resolve, reject) =>
+                    fs.mkdir("out/cb", (err) => (err ? reject(err) : resolve())));
+                fs.utimesSync("out/a.txt", 0, new Date(1_700_000_000_000));
+                const mtime = fs.statSync("out/a.txt").mtimeMs;
+
+                return [
+                    missingParent, first, exists, notEmpty, isDir,
+                    n, buf.toString(), beforeClose, badFd, mtime,
+                    tmp.startsWith("out/tmp-") && tmp.length === 14,
+                    fs.readdirSync("out", { recursive: true }).filter((p) => !p.startsWith("tmp-")).sort(),
+                ];
+            })()"#
+                .into(),
+        )
+        .unwrap();
+    assert_eq!(
+        v,
+        json!([
+            "ENOENT",
+            "/workspace/out/deep",
+            "EEXIST",
+            "ENOTEMPTY",
+            "ERR_FS_EISDIR",
+            5,
+            "world",
+            "",
+            "EBADF",
+            1_700_000_000_000.0,
+            true,
+            [
+                "a.txt",
+                "cb",
+                "cp",
+                "cp/copy.txt",
+                "cp/er",
+                "fd.txt",
+                "fh.txt",
+                "hex.bin",
+                "moved",
+                "stream.txt"
+            ]
+        ])
+    );
+    let vfs = calls.vfs();
+    let read = |p: &str| String::from_utf8(vfs.read(p).unwrap().to_vec()).unwrap();
+    assert_eq!(read("/workspace/out/a.txt"), "one\ntwo\n");
+    assert_eq!(read("/workspace/out/cp/copy.txt"), "one\ntwo\n");
+    assert_eq!(read("/workspace/out/fd.txt"), "Hello world!");
+    assert_eq!(read("/workspace/out/stream.txt"), "ab");
+    assert_eq!(read("/workspace/out/fh.txt"), "handle");
+    assert_eq!(&*vfs.read("/workspace/out/hex.bin").unwrap(), &[0xca]);
+    assert_eq!(read("/workspace/keep.txt"), "k");
+}
+
+#[test]
+fn a_full_filesystem_is_enospc() {
+    let vfs = Vfs::with_limits(trapezium_vfs::Limits {
+        max_bytes: 16,
+        max_files: 100,
+    });
+    let (mut e, calls) = engine_with(&[], vfs);
+    let v = e
+        .eval(
+            "t.js",
+            r#"(async () => {
+                const fs = (await import("node:fs")).default;
+                fs.writeFileSync("small.txt", "0123456789");
+                try { fs.writeFileSync("big.txt", "0123456789"); } catch (e) { return [e.code, e.message]; }
+            })()"#
+                .into(),
+        )
+        .unwrap();
+    assert_eq!(v[0], "ENOSPC");
+    assert!(
+        v[1].as_str().unwrap().contains("no space left on device"),
+        "{v}"
+    );
+    assert!(!calls.vfs().exists("/workspace/big.txt"));
 }
 
 #[test]
@@ -215,4 +347,26 @@ fn typescript_errors_are_reported() {
     let mut e = engine(&[("/workspace/main.ts", "import 'missing-pkg';")]);
     let err = e.run_module("/workspace/main.ts").unwrap_err().to_string();
     assert!(err.contains("Cannot find module 'missing-pkg'"), "{err}");
+}
+
+#[test]
+fn builtin_modules_export_every_property() {
+    let mut e = engine(&[]);
+    let v = e
+        .eval(
+            "t.js",
+            r#"(async () => {
+                const { builtin } = globalThis[Symbol.for("trapezium.internal")];
+                const out = {};
+                for (const name of ["buffer", "fs", "path", "process", "url", "util"]) {
+                    const ns = await import(`node:${name}`);
+                    const missing = Object.keys(builtin(name)).filter((k) => !(k in ns));
+                    if (missing.length > 0 && name !== "process") out[name] = missing;
+                }
+                return out;
+            })()"#
+                .into(),
+        )
+        .unwrap();
+    assert_eq!(v, json!({}), "add these to builtin_exports in loader.rs");
 }

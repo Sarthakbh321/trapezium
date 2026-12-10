@@ -36,7 +36,7 @@ For hostile multi-tenant SaaS workloads at large scale we recommend one sandbox 
 | 1 | **Capability-only runtime**: guests get no ambient authority. Every effect is an op, and the core checks each op against policy | Everything, by construction | A bug in an op handler or the policy engine |
 | 2 | **V8 isolate**, plus **WASM** for Python | Memory-safety escapes from guest code | A V8 or Pyodide memory-corruption bug |
 | 3 | **Worker process OS lockdown** | A compromised engine touching the host: files, sockets, exec | An OS-sandbox bypass or kernel bug via allowlisted syscalls |
-| 4 | **Resource limits**: V8 heap cap, `TerminateExecution`, WASM memory max, rlimits / job objects, output and VFS quotas | DoS | — |
+| 4 | **Resource limits**: V8 heap cap, `TerminateExecution`, WASM memory max, rlimits / job objects, output and VFS quotas (`fs.max_bytes`, `fs.max_files`, checked on the host before every guest write) | DoS | — |
 | 5 | **Supply chain**: hash-pinned engine artifacts, signed releases, provenance | Tampered runtime | — |
 
 Layer 3 is what makes V8's large attack surface acceptable. Chrome protects its renderer processes the
@@ -79,7 +79,10 @@ refuses to use it unless config says otherwise.
 
 ## Change rules for security-critical code
 
-Paths: `crates/worker`, `crates/lockdown-*`, `crates/core/src/policy`, `crates/ipc`, `crates/pkg`.
+Paths: `crates/worker`, `crates/lockdown-*`, `crates/core/src/policy`, `crates/core/src/calls.rs`,
+`crates/ipc`, `crates/pkg`, `crates/vfs`. The VFS and the host-call handlers take guest-controlled
+writes, and the host parses guest-written files (module resolution, TypeScript), so those calls
+contain panics. Fuzzed by the `host_calls` target.
 - They require CODEOWNERS review from a security maintainer.
 - They require 100% branch coverage plus a mutation-testing score gate.
 - Engine (V8 / deno_core / Pyodide) upgrades go through a dedicated lane that runs the full escape suite and fuzz replay.

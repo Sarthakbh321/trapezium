@@ -20,5 +20,4 @@ outputs:
   - path: notes.docx
     kind: docx
     text: ["Meeting notes", "Decision: ship on Friday."]
-expect:
-  gap: [guest-writes]
+expect: supported

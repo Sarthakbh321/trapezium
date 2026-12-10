@@ -12,5 +12,4 @@ steps:
       console.log(state.items.length, "items from step", state.step);
     stdout:
       contains: ["2 items from step 1"]
-expect:
-  gap: [guest-writes]
+expect: supported

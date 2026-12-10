@@ -1,15 +1,20 @@
-//! The host side of guest [`Call`]s: VFS reads, Node module resolution and module loading.
+//! The host side of guest [`Call`]s: VFS reads and writes, Node module resolution and module
+//! loading.
 //!
 //! The same function serves an in-process engine and a worker over IPC, so both behave the same.
-//! Everything here reads a VFS snapshot and never touches the host filesystem.
+//! Everything here works on the sandbox's VFS and never touches the host filesystem. Writes are
+//! checked against the VFS [`Limits`](trapezium_vfs::Limits) before anything changes.
 
+use std::cell::RefCell;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use oxc_resolver::{FileMetadata, FileSystem, ResolveError, ResolveOptions, ResolverGeneric};
 use trapezium_ipc::{
-    Call, CallError, ErrorCode, FileKind, HostCalls, ModuleFormat, Reply, ResolveMode, encode_dir,
+    Call, CallError, ErrorCode, FileKind, HostCalls, ModuleFormat, Reply, ResolveMode, WriteMode,
+    encode_dir,
 };
 use trapezium_vfs::{Kind, Vfs, VfsError};
 
@@ -22,16 +27,51 @@ fn vfs_error(e: &VfsError) -> CallError {
         VfsError::NotADirectory(_) => ErrorCode::NotADirectory,
         VfsError::IsADirectory(_) => ErrorCode::IsADirectory,
         VfsError::InvalidPath(_) => ErrorCode::Invalid,
+        VfsError::AlreadyExists(_) => ErrorCode::AlreadyExists,
+        VfsError::NotEmpty(_) => ErrorCode::NotEmpty,
+        VfsError::NameTooLong(_) => ErrorCode::NameTooLong,
+        VfsError::NoSpace(_) => ErrorCode::NoSpace,
     };
     CallError::new(code, e.to_string())
 }
 
-/// Answer one call against `vfs`.
+/// Answer one call against `vfs`. `body` is the data for [`Call::WriteFile`].
 ///
 /// # Errors
 ///
-/// The [`CallError`] the guest sees (missing files, unresolvable modules, TS syntax errors).
-pub fn serve(vfs: &Vfs, call: Call) -> Result<(Reply, Vec<u8>), CallError> {
+/// The [`CallError`] the guest sees (missing files, a full filesystem, unresolvable modules, TS
+/// syntax errors).
+pub fn serve(vfs: &mut Vfs, call: Call, body: &[u8]) -> Result<(Reply, Vec<u8>), CallError> {
+    let done = |r: Result<(), VfsError>| {
+        r.map(|()| (Reply::Done {}, Vec::new()))
+            .map_err(|e| vfs_error(&e))
+    };
+    match call {
+        Call::WriteFile { path, mode } => done(match mode {
+            WriteMode::Truncate => vfs.write(&path, body.to_vec()),
+            WriteMode::Append => vfs.append(&path, body),
+            WriteMode::CreateNew => vfs.create_new(&path, body.to_vec()),
+        }),
+        Call::Mkdir {
+            path,
+            recursive: true,
+        } => done(vfs.create_dir_all(&path)),
+        Call::Mkdir {
+            path,
+            recursive: false,
+        } => done(vfs.create_dir(&path)),
+        Call::Unlink { path } => done(vfs.remove_file(&path)),
+        Call::Rmdir { path } => done(vfs.remove_dir(&path)),
+        Call::RemoveAll { path } => done(vfs.remove_all(&path)),
+        Call::Rename { from, to } => done(vfs.rename(&from, &to)),
+        Call::Truncate { path, len } => done(vfs.truncate(&path, len)),
+        Call::SetTimes { path, mtime_ms } => done(vfs.set_modified(&path, mtime_ms)),
+        call => serve_read(vfs, call),
+    }
+}
+
+/// The calls that only read.
+fn serve_read(vfs: &Vfs, call: Call) -> Result<(Reply, Vec<u8>), CallError> {
     match call {
         Call::Stat { path } => {
             let meta = vfs.metadata(&path).map_err(|e| vfs_error(&e))?;
@@ -43,6 +83,7 @@ pub fn serve(vfs: &Vfs, call: Call) -> Result<(Reply, Vec<u8>), CallError> {
                 Reply::Stat {
                     file_kind,
                     size: meta.len,
+                    mtime_ms: meta.modified_ms,
                 },
                 Vec::new(),
             ))
@@ -66,21 +107,56 @@ pub fn serve(vfs: &Vfs, call: Call) -> Result<(Reply, Vec<u8>), CallError> {
             specifier,
             referrer,
             mode,
-        } => resolve(vfs, &specifier, &referrer, mode)
+        } => contained(|| resolve(vfs, &specifier, &referrer, mode))
             .map(|path| (Reply::Resolved { path }, Vec::new())),
-        Call::LoadModule { path } => load_module(vfs, &path),
+        Call::LoadModule { path } => contained(|| load_module(vfs, &path)),
+        Call::WriteFile { .. }
+        | Call::Mkdir { .. }
+        | Call::Unlink { .. }
+        | Call::Rmdir { .. }
+        | Call::RemoveAll { .. }
+        | Call::Rename { .. }
+        | Call::Truncate { .. }
+        | Call::SetTimes { .. } => Err(CallError::new(ErrorCode::Invalid, "not a read")),
     }
 }
 
-/// [`HostCalls`] served in-process from a VFS (engine tests, and the host's own use).
+/// Run third-party parsing (the resolver, swc) on guest-controlled files. Guests can write any
+/// file, so a panic in those crates must become an error for the guest, not take the host down.
+fn contained<T>(f: impl FnOnce() -> Result<T, CallError>) -> Result<T, CallError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| {
+        Err(CallError::new(
+            ErrorCode::Module,
+            "internal error while resolving or loading a module",
+        ))
+    })
+}
+
+/// [`HostCalls`] served in-process from a VFS (engine tests, and the host's own use). Clones share
+/// the filesystem, so a caller can keep one to see what the guest wrote.
 #[derive(Clone, Debug, Default)]
 pub struct VfsCalls {
-    pub vfs: Vfs,
+    vfs: Rc<RefCell<Vfs>>,
+}
+
+impl VfsCalls {
+    #[must_use]
+    pub fn new(vfs: Vfs) -> Self {
+        Self {
+            vfs: Rc::new(RefCell::new(vfs)),
+        }
+    }
+
+    /// A snapshot of the filesystem, including the guest's writes.
+    #[must_use]
+    pub fn vfs(&self) -> Vfs {
+        self.vfs.borrow().clone()
+    }
 }
 
 impl HostCalls for VfsCalls {
-    fn call(&self, call: Call) -> Result<(Reply, Vec<u8>), CallError> {
-        serve(&self.vfs, call)
+    fn call(&self, call: Call, body: &[u8]) -> Result<(Reply, Vec<u8>), CallError> {
+        serve(&mut self.vfs.borrow_mut(), call, body)
     }
 }
 
@@ -426,38 +502,141 @@ mod tests {
 
     #[test]
     fn serves_vfs_reads() {
-        let vfs = vfs_with(&[("/d/f.txt", "hi")]);
+        let mut vfs = vfs_with(&[("/d/f.txt", "hi")]);
+        let vfs = &mut vfs;
+        let serve = |vfs: &mut Vfs, call| serve(vfs, call, &[]);
         let (reply, body) = serve(
-            &vfs,
+            vfs,
             Call::ReadFile {
                 path: "/d/f.txt".into(),
             },
         )
         .unwrap();
         assert_eq!((reply, body), (Reply::File {}, b"hi".to_vec()));
-        let (reply, body) = serve(&vfs, Call::ReadDir { path: "/d".into() }).unwrap();
+        let (reply, body) = serve(vfs, Call::ReadDir { path: "/d".into() }).unwrap();
         assert_eq!(reply, Reply::Dir {});
         assert_eq!(
             trapezium_ipc::decode_dir(&body),
             vec![(FileKind::File, "f.txt".into())]
         );
-        let (reply, _) = serve(&vfs, Call::Stat { path: "/d".into() }).unwrap();
+        let (reply, _) = serve(vfs, Call::Stat { path: "/d".into() }).unwrap();
         assert_eq!(
             reply,
             Reply::Stat {
                 file_kind: FileKind::Dir,
-                size: 0
+                size: 0,
+                mtime_ms: trapezium_vfs::DEFAULT_TIME_MS
             }
         );
         let err = serve(
-            &vfs,
+            vfs,
             Call::ReadFile {
                 path: "/nope".into(),
             },
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound);
-        let err = serve(&vfs, Call::ReadFile { path: "/d".into() }).unwrap_err();
+        let err = serve(vfs, Call::ReadFile { path: "/d".into() }).unwrap_err();
         assert_eq!(err.code, ErrorCode::IsADirectory);
+    }
+
+    #[test]
+    fn serves_vfs_writes() {
+        let calls = VfsCalls::new(vfs_with(&[("/w/a.txt", "a")]));
+        let ok = |call, body: &[u8]| {
+            assert_eq!(
+                calls.call(call, body).unwrap(),
+                (Reply::Done {}, Vec::new())
+            );
+        };
+        let write = |path: &str, mode| Call::WriteFile {
+            path: path.into(),
+            mode,
+        };
+        ok(write("/w/a.txt", WriteMode::Append), b"b");
+        ok(write("/w/n.txt", WriteMode::CreateNew), b"new");
+        ok(
+            Call::Mkdir {
+                path: "/w/x/y".into(),
+                recursive: true,
+            },
+            b"",
+        );
+        ok(
+            Call::Rename {
+                from: "/w/n.txt".into(),
+                to: "/w/x/y/m.txt".into(),
+            },
+            b"",
+        );
+        ok(
+            Call::Truncate {
+                path: "/w/x/y/m.txt".into(),
+                len: 1,
+            },
+            b"",
+        );
+        let vfs = calls.vfs();
+        assert_eq!(&*vfs.read("/w/a.txt").unwrap(), b"ab");
+        assert_eq!(&*vfs.read("/w/x/y/m.txt").unwrap(), b"n");
+        let code = |call| calls.call(call, b"").unwrap_err().code;
+        assert_eq!(
+            code(write("/w/a.txt", WriteMode::CreateNew)),
+            ErrorCode::AlreadyExists
+        );
+        assert_eq!(
+            code(Call::Mkdir {
+                path: "/w/x".into(),
+                recursive: false
+            }),
+            ErrorCode::AlreadyExists
+        );
+        assert_eq!(
+            code(Call::Rmdir {
+                path: "/w/x".into()
+            }),
+            ErrorCode::NotEmpty
+        );
+        assert_eq!(
+            code(Call::Unlink {
+                path: "/w/x".into()
+            }),
+            ErrorCode::IsADirectory
+        );
+        ok(
+            Call::Unlink {
+                path: "/w/x/y/m.txt".into(),
+            },
+            b"",
+        );
+        ok(
+            Call::Rmdir {
+                path: "/w/x/y".into(),
+            },
+            b"",
+        );
+        ok(Call::RemoveAll { path: "/w".into() }, b"");
+        assert!(!calls.vfs().exists("/w"));
+        assert_eq!(
+            code(write(&format!("/{}", "n".repeat(300)), WriteMode::Truncate)),
+            ErrorCode::NameTooLong
+        );
+    }
+
+    #[test]
+    fn writes_respect_the_limits() {
+        let mut vfs = Vfs::with_limits(trapezium_vfs::Limits {
+            max_bytes: 4,
+            max_files: 10,
+        });
+        vfs.create_dir("/w").unwrap();
+        let calls = VfsCalls::new(vfs);
+        let call = Call::WriteFile {
+            path: "/w/big".into(),
+            mode: WriteMode::Truncate,
+        };
+        let err = calls.call(call, b"12345").unwrap_err();
+        assert_eq!(err.code, ErrorCode::NoSpace);
+        assert!(!calls.vfs().exists("/w/big"));
     }
 }

@@ -20,4 +20,4 @@ outputs:
     width: 128
     height: 96
 expect:
-  gap: [guest-writes, pyodide-packages]
+  gap: [pyodide-packages]

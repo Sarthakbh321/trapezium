@@ -19,4 +19,4 @@ outputs:
     text: ["Latency (ms)", "Plotly.newPlot"]
 # node:module (createRequire) is not in the spike's Node layer.
 expect:
-  gap: [guest-writes, node-builtins]
+  gap: [node-builtins]

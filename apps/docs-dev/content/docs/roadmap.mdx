@@ -26,7 +26,7 @@ description: Phases, each gated by the tests that prove its requirements.
 | Testkit: fake clock | Done |
 | Testkit: hermetic fixture registry (npm + PyPI, hash-pinned, checked against real npm, pip and uv) | Done |
 | Coverage gates (Rust, Node, Python ≥ 90% lines) | Done |
-| Fuzzing: `resolve_config` target, stable replay test, deterministic PR job | Done |
+| Fuzzing: `resolve_config` target, stable replay test, deterministic PR job | Done (`host_calls` added in phase 2) |
 | Supply-chain CI job (gitleaks, cargo-deny, pnpm audit, pip-audit, zizmor) | Done |
 
 ## Phase 1 status
@@ -48,6 +48,12 @@ description: Phases, each gated by the tests that prove its requirements.
 | Pyodide imports from the VFS (read-only Emscripten filesystem) | Done. `rich tabulate python-dateutil` from PyPI |
 | Size measurement (`pnpm size`, CI gate at 60 MB compressed) | Done: base 25.8 / 23.6 MB compressed, 67.7 / 60.7 MB installed (Linux x86_64 / macOS arm64) |
 | [Workload corpus](#workload-corpus) seeded (`tests/workloads`, validated by `cargo test`) | Done: 64 workloads. Most wait on guest writes (31), the shell (13) and Pyodide packages through the installer (12) |
+
+## Phase 2 status
+
+| Item | Status |
+|---|---|
+| Guest writes ([ADR 0010](/docs/decisions/0010-guest-writes)): VFS write operations with limits and modification times, IPC protocol 3, Node `fs` writes, writable Pyodide mounts (`/workspace`, `/tmp`) | Done. 10 workloads moved to `supported` (19 of 64). `host_calls` fuzz target |
 
 ## Node API layer
 
@@ -109,7 +115,7 @@ scheduled job later.
 
 | Phase | Work |
 |---|---|
-| 1 (done) | Seed the corpus as a requirements list for phase 2: 64 workloads, 9 `supported` (each run through the worker), 45 `gap`, 10 `unsupported` |
+| 1 (done) | Seed the corpus as a requirements list for phase 2: 64 workloads, 9 `supported` (each run through the worker), 45 `gap`, 10 `unsupported`. After guest writes: 19 / 35 / 10 |
 | 2 | Runner, gate and support matrix. The Python- and JS-only workloads can run through the worker earlier |
 | 3–4 | The corpus runs on macOS and Windows too |
 

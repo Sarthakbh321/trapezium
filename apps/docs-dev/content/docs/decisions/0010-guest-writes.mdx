@@ -1,0 +1,43 @@
+---
+title: "0010: Guest writes are host calls; open files are buffered in the worker"
+description: Guest file changes go to the host's VFS through host calls, checked against the sandbox's limits there; an open file is buffered in the worker and written back when it closes.
+---
+
+**Status:** Accepted · 2026-12-10
+
+## Decision
+Guests write to the VFS the way they read it ([ADR 0009](/docs/decisions/0009-host-side-modules-and-installs)):
+through host calls answered by `trapezium_core::calls::serve`. IPC protocol 3 adds `WriteFile`
+(truncate, append or create-new; the bytes travel in the frame body), `Mkdir`, `Unlink`, `Rmdir`,
+`RemoveAll`, `Rename`, `Truncate` and `SetTimes`.
+
+- **Limits on the host:** the VFS checks `fs.max_bytes` and `fs.max_files` before every change and
+  refuses with `NoSpace` (`ENOSPC` in the guest), leaving the tree unchanged. Paths are limited to
+  4096 bytes and names to 255 (`ENAMETOOLONG`).
+- **POSIX semantics** for the operations agents rely on: `rename` moves whole trees and replaces a
+  file or an empty directory, `rmdir` refuses non-empty directories, create-new fails with `EEXIST`.
+- **Modification times** are stamped by the host from the worker's `Clock` (`SystemClock`, or a
+  fixed clock in deterministic mode and tests). A VFS without a clock uses 2000-01-01, so it stays
+  deterministic and zip writers (which refuse pre-1980 times) still work.
+- **Write-back buffering:** Node file descriptors and Pyodide's open files are buffered in the worker
+  and written to the host as a whole file on `close` or `fsync`. Nothing stays cached after the last
+  close, so the next open sees changes made by the other runtime or by the host.
+- **Mounts:** Pyodide mounts `/workspace` and `/tmp` writable, and site-packages read-only.
+- **Containment:** the host parses guest-written files (module resolution, TypeScript stripping), so
+  those calls catch panics and return an error instead of taking the host process down.
+
+## Alternatives
+- **Write-through** (every `write()` is a host call): exact `ENOSPC` per write, but Python writes in
+  8 KiB chunks and each append copies the file on the host, so large outputs become quadratic.
+- **A VFS copy in the worker, synced back:** the worker would hold sandbox state, and two runtimes
+  in one sandbox could see different trees.
+- **Emscripten's MEMFS for Python, copied out after each run:** files written by Python would be
+  invisible to JS and to the host until the run ends.
+
+## Consequences
+- A full filesystem is reported when the file is closed or flushed (as on NFS), not by each
+  `write()`. Code that closes its files (`with open(...)`, `closeSync`) sees `ENOSPC`; a file only
+  closed by the garbage collector loses the error.
+- A large open file costs worker memory until it's closed, on top of the host's copy.
+- The VFS and `calls.rs` are now guest-writable attack surface: the `host_calls` fuzz target checks
+  limits, read-back and counter consistency on arbitrary call sequences.

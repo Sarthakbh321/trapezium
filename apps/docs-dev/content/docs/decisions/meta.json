@@ -10,6 +10,7 @@
     "0006-deterministic-testing",
     "0007-test-fixtures-and-fuzzing",
     "0008-policy-hooks-and-events",
-    "0009-host-side-modules-and-installs"
+    "0009-host-side-modules-and-installs",
+    "0010-guest-writes"
   ]
 }

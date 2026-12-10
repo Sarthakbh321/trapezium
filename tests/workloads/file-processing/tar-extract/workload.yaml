@@ -18,5 +18,4 @@ steps:
       print(len(errors), "errors")
     stdout:
       contains: ["3 errors"]
-expect:
-  gap: [guest-writes]
+expect: supported

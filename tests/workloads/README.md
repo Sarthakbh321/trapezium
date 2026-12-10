@@ -62,7 +62,6 @@ checked by reading them back (page counts, cell values, extracted text), never b
 
 | Gap                 | Missing                                                                                                                                 | Planned                 |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `guest-writes`      | Guests can only read the VFS                                                                                                            | Phase 2, first item     |
 | `shell`             | The built-in shell (and `pip`/`npm` from it)                                                                                            | Phase 2                 |
 | `package-bins`      | Running a package's `bin` (`npx tsc`, `npm test`)                                                                                       | Phase 2, with the shell |
 | `child-process`     | `child_process` / `subprocess` routed to the in-process shell                                                                           | Phase 2, with the shell |

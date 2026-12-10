@@ -19,5 +19,6 @@ outputs:
     kind: xlsx
     sheets: [Scores]
     cells: { "Scores!A1": name, "Scores!B3": 78 }
+# SheetJS's Node build requires node:stream.
 expect:
-  gap: [guest-writes]
+  gap: [node-builtins]

@@ -19,4 +19,4 @@ steps:
       equals: |
         status 1
 expect:
-  gap: [shell, guest-writes]
+  gap: [shell]

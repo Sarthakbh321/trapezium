@@ -27,4 +27,4 @@ steps:
     stdout:
       contains: ["'gadget': 8", "'gizmo': 2", "'widget': 39"]
 expect:
-  gap: [guest-writes, pyodide-packages]
+  gap: [pyodide-packages]

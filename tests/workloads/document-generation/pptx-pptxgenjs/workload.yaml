@@ -20,4 +20,4 @@ outputs:
     charts: 1
     text: ["Weekly metrics"]
 expect:
-  gap: [guest-writes, node-builtins]
+  gap: [node-builtins]

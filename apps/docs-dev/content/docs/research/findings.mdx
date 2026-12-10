@@ -82,12 +82,14 @@ See [ADR 0009](/docs/decisions/0009-host-side-modules-and-installs).
 | `npm install zod lodash date-fns`: zod 4.6.7, lodash 4.18.1, date-fns 4.4.0, no dependencies, 18.5 MB unpacked into the VFS | **Confirmed** | A TS file importing all three runs in the worker (`crates/worker/tests/packages.rs`) |
 | `rich tabulate python-dateutil` from PyPI: 7 pure-Python wheels (adds markdown-it-py, mdurl, pygments, tzdata). python-dateutil 4.0 no longer needs `six` | **Confirmed** | Imported by Pyodide from the VFS via a read-only Emscripten filesystem |
 | Pyodide and Emscripten detect Node from `globalThis.process` (with `versions.node`) and take the Node code paths (`node:fs/promises`) | **Confirmed** | The engine's `bootPyodide()` hides `process` while Pyodide loads, like the `WorkerGlobalScope` trick |
-| Emscripten checks mode bits before calling a filesystem's `open`: writing to the read-only mount fails with `EACCES`, not `EROFS` | **Confirmed** | Expected until guest writes land |
+| Emscripten checks mode bits before calling a filesystem's `open`: writing to a read-only mount fails with `EACCES`, not `EROFS` | **Confirmed** | site-packages is mounted read-only; `/workspace` and `/tmp` are writable ([ADR 0010](/docs/decisions/0010-guest-writes)) |
+| Zip writers (`zipfile`, so openpyxl and XlsxWriter) refuse files dated before 1980 | **Confirmed** (workload corpus) | The VFS stores modification times; without a clock it uses 2000-01-01 |
+| Emscripten keeps looked-up nodes in its own table and calls the backend's `rename(old, dir, name)` without updating paths | **Confirmed** | The Pyodide VFS mount computes paths from the node tree, as NODEFS does |
 | Pyodide's Python reports WASI errno numbers (`EACCES` = 2), not Linux ones | **Confirmed** | Compare errno by name in tests |
 | deno_core's `compileFunction` compiles a CommonJS wrapper with a proper script origin | **Confirmed** | `require` doesn't need `eval` or `new Function` |
 | ESM importing CommonJS gets `module.exports` as the default export only. Node also offers named exports (via cjs-module-lexer) | **Gap** | `import { x } from "cjs-pkg"` fails until a lexer lands (phase 2) |
 | `require()` of an ES module isn't supported (Node 22+ supports it synchronously) | **Gap** | `ERR_REQUIRE_ESM`. Phase 2 |
-| No `URL`, streams, events or `crypto` module yet | **Gap** | The workload corpus will rank which built-ins to add next |
+| No `URL`, streams, events or `crypto` module yet | **Gap** | The workload corpus ranks them: `stream`/`events`/`zlib` block SheetJS, ExcelJS and PptxGenJS; `module` blocks `createRequire` |
 
 ## Startup measurements
 

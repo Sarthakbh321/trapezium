@@ -57,13 +57,13 @@ impl IpcHost {
 }
 
 impl HostCalls for IpcHost {
-    fn call(&self, call: Call) -> Result<(Reply, Vec<u8>), CallError> {
+    fn call(&self, call: Call, body: &[u8]) -> Result<(Reply, Vec<u8>), CallError> {
         let id = self.next_id();
         let mut ch = self.channel.borrow_mut();
         let broken = |e: &dyn std::fmt::Display| {
             CallError::new(ErrorCode::Invalid, format!("host channel: {e}"))
         };
-        ch.send(&WorkerMsg::Call { id, call }, &[])
+        ch.send(&WorkerMsg::Call { id, call }, body)
             .map_err(|e| broken(&e))?;
         match ch.recv() {
             Ok(Frame {

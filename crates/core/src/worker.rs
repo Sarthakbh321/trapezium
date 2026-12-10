@@ -7,6 +7,7 @@
 use std::io::{BufReader, BufWriter};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use trapezium_ipc::{
@@ -16,6 +17,7 @@ use trapezium_vfs::Vfs;
 
 use crate::assets::{AssetSource, Assets};
 use crate::calls;
+use crate::clock::Clock;
 
 /// How long a worker gets to exit after `Shutdown` before it's killed.
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(100);
@@ -27,10 +29,14 @@ pub struct WorkerOptions {
     pub program: PathBuf,
     /// Assets the worker may request.
     pub assets: Assets,
-    /// The guest's filesystem. The worker reads it through host calls; it never holds it.
+    /// The guest's filesystem, with its limits. The worker reads and writes it through host calls;
+    /// it never holds it.
     pub vfs: Vfs,
     /// Refuse to run guest code unless the worker is locked down (`isolation.minimum = "locked"`).
     pub require_lockdown: bool,
+    /// Stamps the modification times of guest writes ([`SystemClock`](crate::clock::SystemClock),
+    /// or a fixed clock in deterministic mode and tests).
+    pub clock: Arc<dyn Clock>,
 }
 
 /// Errors from a worker.
@@ -70,6 +76,7 @@ pub struct Worker {
     rx: BufReader<ChildStdout>,
     assets: Assets,
     vfs: Vfs,
+    clock: Arc<dyn Clock>,
     lockdown: LockdownReport,
     next_id: u64,
 }
@@ -111,6 +118,7 @@ impl Worker {
             rx: BufReader::new(stdout),
             assets: options.assets,
             vfs: options.vfs,
+            clock: options.clock,
             lockdown: LockdownReport::default(),
             next_id: 0,
         };
@@ -139,7 +147,7 @@ impl Worker {
         &self.lockdown
     }
 
-    /// The guest's filesystem.
+    /// The guest's filesystem, including what guest code wrote.
     #[must_use]
     pub fn vfs(&self) -> &Vfs {
         &self.vfs
@@ -189,7 +197,8 @@ impl Worker {
     fn run(&mut self, id: u64, msg: &HostMsg, body: &[u8]) -> Result<EvalOutcome, WorkerError> {
         write_frame(&mut self.tx, msg, body)?;
         loop {
-            match self.recv()?.msg {
+            let frame = self.recv()?;
+            match frame.msg {
                 WorkerMsg::AssetRequest { id: req, path } => {
                     let found = self.assets.read(&path);
                     let reply = HostMsg::Asset {
@@ -199,7 +208,8 @@ impl Worker {
                     write_frame(&mut self.tx, &reply, found.as_deref().unwrap_or_default())?;
                 }
                 WorkerMsg::Call { id: req, call } => {
-                    let (result, body) = match calls::serve(&self.vfs, call) {
+                    self.vfs.set_now(epoch_ms(self.clock.wall()));
+                    let (result, body) = match calls::serve(&mut self.vfs, call, &frame.body) {
                         Ok((reply, body)) => (Ok(reply), body),
                         Err(e) => (Err(e), Vec::new()),
                     };
@@ -231,6 +241,12 @@ impl Worker {
             frame => Ok(frame),
         }
     }
+}
+
+/// A wall-clock time in ms since the Unix epoch (0 before it), for VFS modification times.
+fn epoch_ms(t: std::time::SystemTime) -> u64 {
+    t.duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 impl Drop for Worker {

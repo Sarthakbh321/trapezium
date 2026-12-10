@@ -25,4 +25,4 @@ outputs:
     text: ["Quarterly sales report", "east", "100.00", "Appendix: method"]
 # reportlab depends on Pillow, which comes from Pyodide's distribution.
 expect:
-  gap: [guest-writes, pyodide-packages]
+  gap: [pyodide-packages]

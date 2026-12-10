@@ -19,5 +19,4 @@ outputs:
     columns: [name, city, age]
     rows: 2
     text: ['"Paris, FR"', "Zoë"]
-expect:
-  gap: [guest-writes]
+expect: supported
