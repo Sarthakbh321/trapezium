@@ -1,0 +1,38 @@
+---
+title: "0021: The shell's zip and unzip are ours, and write and read real zip archives"
+description: bashkit's zip writes its own BKZIP format that only its unzip reads. The shell registers its own zip and unzip over the zip crate, with Info-ZIP's options and messages; extraction keeps every entry inside the destination and caps each entry's size.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+Agents zip results to hand them over (`zip -r report.zip out/`) and unzip what they're given.
+bashkit's `zip` writes a format of its own (`BKZIP`), which its `unzip` reads back and nothing else
+can: three workloads produced archives Python's `zipfile` rejected, or read as the last file inside.
+It also lacks common options (`-q`). Unzipping is where archives attack: entries named `../x` or
+`/x` (zip slip), and small archives that inflate hugely (zip bombs).
+
+## Decision
+- **Our own commands.** The shell registers `zip` and `unzip` (which bashkit's registry lets
+  override its own) over the `zip` crate, as the installer already uses for wheels. They read and
+  write through the shell's filesystem, so every access is a host call checked like a guest's.
+- **Info-ZIP's behaviour.** `zip -r -q -j -0…-9`, adding `.zip` to a name without an extension,
+  directory entries, updating an existing archive, storing what deflating wouldn't shrink, and
+  "adding: x (deflated N%)". `unzip -l -o -n -q -j -p -d` and member names, with `unzip -l`'s
+  listing format. Stored and deflated entries; others and encrypted entries are skipped with a
+  message.
+- **Extraction stays inside.** An entry with a `..` component, an absolute name or a backslash is
+  skipped with a warning (exit 1), never written. Each entry is read with a 512 MiB cap (the
+  declared size can lie), so an archive can't exhaust memory before the VFS quota
+  (`fs.max_bytes`) is even reached.
+
+## Alternatives
+- **Fix bashkit's commands upstream.** Worth offering, but the format is part of its design, and
+  the sandbox needs the safety rules regardless.
+- **`zip`/`unzip` as host commands in the worker.** The same code with an IPC round trip per
+  command and no gain: the shell's filesystem is already checked by the host.
+
+## Consequences
+- Archives made in the sandbox open everywhere, and real archives extract in it.
+- The zip-slip and size rules are covered by the shell's tests; the escape suite should add
+  archive cases (symlink entries, very many entries).

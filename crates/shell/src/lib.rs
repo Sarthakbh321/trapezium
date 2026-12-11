@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+mod archive;
 mod fs;
 
 use std::collections::HashMap;
@@ -367,6 +368,9 @@ impl Session {
         }
         let bash = builder.build();
         let cancel = bash.cancellation_token();
+        // Real zip archives in place of bashkit's own format.
+        registry.insert("zip".to_owned(), Arc::new(archive::Zip));
+        registry.insert("unzip".to_owned(), Arc::new(archive::Unzip));
         for name in &options.commands {
             registry.insert(
                 name.clone(),

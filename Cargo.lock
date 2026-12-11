@@ -3568,12 +3568,14 @@ name = "trapezium-shell"
 version = "0.0.0"
 dependencies = [
  "bashkit",
+ "flate2",
  "pretty_assertions",
  "thiserror 2.0.21",
  "tokio",
  "trapezium-core",
  "trapezium-ipc",
  "trapezium-vfs",
+ "zip",
 ]
 
 [[package]]

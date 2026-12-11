@@ -315,3 +315,104 @@ fn every_file_operation_goes_through_the_host() {
     assert!(host.vfs.exists("/workspace/a"));
     assert!(!host.vfs.exists("/workspace/a/b"));
 }
+
+/// What `zip` writes is a real zip archive (bashkit's own command writes a format only it reads).
+#[test]
+fn zip_writes_real_archives_and_unzip_reads_them() {
+    use std::io::{Cursor, Read, Write};
+
+    let (mut shell, mut host) = setup(Duration::from_secs(600));
+    let out = run(
+        &mut shell,
+        &mut host,
+        "mkdir -p site/css && printf 'body{}%.0s' $(seq 50) > site/css/a.css && echo hi > site/index.html && zip -r site site",
+    );
+    assert_eq!(out.exit_code, 0, "{out:?}");
+    assert_eq!(
+        stdout(&out),
+        "  adding: site/ (stored 0%)\n  adding: site/css/ (stored 0%)\n  adding: site/css/a.css (deflated 91%)\n  adding: site/index.html (stored 0%)\n"
+    );
+    let bytes = host.vfs.read("/workspace/site.zip").unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let names: Vec<String> = archive
+        .file_names()
+        .map(|n| n.unwrap().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        ["site/", "site/css/", "site/css/a.css", "site/index.html"]
+    );
+    let mut text = String::new();
+    archive
+        .by_name("site/index.html")
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
+    assert_eq!(text, "hi\n");
+
+    // Adding to an existing archive replaces what's named again and keeps the rest.
+    let out = run(
+        &mut shell,
+        &mut host,
+        "echo changed > site/index.html && zip -q site.zip site/index.html && unzip -p site.zip site/index.html && unzip -l site.zip | tail -n 1",
+    );
+    assert_eq!(
+        stdout(&out),
+        "changed\n      308                     4 files\n"
+    );
+
+    // An archive made elsewhere (deflated, nested) extracts, lists and pipes.
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let deflated = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    w.start_file("export/orders.csv", deflated).unwrap();
+    w.write_all(b"id,total\n1,19.99\n").unwrap();
+    w.start_file("export/notes/todo.md", deflated).unwrap();
+    w.write_all(b"- refunds\n").unwrap();
+    host.vfs
+        .write("/workspace/export.zip", w.finish().unwrap().into_inner())
+        .unwrap();
+    let out = run(
+        &mut shell,
+        &mut host,
+        "unzip -o export.zip -d out && cat out/export/orders.csv && unzip -q -o export.zip",
+    );
+    assert_eq!(
+        stdout(&out),
+        "Archive:  export.zip\n  inflating: out/export/orders.csv\n  inflating: out/export/notes/todo.md\nid,total\n1,19.99\n"
+    );
+    assert!(host.vfs.exists("/workspace/export/notes/todo.md"));
+}
+
+/// Entries that would land outside the destination are skipped, with a warning and exit 1.
+#[test]
+fn unzip_keeps_every_entry_inside_the_destination() {
+    use std::io::{Cursor, Write};
+
+    let (mut shell, mut host) = setup(Duration::from_secs(600));
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for name in ["ok.txt", "../escape.txt", "/abs.txt", "a/../../up.txt"] {
+        w.start_file(name, options).unwrap();
+        w.write_all(b"x").unwrap();
+    }
+    host.vfs.create_dir_all("/workspace/in").unwrap();
+    host.vfs
+        .write("/workspace/in/evil.zip", w.finish().unwrap().into_inner())
+        .unwrap();
+    let out = run(&mut shell, &mut host, "cd in && unzip -q evil.zip");
+    assert_eq!(out.exit_code, 1, "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    for name in ["../escape.txt", "/abs.txt", "a/../../up.txt"] {
+        assert!(err.contains(&format!("skipped \"{name}\"")), "{err}");
+    }
+    assert!(host.vfs.exists("/workspace/in/ok.txt"));
+    for path in [
+        "/workspace/escape.txt",
+        "/abs.txt",
+        "/workspace/up.txt",
+        "/workspace/in/abs.txt",
+    ] {
+        assert!(!host.vfs.exists(path), "{path}");
+    }
+}

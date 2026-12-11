@@ -37,7 +37,7 @@ steps:
       contains: ["['ada.docx', 'grace.docx', 'katherine.docx']"]
   - sh: zip -r letters.zip letters >/dev/null && unzip -l letters.zip | tail -n 1
     stdout:
-      contains: ["3 file(s)"]
+      contains: ["4 files"]
 outputs:
   - path: letters/grace.docx
     kind: docx
@@ -45,6 +45,4 @@ outputs:
   - path: letters.zip
     kind: zip
     entries: [letters/ada.docx, letters/grace.docx, letters/katherine.docx]
-# bashkit's zip writes its own archive format (BKZIP), which only its unzip reads.
-expect:
-  gap: [shell-commands]
+expect: supported

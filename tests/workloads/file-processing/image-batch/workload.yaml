@@ -34,7 +34,7 @@ steps:
       sheet.save("contact_sheet.png")
   - sh: zip -r thumbs.zip thumbs contact_sheet.png >/dev/null && unzip -l thumbs.zip | tail -n 1
     stdout:
-      contains: ["4 file(s)"]
+      contains: ["5 files"]
 outputs:
   - path: contact_sheet.png
     kind: png
@@ -43,6 +43,4 @@ outputs:
   - path: thumbs.zip
     kind: zip
     entries: [thumbs/beach.jpg, thumbs/city.jpg, thumbs/forest.jpg, contact_sheet.png]
-# bashkit's zip writes its own archive format (BKZIP), which only its unzip reads.
-expect:
-  gap: [shell-commands]
+expect: supported

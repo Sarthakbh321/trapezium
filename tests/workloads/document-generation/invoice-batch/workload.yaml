@@ -58,7 +58,7 @@ steps:
               w.writerow([o["number"], o["customer"], o["email"], f"{total:.2f}", f"invoices/{o['number']}.pdf"])
   - sh: zip -r invoices.zip invoices emails >/dev/null && unzip -l invoices.zip | tail -n 1 && cat emails/INV-1003.txt
     stdout:
-      contains: ["6 file(s)", "Dear Initech", "for 240.00 EUR"]
+      contains: ["8 files", "Dear Initech", "for 240.00 EUR"]
 outputs:
   - path: invoices/INV-1001.pdf
     kind: pdf
@@ -71,6 +71,4 @@ outputs:
   - path: invoices.zip
     kind: zip
     entries: [invoices/INV-1001.pdf, invoices/INV-1003.pdf, emails/INV-1002.txt]
-# bashkit's zip writes its own archive format (BKZIP), which only its unzip reads.
-expect:
-  gap: [shell-commands]
+expect: supported

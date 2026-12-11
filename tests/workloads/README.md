@@ -87,7 +87,7 @@ responses, is reported as _blocked_ until the API can drive it. On hosts without
 | `wasi`              | WebAssembly commands through `node:wasi` (TypeScript 7.1's `tsc.wasm` in place of its native `tsc`)            | After TypeScript 7.1    |
 | `network`           | Guest `fetch`/`requests` through the host allowlist                                                            | Phase 2 policy          |
 | `snapshots`         | Snapshot and restore of a sandbox                                                                              | Phase 2                 |
-| `shell-commands`    | Commands bashkit lacks or gets wrong (`zcat`, `zip -q`; `zip` writes its own format, not a zip)                | With the shell          |
+| `shell-commands`    | Commands bashkit lacks that agents use (`zcat`)                                                                | With the shell          |
 | `npm-cli`           | npm commands beyond install/run/test/start/exec (`npm init -y`, `npm pkg set`)                                 | Phase 2                 |
 | `python-bins`       | A pip package's own command (`pyflakes`, `black`) on `PATH`; `python -m` works                                 | Phase 2                 |
 | `git`               | `git` in scripts (bashkit has it behind a feature)                                                             | Phase 2                 |
