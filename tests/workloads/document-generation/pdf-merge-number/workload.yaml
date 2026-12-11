@@ -1,0 +1,51 @@
+description: Merge three PDFs with pypdf, stamp "Page n of N" on every page with a reportlab overlay and check the text
+tags: [python, pypdf, reportlab, pdf, pipeline]
+packages:
+  pypi: [pypdf, reportlab]
+files:
+  cover.pdf: { fixture: files/cover.pdf }
+  body.pdf: { fixture: files/body.pdf }
+  appendix.pdf: { fixture: files/appendix.pdf }
+steps:
+  - python: |
+      from pypdf import PdfWriter
+
+      merged = PdfWriter()
+      for name in ["cover.pdf", "body.pdf", "appendix.pdf"]:
+          merged.append(name)
+      merged.add_metadata({"/Title": "Board pack"})
+      merged.write("merged.pdf")
+      print(len(merged.pages), "pages")
+    stdout:
+      contains: ["4 pages"]
+  - python: |
+      import io
+
+      from pypdf import PdfReader, PdfWriter
+      from reportlab.pdfgen import canvas
+
+      writer = PdfWriter(clone_from="merged.pdf")
+      n = len(writer.pages)
+      for i, page in enumerate(writer.pages, start=1):
+          w, h = float(page.mediabox.width), float(page.mediabox.height)
+          buf = io.BytesIO()
+          c = canvas.Canvas(buf, pagesize=(w, h))
+          c.setFont("Helvetica", 9)
+          c.drawRightString(w - 36, 24, f"Page {i} of {n}")
+          c.save()
+          page.merge_page(PdfReader(buf).pages[0])
+      writer.write("board_pack.pdf")
+  - python: |
+      from pypdf import PdfReader
+
+      pages = PdfReader("board_pack.pdf").pages
+      print([("Page %d of 4" % (i + 1)) in p.extract_text() for i, p in enumerate(pages)])
+      print(pages[2].extract_text().splitlines()[0])
+    stdout:
+      contains: ["[True, True, True, True]", "Results"]
+outputs:
+  - path: board_pack.pdf
+    kind: pdf
+    pages: 4
+    text: ["Board pack 2026", "Results", "Appendix A", "Page 4 of 4"]
+expect: supported

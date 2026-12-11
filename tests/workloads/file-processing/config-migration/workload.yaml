@@ -1,0 +1,64 @@
+description: Migrate a YAML service config to TOML via JSON with yq and Python, and validate it against a JSON Schema with ajv
+tags: [shell, yq, jq, python, toml, javascript, npm, ajv, json-schema, cross-runtime]
+packages:
+  pypi: [tomli-w]
+files:
+  package.json: |
+    {"private": true, "type": "module"}
+  config.yaml: |
+    name: storefront
+    region: eu-west-1
+    services:
+      - name: web
+        port: 8080
+        replicas: 3
+      - name: worker
+        port: 9000
+        replicas: 2
+      - name: cron
+        port: 9100
+        replicas: 1
+    features:
+      search: true
+      beta_checkout: false
+  schema.json: |
+    {"type": "object", "required": ["name", "services"],
+     "properties": {
+       "name": {"type": "string"},
+       "services": {"type": "array", "items": {"type": "object", "required": ["name", "port"],
+         "properties": {"name": {"type": "string"}, "port": {"type": "integer", "minimum": 1}, "replicas": {"type": "integer"}}}}}}
+steps:
+  - sh: yq -o=json '.' config.yaml > config.json && jq -r '.services | map("\(.name):\(.port)") | join(" ")' config.json
+    stdout:
+      equals: "web:8080 worker:9000 cron:9100\n"
+  - python: |
+      import json
+      import tomllib
+
+      import tomli_w
+
+      config = json.load(open("config.json"))
+      with open("config.toml", "wb") as f:
+          tomli_w.dump(config, f)
+      with open("config.toml", "rb") as f:
+          print("roundtrip ok:", tomllib.load(f) == config)
+    stdout:
+      contains: ["roundtrip ok: True"]
+  - sh: npm install ajv
+  - js: |
+      import { readFileSync } from "node:fs";
+      import Ajv from "ajv";
+
+      const validate = new Ajv({ allErrors: true }).compile(JSON.parse(readFileSync("schema.json", "utf8")));
+      const config = JSON.parse(readFileSync("config.json", "utf8"));
+      console.log("config valid:", validate(config));
+      config.services[1].port = "9000";
+      validate(config);
+      console.log(validate.errors.map((e) => `${e.instancePath} ${e.message}`).join("; "));
+    stdout:
+      contains: ["config valid: true", "/services/1/port must be integer"]
+outputs:
+  - path: config.toml
+    kind: text
+    text: ['name = "storefront"', "services = [", "port = 9100", "[features]"]
+expect: supported

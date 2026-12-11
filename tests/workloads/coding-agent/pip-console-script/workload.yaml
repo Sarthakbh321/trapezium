@@ -1,0 +1,13 @@
+description: Run a pip package's own command (pyflakes) directly, as its console script, not python -m
+tags: [python, pypi, pyflakes, shell]
+files:
+  app.py: |
+    import sys
+    print("ok")
+steps:
+  - sh: pip install pyflakes
+  - sh: pyflakes app.py; echo "exit $?"
+    stdout:
+      contains: ["'sys' imported but unused", "exit 1"]
+expect:
+  gap: [python-bins]

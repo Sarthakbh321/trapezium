@@ -203,10 +203,15 @@ pub enum Gap {
     Wasi,
     Network,
     Snapshots,
+    ShellCommands,
+    NpmCli,
+    PythonBins,
+    Git,
+    SqliteCli,
 }
 
 impl Gap {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 15] = [
         Self::Shell,
         Self::ShellInstalls,
         Self::PackageBins,
@@ -217,6 +222,11 @@ impl Gap {
         Self::Wasi,
         Self::Network,
         Self::Snapshots,
+        Self::ShellCommands,
+        Self::NpmCli,
+        Self::PythonBins,
+        Self::Git,
+        Self::SqliteCli,
     ];
 
     const fn id(self) -> &'static str {
@@ -231,6 +241,11 @@ impl Gap {
             Self::Wasi => "wasi",
             Self::Network => "network",
             Self::Snapshots => "snapshots",
+            Self::ShellCommands => "shell-commands",
+            Self::NpmCli => "npm-cli",
+            Self::PythonBins => "python-bins",
+            Self::Git => "git",
+            Self::SqliteCli => "sqlite-cli",
         }
     }
 }

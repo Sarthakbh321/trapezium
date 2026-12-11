@@ -1,0 +1,53 @@
+description: Scrape two catalogue pages with fetch and cheerio into CSV, then chart prices by category in Python
+tags: [javascript, npm, cheerio, network, csv, python, pandas, matplotlib, cross-runtime]
+packages:
+  npm: [cheerio]
+  pypi: [pandas, matplotlib]
+files:
+  package.json: |
+    {"private": true, "type": "module"}
+network:
+  - url: https://shop.example.com/catalog?page=1
+    content_type: text/html
+    body: '<ul><li class="p" data-cat="tools"><span class="n">Hammer</span><span class="price">€12.50</span></li><li class="p" data-cat="tools"><span class="n">Saw</span><span class="price">€18.00</span></li><li class="p" data-cat="garden"><span class="n">Rake</span><span class="price">€10.00</span></li></ul><a class="next" href="/catalog?page=2">next</a>'
+  - url: https://shop.example.com/catalog?page=2
+    content_type: text/html
+    body: '<ul><li class="p" data-cat="garden"><span class="n">Hose</span><span class="price">€24.00</span></li><li class="p" data-cat="paint"><span class="n">Brush</span><span class="price">€4.75</span></li></ul>'
+steps:
+  - js: |
+      import { writeFileSync } from "node:fs";
+      import * as cheerio from "cheerio";
+
+      const rows = [["name", "category", "price"]];
+      let url = "https://shop.example.com/catalog?page=1";
+      while (url) {
+        const $ = cheerio.load(await (await fetch(url)).text());
+        $("li.p").each((_, el) => {
+          rows.push([$(el).find(".n").text(), $(el).data("cat"), $(el).find(".price").text().replace("€", "")]);
+        });
+        const next = $("a.next").attr("href");
+        url = next ? new URL(next, url).href : null;
+      }
+      writeFileSync("products.csv", rows.map((r) => r.join(",")).join("\n") + "\n");
+      console.log(rows.length - 1, "products");
+    stdout:
+      contains: ["5 products"]
+  - python: |
+      import matplotlib
+
+      matplotlib.use("Agg")
+      import pandas as pd
+
+      df = pd.read_csv("products.csv")
+      avg = df.groupby("category")["price"].mean().round(2)
+      avg.plot(kind="barh", figsize=(6, 3), title="Average price (EUR)").figure.savefig("prices.png", dpi=100, bbox_inches="tight")
+      print(avg.to_dict())
+    stdout:
+      contains: ["'garden': 17.0", "'tools': 15.25"]
+outputs:
+  - path: products.csv
+    kind: csv
+    columns: [name, category, price]
+    rows: 5
+expect:
+  gap: [network, node-builtins]

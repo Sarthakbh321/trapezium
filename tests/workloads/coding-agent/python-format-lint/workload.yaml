@@ -1,0 +1,32 @@
+description: Format a Python file with black and lint it with pyflakes, fixing what they report
+tags: [python, pypi, black, pyflakes, shell, edit-loop]
+files:
+  report.py: |
+    import os
+    import json
+    def summarize(rows):
+        totals={}
+        for r in rows:
+            totals[r['region']]=totals.get(r['region'],0)+r['amount']
+        return json.dumps(totals,sort_keys=True)
+    print(summarize([{'region':'eu','amount':3},{'region':'us','amount':4}]))
+steps:
+  - sh: pip install black pyflakes
+  - sh: python -m black --check report.py; echo "black exit $?"
+    stdout:
+      contains: ["black exit 1"]
+    stderr:
+      contains: ["would reformat"]
+  - sh: python -m black -q report.py && python -m black --check report.py
+    stderr:
+      contains: ["1 file would be left unchanged"]
+  - sh: python -m pyflakes report.py; echo "pyflakes exit $?"
+    stdout:
+      contains: ["'os' imported but unused", "pyflakes exit 1"]
+  - sh: sed -i '/^import os$/d' report.py && python -m pyflakes report.py; echo "pyflakes exit $?"
+    stdout:
+      equals: "pyflakes exit 0\n"
+  - sh: python report.py
+    stdout:
+      equals: "{\"eu\": 3, \"us\": 4}\n"
+expect: supported

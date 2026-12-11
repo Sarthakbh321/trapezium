@@ -1,0 +1,31 @@
+description: Scaffold a TypeScript package from nothing, add a test with node:test, build and test it
+tags: [typescript, npm, tsc, node-test, shell, scaffold]
+steps:
+  - sh: |
+      mkdir slugify && cd slugify
+      npm init -y >/dev/null
+      npm pkg set type=module scripts.build="tsc -p ." scripts.test="node --test dist/"
+      npm install --save-dev typescript@6 @types/node
+      cat > tsconfig.json <<'JSON'
+      {"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "outDir": "dist", "rootDir": "src", "types": ["node"]}}
+      JSON
+      mkdir src
+      cat > src/slugify.ts <<'TS'
+      export function slugify(text: string): string {
+        return text.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      }
+      TS
+      cat > src/slugify.test.ts <<'TS'
+      import { test } from "node:test";
+      import assert from "node:assert/strict";
+      import { slugify } from "./slugify.js";
+
+      test("lowercases and dashes", () => assert.equal(slugify("Hello, World!"), "hello-world"));
+      test("trims", () => assert.equal(slugify("  Sandbox  "), "sandbox"));
+      TS
+  - sh: cd slugify && npm run build && npm test
+    stdout:
+      contains: ["# pass 2", "# fail 0"]
+# node --test runs each test file in a child process.
+expect:
+  gap: [npm-cli, child-process]

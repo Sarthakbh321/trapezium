@@ -1,0 +1,29 @@
+description: Check a JavaScript project with prettier and eslint, fix what they report and check again
+tags: [javascript, npm, prettier, eslint, shell, edit-loop]
+files:
+  package.json: |
+    {"name": "app", "private": true, "type": "module"}
+  eslint.config.js: |
+    import js from "@eslint/js";
+
+    export default [js.configs.recommended, { languageOptions: { globals: { console: "readonly" } } }];
+  src/app.js: |
+    const unused = 1
+    export function greet(name){ return "hello " + name }
+    console.log(greet( "sandbox" ))
+steps:
+  - sh: npm install --save-dev prettier eslint @eslint/js
+  - sh: npx prettier --check src; echo "prettier exit $?"
+    stdout:
+      contains: ["prettier exit 1"]
+  - sh: npx prettier --write src >/dev/null && npx prettier --check src
+    stdout:
+      contains: ["All matched files use Prettier code style!"]
+  - sh: npx eslint src; echo "eslint exit $?"
+    stdout:
+      contains: ["no-unused-vars", "eslint exit 1"]
+  - sh: sed -i '/const unused/d' src/app.js && npx eslint src && echo "lint clean"
+    stdout:
+      contains: ["lint clean"]
+expect:
+  gap: [node-builtins]

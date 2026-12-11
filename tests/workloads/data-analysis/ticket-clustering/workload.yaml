@@ -1,0 +1,60 @@
+description: Cluster support tickets by topic with TF-IDF and k-means, and report each cluster's top terms
+tags: [python, scikit-learn, pandas, nlp, clustering, json]
+packages:
+  pypi: [scikit-learn, pandas]
+files:
+  tickets.csv: |
+    id,topic,text
+    1,billing,I was charged twice and need a refund of the duplicate charge
+    2,billing,Please refund the duplicate charge on my billing invoice
+    3,billing,My billing invoice shows the wrong charge amount
+    4,billing,Refund request for an overcharge on my billing card
+    5,billing,Why was I charged after I cancelled? I want a refund of that charge
+    6,billing,The invoice charge does not match the refund on my billing statement
+    7,login,I cannot login because the password reset fails
+    8,login,The password reset email never arrives so I cannot login
+    9,login,Login rejects my password and two factor code
+    10,login,Account locked after too many login password attempts
+    11,login,The login page says my password is wrong
+    12,login,How do I reset the password for my account login
+    13,shipping,My parcel delivery is late and the parcel tracking has not moved
+    14,shipping,Parcel tracking shows my delivery stuck at the courier depot
+    15,shipping,The courier delivered my parcel to the wrong delivery address
+    16,shipping,Parcel arrived damaged and the courier left it outside
+    17,shipping,When will the courier deliver my parcel? Delivery date keeps changing
+    18,shipping,Courier lost my parcel and delivery tracking stopped updating
+steps:
+  - python: |
+      import json
+
+      import pandas as pd
+      from sklearn.cluster import KMeans
+      from sklearn.feature_extraction.text import TfidfVectorizer
+
+      df = pd.read_csv("tickets.csv")
+      vec = TfidfVectorizer(stop_words="english")
+      X = vec.fit_transform(df["text"])
+      km = KMeans(n_clusters=3, n_init=10, random_state=0).fit(X)
+      df["cluster"] = km.labels_
+      df[["id", "cluster"]].to_csv("clusters.csv", index=False)
+
+      terms = vec.get_feature_names_out()
+      topics = {}
+      for c in range(3):
+          top = km.cluster_centers_[c].argsort()[::-1][:4]
+          topics[str(c)] = {"size": int((df["cluster"] == c).sum()), "terms": [terms[i] for i in top]}
+      # How well clusters match the labelled topics (majority label per cluster).
+      purity = df.groupby("cluster")["topic"].agg(lambda s: s.value_counts().iloc[0]).sum() / len(df)
+      json.dump({"clusters": len(topics), "purity": round(float(purity), 2), "topics": topics}, open("topics.json", "w"), indent=2)
+      print("clusters:", len(topics), "purity ok:", purity >= 0.8)
+    stdout:
+      contains: ["clusters: 3 purity ok: True"]
+outputs:
+  - path: clusters.csv
+    kind: csv
+    columns: [id, cluster]
+    rows: 18
+  - path: topics.json
+    kind: json
+    json: { clusters: 3 }
+expect: supported

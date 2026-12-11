@@ -1,0 +1,48 @@
+description: Measure parcels in a site plan with shapely and flag the ones that touch the flood zone
+tags: [python, shapely, geojson, geospatial, json]
+packages:
+  pypi: [shapely]
+files:
+  site.geojson: |
+    {"type": "FeatureCollection", "features": [
+      {"type": "Feature", "properties": {"parcel": "P1"}, "geometry": {"type": "Polygon", "coordinates": [[[0,0],[40,0],[40,30],[0,30],[0,0]]]}},
+      {"type": "Feature", "properties": {"parcel": "P2"}, "geometry": {"type": "Polygon", "coordinates": [[[50,0],[90,0],[90,25],[50,25],[50,0]]]}},
+      {"type": "Feature", "properties": {"parcel": "P3"}, "geometry": {"type": "Polygon", "coordinates": [[[0,40],[30,40],[30,80],[0,80],[0,40]]]}},
+      {"type": "Feature", "properties": {"parcel": "P4"}, "geometry": {"type": "Polygon", "coordinates": [[[60,50],[100,50],[80,90],[60,50]]]}}
+    ]}
+  flood_zone.geojson: |
+    {"type": "Feature", "properties": {"name": "river buffer"}, "geometry": {"type": "LineString", "coordinates": [[45,-10],[45,40],[100,45]]}}
+steps:
+  - python: |
+      import csv
+      import json
+
+      from shapely.geometry import mapping, shape
+
+      parcels = json.load(open("site.geojson"))["features"]
+      river = shape(json.load(open("flood_zone.geojson"))["geometry"]).buffer(8)
+      flagged, rows = [], []
+      for f in parcels:
+          geom = shape(f["geometry"])
+          hit = geom.intersects(river)
+          overlap = geom.intersection(river).area
+          rows.append([f["properties"]["parcel"], round(geom.area, 1), round(overlap, 1), hit])
+          if hit:
+              flagged.append({"type": "Feature", "properties": {**f["properties"], "overlap_m2": round(overlap, 1)}, "geometry": mapping(geom)})
+      with open("areas.csv", "w", newline="") as fh:
+          w = csv.writer(fh)
+          w.writerow(["parcel", "area_m2", "overlap_m2", "flood_risk"])
+          w.writerows(rows)
+      json.dump({"type": "FeatureCollection", "features": flagged}, open("flagged.geojson", "w"))
+      print("flagged:", [f["properties"]["parcel"] for f in flagged])
+    stdout:
+      contains: ["flagged: ['P1', 'P2', 'P4']"]
+outputs:
+  - path: areas.csv
+    kind: csv
+    columns: [parcel, area_m2, overlap_m2, flood_risk]
+    rows: 4
+  - path: flagged.geojson
+    kind: json
+    json: { type: FeatureCollection }
+expect: supported

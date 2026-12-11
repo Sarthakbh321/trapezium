@@ -1,0 +1,76 @@
+description: Turn a batch of orders into one PDF invoice each with reportlab, cover emails with jinja2, a zip and a manifest
+tags: [python, reportlab, jinja2, pdf, zip, shell, batch]
+packages:
+  pypi: [reportlab, jinja2]
+files:
+  orders.json: |
+    [
+      {"number": "INV-1001", "customer": "Acme Ltd", "email": "ap@acme.example", "lines": [["Widget", 12, 2.5], ["Support plan", 1, 49]]},
+      {"number": "INV-1002", "customer": "Globex", "email": "billing@globex.example", "lines": [["Gadget", 3, 10]]},
+      {"number": "INV-1003", "customer": "Initech", "email": "finance@initech.example", "lines": [["Widget", 40, 2.5], ["Gadget", 2, 10], ["Install", 1, 120]]}
+    ]
+  templates/email.txt.j2: |
+    To: {{ order.email }}
+    Subject: Invoice {{ order.number }}
+
+    Dear {{ order.customer }},
+
+    Please find attached invoice {{ order.number }} for {{ "%.2f"|format(total) }} EUR.
+steps:
+  - python: |
+      import json
+      import os
+
+      from reportlab.lib import colors
+      from reportlab.lib.pagesizes import A4
+      from reportlab.lib.styles import getSampleStyleSheet
+      from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+      os.makedirs("invoices", exist_ok=True)
+      styles = getSampleStyleSheet()
+      for o in json.load(open("orders.json")):
+          rows = [["Item", "Qty", "Unit", "Amount"]]
+          rows += [[name, qty, f"{unit:.2f}", f"{qty * unit:.2f}"] for name, qty, unit in o["lines"]]
+          total = sum(q * u for _, q, u in o["lines"])
+          rows.append(["", "", "Total", f"{total:.2f}"])
+          table = Table(rows, colWidths=[220, 60, 80, 90])
+          table.setStyle(TableStyle([("GRID", (0, 0), (-1, -2), 0.5, colors.grey), ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold")]))
+          doc = SimpleDocTemplate(f"invoices/{o['number']}.pdf", pagesize=A4, title=o["number"])
+          doc.build([Paragraph(f"Invoice {o['number']}", styles["Title"]), Paragraph(o["customer"], styles["Normal"]), Spacer(1, 20), table])
+      print(sorted(os.listdir("invoices")))
+    stdout:
+      contains: ["['INV-1001.pdf', 'INV-1002.pdf', 'INV-1003.pdf']"]
+  - python: |
+      import csv
+      import json
+      import os
+
+      from jinja2 import Environment, FileSystemLoader
+
+      env = Environment(loader=FileSystemLoader("templates"), keep_trailing_newline=True)
+      os.makedirs("emails", exist_ok=True)
+      with open("manifest.csv", "w", newline="") as f:
+          w = csv.writer(f)
+          w.writerow(["number", "customer", "email", "total", "pdf"])
+          for o in json.load(open("orders.json")):
+              total = sum(q * u for _, q, u in o["lines"])
+              open(f"emails/{o['number']}.txt", "w").write(env.get_template("email.txt.j2").render(order=o, total=total))
+              w.writerow([o["number"], o["customer"], o["email"], f"{total:.2f}", f"invoices/{o['number']}.pdf"])
+  - sh: zip -r invoices.zip invoices emails >/dev/null && unzip -l invoices.zip | tail -n 1 && cat emails/INV-1003.txt
+    stdout:
+      contains: ["6 file(s)", "Dear Initech", "for 240.00 EUR"]
+outputs:
+  - path: invoices/INV-1001.pdf
+    kind: pdf
+    pages: 1
+    text: ["Invoice INV-1001", "Acme Ltd", "Support plan", "79.00"]
+  - path: manifest.csv
+    kind: csv
+    columns: [number, customer, email, total, pdf]
+    rows: 3
+  - path: invoices.zip
+    kind: zip
+    entries: [invoices/INV-1001.pdf, invoices/INV-1003.pdf, emails/INV-1002.txt]
+# bashkit's zip writes its own archive format (BKZIP), which only its unzip reads.
+expect:
+  gap: [shell-commands]

@@ -1,0 +1,45 @@
+description: Flatten a nested API dump with jq, normalise it with pandas and rank countries with DuckDB SQL
+tags: [shell, jq, python, pandas, duckdb, json, pipeline]
+packages:
+  pypi: [pandas, duckdb]
+files:
+  api_dump.json: |
+    {"data": [
+      {"id": 1, "profile": {"name": "Ada", "address": {"country": "UK"}},
+       "orders": [{"sku": "A", "total": 30}, {"sku": "B", "total": 12.5}]},
+      {"id": 2, "profile": {"name": "Linus", "address": {"country": "FI"}},
+       "orders": [{"sku": "A", "total": 30}]},
+      {"id": 3, "profile": {"name": "Grace", "address": {"country": "US"}},
+       "orders": [{"sku": "C", "total": 99}, {"sku": "A", "total": 30}, {"sku": "B", "total": 12.5}]},
+      {"id": 4, "profile": {"name": "Alan", "address": {"country": "UK"}}, "orders": []}
+    ], "next": null}
+steps:
+  - sh: |
+      jq -c '.data[] | {id, name: .profile.name, country: .profile.address.country, orders}' api_dump.json > users.jsonl
+      wc -l < users.jsonl
+      jq -s 'map(.orders | length) | add' users.jsonl
+    stdout:
+      equals: "4\n6\n"
+  - python: |
+      import duckdb
+      import pandas as pd
+
+      users = pd.read_json("users.jsonl", lines=True)
+      orders = pd.json_normalize(users.to_dict("records"), record_path="orders", meta=["id", "country"])
+      ranked = duckdb.sql(
+          "SELECT country, COUNT(*) AS orders, SUM(total) AS revenue FROM orders "
+          "GROUP BY country ORDER BY revenue DESC"
+      ).df()
+      ranked.to_csv("revenue_by_country.csv", index=False)
+      print(ranked.to_string(index=False))
+    stdout:
+      contains: ["US", "141.5"]
+  - sh: head -n 2 revenue_by_country.csv && tail -n +2 revenue_by_country.csv | wc -l
+    stdout:
+      equals: "country,orders,revenue\nUS,3,141.5\n3\n"
+outputs:
+  - path: revenue_by_country.csv
+    kind: csv
+    columns: [country, orders, revenue]
+    rows: 3
+expect: supported

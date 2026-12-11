@@ -1,0 +1,64 @@
+description: Test an A/B experiment for significance with SciPy and write the result up as a Word report
+tags: [python, pandas, scipy, python-docx, docx, statistics, pipeline]
+packages:
+  pypi: [numpy, pandas, scipy, python-docx]
+steps:
+  - python: |
+      import numpy as np
+      import pandas as pd
+
+      # The experiment export: one row per visitor.
+      rng = np.random.default_rng(42)
+      a = pd.DataFrame({"variant": "A", "converted": rng.random(4000) < 0.10})
+      b = pd.DataFrame({"variant": "B", "converted": rng.random(4000) < 0.125})
+      pd.concat([a, b]).sample(frac=1, random_state=1).to_csv("experiment.csv", index=False)
+  - python: |
+      import json
+
+      import pandas as pd
+      from scipy.stats import chi2_contingency
+
+      df = pd.read_csv("experiment.csv")
+      table = pd.crosstab(df["variant"], df["converted"])
+      chi2, p, _, _ = chi2_contingency(table)
+      rates = df.groupby("variant")["converted"].mean()
+      result = {
+          "visitors": {k: int(v) for k, v in df["variant"].value_counts().sort_index().items()},
+          "rate": {k: round(float(v), 4) for k, v in rates.items()},
+          "p_value": float(p),
+          "significant": bool(p < 0.05),
+      }
+      json.dump(result, open("result.json", "w"), indent=2)
+      print("significant:", result["significant"], "lift:", round((rates["B"] / rates["A"] - 1) * 100, 1), "%")
+    stdout:
+      contains: ["significant: True"]
+  - python: |
+      import json
+
+      from docx import Document
+
+      r = json.load(open("result.json"))
+      doc = Document()
+      doc.add_heading("Checkout button experiment", 0)
+      doc.add_paragraph(
+          f"Variant B converted at {r['rate']['B']:.1%} against {r['rate']['A']:.1%} for A "
+          f"(p = {r['p_value']:.4f}). The difference is statistically significant."
+      )
+      t = doc.add_table(rows=1, cols=3)
+      t.style = "Light Grid Accent 1"
+      for cell, text in zip(t.rows[0].cells, ["Variant", "Visitors", "Conversion"]):
+          cell.text = text
+      for v in ["A", "B"]:
+          row = t.add_row().cells
+          row[0].text, row[1].text, row[2].text = v, str(r["visitors"][v]), f"{r['rate'][v]:.2%}"
+      doc.add_heading("Recommendation", 1)
+      doc.add_paragraph("Ship variant B.")
+      doc.save("ab_report.docx")
+outputs:
+  - path: result.json
+    kind: json
+    json: { visitors: { A: 4000, B: 4000 }, significant: true }
+  - path: ab_report.docx
+    kind: docx
+    text: ["Checkout button experiment", "statistically significant", "Variant", "Ship variant B"]
+expect: supported

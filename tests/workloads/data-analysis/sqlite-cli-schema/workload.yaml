@@ -1,0 +1,33 @@
+description: Create a SQLite database with the sqlite3 command from a schema file, seed it, export CSV, then query it from Python
+tags: [shell, sqlite, sql, python, csv]
+files:
+  schema.sql: |
+    CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, plan TEXT NOT NULL);
+    CREATE TABLE invoices (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id), amount REAL);
+  seed.sql: |
+    INSERT INTO customers VALUES (1, 'Acme', 'pro'), (2, 'Globex', 'free'), (3, 'Initech', 'pro');
+    INSERT INTO invoices VALUES (1, 1, 49.0), (2, 1, 49.0), (3, 3, 49.0), (4, 2, 0.0);
+steps:
+  - sh: |
+      sqlite3 app.db < schema.sql
+      sqlite3 app.db < seed.sql
+      sqlite3 app.db "SELECT COUNT(*) FROM invoices"
+    stdout:
+      equals: "4\n"
+  - sh: sqlite3 -header -csv app.db "SELECT c.name, SUM(i.amount) AS billed FROM customers c JOIN invoices i ON i.customer_id = c.id GROUP BY c.name ORDER BY billed DESC" > billed.csv && cat billed.csv
+    stdout:
+      contains: ["name,billed", "Acme,98.0"]
+  - python: |
+      import sqlite3
+
+      con = sqlite3.connect("app.db")
+      print(con.execute("SELECT plan, COUNT(*) FROM customers GROUP BY plan ORDER BY plan").fetchall())
+    stdout:
+      contains: ["[('free', 1), ('pro', 2)]"]
+outputs:
+  - path: billed.csv
+    kind: csv
+    columns: [name, billed]
+    rows: 3
+expect:
+  gap: [sqlite-cli]

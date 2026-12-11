@@ -1,0 +1,33 @@
+description: Build a TypeScript project, fix the type errors tsc reports, rebuild and run the output
+tags: [typescript, npm, tsc, shell, node, edit-loop]
+files:
+  package.json: |
+    {"name": "cart", "private": true, "type": "module", "scripts": {"build": "tsc -p ."}}
+  tsconfig.json: |
+    {"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "outDir": "dist", "rootDir": "src"}}
+  src/cart.ts: |
+    export interface Item { name: string; price: number; qty: number }
+
+    export function total(items: Item[]): string {
+      return items.reduce((sum, i) => sum + i.price * i.qty, 0).toFixed(2);
+    }
+  src/index.ts: |
+    import { total } from "./cart.js";
+
+    const items = [
+      { name: "pen", price: "2.50", qty: 5 },
+      { name: "book", price: 30, qty: 1 },
+    ];
+    console.log("total", total(items));
+steps:
+  - sh: npm install --save-dev typescript@6
+  - sh: npm run build; echo "build exit $?"
+    stdout:
+      contains: ["src/index.ts", "TS2345"]
+      not_contains: ["build exit 0"]
+  - sh: |
+      sed -i 's/price: "2.50"/price: 2.5/' src/index.ts
+      npm run build && node dist/index.js
+    stdout:
+      contains: ["total 42.50"]
+expect: supported

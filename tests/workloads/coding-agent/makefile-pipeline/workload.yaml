@@ -1,0 +1,37 @@
+description: A Makefile whose targets run Python then Node; a second make has nothing to do
+tags: [shell, make, python, javascript, build]
+files:
+  package.json: |
+    {"private": true, "type": "module"}
+  Makefile: |
+    all: report.txt
+
+    data.json: gen.py
+    	python gen.py > data.json
+
+    report.txt: data.json summarize.js
+    	node summarize.js data.json > report.txt
+
+    clean:
+    	rm -f data.json report.txt
+  gen.py: |
+    import json
+
+    print(json.dumps([{"sku": f"A{i}", "qty": i * 3} for i in range(1, 6)]))
+  summarize.js: |
+    import { readFileSync } from "node:fs";
+
+    const rows = JSON.parse(readFileSync(process.argv[2], "utf8"));
+    console.log(`${rows.length} skus, ${rows.reduce((n, r) => n + r.qty, 0)} units`);
+steps:
+  - sh: make && cat report.txt
+    stdout:
+      contains: ["python gen.py", "node summarize.js", "5 skus, 45 units"]
+  - sh: make
+    stdout:
+      contains: ["Nothing to be done"]
+      not_contains: ["python gen.py"]
+  - sh: make clean >/dev/null && ls
+    stdout:
+      not_contains: ["report.txt"]
+expect: supported

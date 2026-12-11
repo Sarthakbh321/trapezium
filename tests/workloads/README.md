@@ -87,10 +87,18 @@ responses, is reported as _blocked_ until the API can drive it. On hosts without
 | `wasi`              | WebAssembly commands through `node:wasi` (TypeScript 7.1's `tsc.wasm` in place of its native `tsc`)            | After TypeScript 7.1    |
 | `network`           | Guest `fetch`/`requests` through the host allowlist                                                            | Phase 2 policy          |
 | `snapshots`         | Snapshot and restore of a sandbox                                                                              | Phase 2                 |
+| `shell-commands`    | Commands bashkit lacks or gets wrong (`zcat`, `zip -q`; `zip` writes its own format, not a zip)                | With the shell          |
+| `npm-cli`           | npm commands beyond install/run/test/start/exec (`npm init -y`, `npm pkg set`)                                 | Phase 2                 |
+| `python-bins`       | A pip package's own command (`pyflakes`, `black`) on `PATH`; `python -m` works                                 | Phase 2                 |
+| `git`               | `git` in scripts (bashkit has it behind a feature)                                                             | Phase 2                 |
+| `sqlite-cli`        | The `sqlite3` command (bashkit has it behind a feature; Python's `sqlite3` works)                              | Phase 2                 |
 
-Documented errors used by `unsupported` workloads (the names the phase 2 errors will take):
+Documented errors used by `unsupported` workloads
+([ADR 0020](../../apps/docs-dev/content/docs/decisions/0020-denied-capabilities-name-their-error.mdx)):
 `command_not_found`, `no_compatible_wheel`, `native_addon`, `process_spawn_denied`,
-`listen_denied`, `network_denied`.
+`listen_denied`, `network_denied`. A step fails as documented when the sandbox raises the code, or
+when it exits nonzero naming the code on stderr (a JS error's `code`, a Python exception's message,
+an install error's `(code)`). `command_not_found` is bash's exit 127.
 
 ## Adding a workload
 

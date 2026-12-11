@@ -1,0 +1,11 @@
+description: Clone a repository from GitHub, then look at its history and files
+tags: [shell, git, network, vcs]
+steps:
+  - sh: git clone --depth 1 https://github.com/example/project.git && cd project && git log --oneline | wc -l && ls
+    stdout:
+      contains: ["1\n", "README"]
+# bashkit's git clones local repositories only (remote URLs are refused in its virtual mode), so a
+# remote clone needs the host to fetch the repository into the VFS, as installs do, through the
+# network allowlist.
+expect:
+  gap: [git, network]

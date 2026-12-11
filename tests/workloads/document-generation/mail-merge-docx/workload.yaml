@@ -1,0 +1,50 @@
+description: Fill a Word letter template for each recipient with docxtpl and bundle the letters
+tags: [python, docxtpl, python-docx, docx, jinja2, zip, shell, batch]
+packages:
+  pypi: [docxtpl, python-docx]
+files:
+  recipients.csv: |
+    name,company,renewal_date,seats
+    Ada Lovelace,Analytical Engines,2026-04-01,25
+    Grace Hopper,Compilers Inc,2026-05-15,120
+    Katherine Johnson,Orbital Maths,2026-06-30,8
+steps:
+  - python: |
+      # The template the agent was given, with Jinja placeholders in a table and in running text.
+      from docx import Document
+
+      doc = Document()
+      doc.add_heading("Renewal notice", 0)
+      doc.add_paragraph("Dear {{ name }},")
+      doc.add_paragraph("Your plan for {{ company }} renews on {{ renewal_date }}.")
+      t = doc.add_table(rows=2, cols=2)
+      t.rows[0].cells[0].text, t.rows[0].cells[1].text = "Seats", "{{ seats }}"
+      t.rows[1].cells[0].text, t.rows[1].cells[1].text = "Price", "{{ price }} EUR"
+      doc.save("template.docx")
+  - python: |
+      import csv
+      import os
+
+      from docxtpl import DocxTemplate
+
+      os.makedirs("letters", exist_ok=True)
+      for row in csv.DictReader(open("recipients.csv")):
+          tpl = DocxTemplate("template.docx")
+          tpl.render({**row, "price": f"{int(row['seats']) * 12:,}"})
+          tpl.save(f"letters/{row['name'].split()[0].lower()}.docx")
+      print(sorted(os.listdir("letters")))
+    stdout:
+      contains: ["['ada.docx', 'grace.docx', 'katherine.docx']"]
+  - sh: zip -r letters.zip letters >/dev/null && unzip -l letters.zip | tail -n 1
+    stdout:
+      contains: ["3 file(s)"]
+outputs:
+  - path: letters/grace.docx
+    kind: docx
+    text: ["Dear Grace Hopper", "Compilers Inc renews on 2026-05-15", "1,440 EUR"]
+  - path: letters.zip
+    kind: zip
+    entries: [letters/ada.docx, letters/grace.docx, letters/katherine.docx]
+# bashkit's zip writes its own archive format (BKZIP), which only its unzip reads.
+expect:
+  gap: [shell-commands]

@@ -1,0 +1,69 @@
+description: Analyse with pandas into Markdown, then publish it as HTML (marked) and Word (docx) from JavaScript
+tags: [python, pandas, javascript, npm, marked, docx, markdown, html, cross-runtime]
+packages:
+  pypi: [pandas]
+files:
+  package.json: |
+    {"private": true, "type": "module"}
+  usage.csv: |
+    team,feature,events
+    core,search,1200
+    core,export,300
+    growth,search,800
+    growth,share,650
+    growth,export,90
+steps:
+  - python: |
+      import pandas as pd
+
+      df = pd.read_csv("usage.csv")
+      by_feature = df.groupby("feature")["events"].sum().sort_values(ascending=False)
+      lines = ["# Feature usage", "", f"{df['events'].sum():,} events across {df['team'].nunique()} teams.", "", "## By feature", ""]
+      lines += ["| Feature | Events |", "| --- | ---: |"]
+      lines += [f"| {f} | {n:,} |" for f, n in by_feature.items()]
+      lines += ["", "## Notes", "", f"- **{by_feature.index[0]}** leads with {by_feature.iloc[0]:,} events.", "- Export is rarely used."]
+      open("report.md", "w").write("\n".join(lines) + "\n")
+  - sh: npm install marked docx
+  - js: |
+      import { readFileSync, writeFileSync } from "node:fs";
+      import { marked } from "marked";
+
+      const body = marked.parse(readFileSync("report.md", "utf8"));
+      writeFileSync("report.html", `<!doctype html><html><head><meta charset="utf-8"><title>Feature usage</title></head><body>${body}</body></html>`);
+      console.log(body.includes("<table>") ? "html with table" : "no table");
+    stdout:
+      contains: ["html with table"]
+  - js: |
+      import { readFileSync, writeFileSync } from "node:fs";
+      import { Document, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from "docx";
+
+      const children = [];
+      let rows = [];
+      const flush = () => {
+        if (rows.length) children.push(new Table({ rows: rows.map((r) => new TableRow({ children: r.map((c) => new TableCell({ children: [new Paragraph(c)] })) })) }));
+        rows = [];
+      };
+      for (const line of readFileSync("report.md", "utf8").split("\n")) {
+        if (line.startsWith("|")) {
+          if (!line.includes("---")) rows.push(line.split("|").slice(1, -1).map((c) => c.trim()));
+          continue;
+        }
+        flush();
+        if (line.startsWith("# ")) children.push(new Paragraph({ text: line.slice(2), heading: HeadingLevel.TITLE }));
+        else if (line.startsWith("## ")) children.push(new Paragraph({ text: line.slice(3), heading: HeadingLevel.HEADING_1 }));
+        else if (line.startsWith("- ")) children.push(new Paragraph({ children: [new TextRun(line.slice(2).replaceAll("**", ""))], bullet: { level: 0 } }));
+        else if (line.trim()) children.push(new Paragraph(line));
+      }
+      flush();
+      writeFileSync("report.docx", await Packer.toBuffer(new Document({ sections: [{ children }] })));
+outputs:
+  - path: report.md
+    kind: text
+    text: ["# Feature usage", "| search | 2,000 |"]
+  - path: report.html
+    kind: html
+    text: ["Feature usage", "search", "2,000"]
+  - path: report.docx
+    kind: docx
+    text: ["Feature usage", "By feature", "search", "2,000", "search leads with 2,000 events"]
+expect: supported

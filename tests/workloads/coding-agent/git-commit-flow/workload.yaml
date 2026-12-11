@@ -1,0 +1,24 @@
+description: Put a project under git, commit, change a file, review the diff and commit again
+tags: [shell, git, vcs]
+files:
+  README.md: |
+    # notes
+  notes.txt: |
+    first line
+steps:
+  - sh: |
+      git init -q
+      git config user.name agent && git config user.email agent@example.com
+      git add -A && git commit -qm "initial import"
+      echo "second line" >> notes.txt
+      git status --short
+    stdout:
+      contains: ["M notes.txt"]
+  - sh: git diff
+    stdout:
+      contains: ["+second line"]
+  - sh: git commit -qam "add second line" && git log --oneline | wc -l && git status --short | wc -l
+    stdout:
+      equals: "2\n0\n"
+expect:
+  gap: [git]

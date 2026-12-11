@@ -1,0 +1,48 @@
+description: Resize a folder of images with Pillow, watermark them, build a contact sheet and zip the results
+tags: [python, pillow, image, png, jpeg, zip, shell, batch]
+packages:
+  pypi: [pillow]
+files:
+  photos/beach.png: { fixture: files/beach.png }
+  photos/city.png: { fixture: files/city.png }
+  photos/forest.png: { fixture: files/forest.png }
+steps:
+  - python: |
+      import os
+
+      from PIL import Image, ImageDraw
+
+      os.makedirs("thumbs", exist_ok=True)
+      for name in sorted(os.listdir("photos")):
+          img = Image.open(f"photos/{name}").convert("RGB")
+          img.thumbnail((200, 200))
+          draw = ImageDraw.Draw(img)
+          draw.text((6, img.height - 16), "(c) example", fill=(255, 255, 255))
+          img.save(f"thumbs/{os.path.splitext(name)[0]}.jpg", quality=85)
+          print(name, img.size)
+    stdout:
+      contains: ["beach.png (200, 150)", "city.png (150, 200)", "forest.png (200, 200)"]
+  - python: |
+      import os
+
+      from PIL import Image
+
+      thumbs = sorted(os.listdir("thumbs"))
+      sheet = Image.new("RGB", (3 * 210 + 10, 220), "white")
+      for i, name in enumerate(thumbs):
+          sheet.paste(Image.open(f"thumbs/{name}"), (10 + i * 210, 10))
+      sheet.save("contact_sheet.png")
+  - sh: zip -r thumbs.zip thumbs contact_sheet.png >/dev/null && unzip -l thumbs.zip | tail -n 1
+    stdout:
+      contains: ["4 file(s)"]
+outputs:
+  - path: contact_sheet.png
+    kind: png
+    width: 640
+    height: 220
+  - path: thumbs.zip
+    kind: zip
+    entries: [thumbs/beach.jpg, thumbs/city.jpg, thumbs/forest.jpg, contact_sheet.png]
+# bashkit's zip writes its own archive format (BKZIP), which only its unzip reads.
+expect:
+  gap: [shell-commands]

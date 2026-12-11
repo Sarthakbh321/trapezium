@@ -1,0 +1,49 @@
+description: Page through a REST API with requests, store the records in SQLite and report on them with pandas
+tags: [python, network, requests, sqlite, pandas, pagination, pipeline]
+packages:
+  pypi: [requests, pandas]
+network:
+  - url: https://api.example.com/v1/tickets?page=1
+    content_type: application/json
+    body: '{"tickets": [{"id": 1, "status": "open", "priority": "high"}, {"id": 2, "status": "closed", "priority": "low"}, {"id": 3, "status": "open", "priority": "low"}], "next_page": 2}'
+  - url: https://api.example.com/v1/tickets?page=2
+    content_type: application/json
+    body: '{"tickets": [{"id": 4, "status": "open", "priority": "high"}, {"id": 5, "status": "pending", "priority": "high"}], "next_page": null}'
+steps:
+  - python: |
+      import sqlite3
+
+      import requests
+
+      con = sqlite3.connect("tickets.db")
+      con.execute("CREATE TABLE IF NOT EXISTS tickets (id INTEGER PRIMARY KEY, status TEXT, priority TEXT)")
+      page, fetched = 1, 0
+      while page:
+          r = requests.get("https://api.example.com/v1/tickets", params={"page": page}, timeout=10)
+          r.raise_for_status()
+          body = r.json()
+          con.executemany("INSERT OR REPLACE INTO tickets VALUES (:id, :status, :priority)", body["tickets"])
+          fetched += len(body["tickets"])
+          page = body["next_page"]
+      con.commit()
+      print("fetched", fetched)
+    stdout:
+      contains: ["fetched 5"]
+  - python: |
+      import sqlite3
+
+      import pandas as pd
+
+      df = pd.read_sql("SELECT * FROM tickets", sqlite3.connect("tickets.db"))
+      report = pd.crosstab(df["status"], df["priority"])
+      report.to_csv("backlog.csv")
+      print(report.loc["open"].to_dict())
+    stdout:
+      contains: ["{'high': 2, 'low': 1}"]
+outputs:
+  - path: backlog.csv
+    kind: csv
+    columns: [status, high, low]
+    rows: 3
+expect:
+  gap: [network]

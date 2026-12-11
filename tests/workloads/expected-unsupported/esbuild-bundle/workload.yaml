@@ -1,0 +1,11 @@
+description: Bundling with esbuild, whose npm package runs a native binary
+tags: [javascript, npm, esbuild, native, bundler]
+files:
+  src/index.js: |
+    export const answer = 42;
+steps:
+  - sh: npm install esbuild
+  - sh: npx esbuild src/index.js --bundle --outfile=dist/out.js
+    error: process_spawn_denied
+expect:
+  unsupported: esbuild is a native executable the npm package spawns; bundle with a JavaScript bundler, or run the TypeScript directly (the sandbox strips types)

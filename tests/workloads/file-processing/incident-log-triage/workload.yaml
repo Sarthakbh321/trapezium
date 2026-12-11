@@ -1,0 +1,43 @@
+description: Unpack an incident bundle, find the top errors across gzipped app logs, measure the access log and summarise as JSON
+source: On-call triage of a log bundle attached to an incident
+tags: [shell, tar, gzip, grep, awk, python, jq, logs, pipeline]
+files:
+  incident.tar.gz: { fixture: files/incident.tar.gz }
+steps:
+  - sh: tar xzf incident.tar.gz && find incident -type f | sort
+    stdout:
+      equals: "incident/access.log\nincident/api-1.log.gz\nincident/api-2.log.gz\n"
+  - sh: zcat incident/api-*.log.gz | grep ' ERROR ' | awk '{print $3}' | sort | uniq -c | sort -rn | head -n 2
+    stdout:
+      contains: ["4 db_timeout", "2 upstream_502"]
+  - python: |
+      import json
+      import re
+      from collections import Counter
+
+      pattern = re.compile(r'"(?P<method>\w+) (?P<path>\S+)[^"]*" (?P<status>\d{3}) (?P<ms>\d+)ms')
+      statuses, latencies, slow = Counter(), [], Counter()
+      for line in open("incident/access.log"):
+          m = pattern.search(line)
+          statuses[m["status"]] += 1
+          latencies.append(int(m["ms"]))
+          if int(m["ms"]) > 1000:
+              slow[m["path"]] += 1
+      latencies.sort()
+      summary = {
+          "requests": len(latencies),
+          "errors_5xx": sum(n for s, n in statuses.items() if s.startswith("5")),
+          "p95_ms": latencies[int(0.95 * (len(latencies) - 1))],
+          "slowest_path": slow.most_common(1)[0][0],
+      }
+      json.dump(summary, open("summary.json", "w"), indent=2)
+  - sh: jq -r '"\(.errors_5xx) errors in \(.requests) requests, slowest \(.slowest_path)"' summary.json
+    stdout:
+      equals: "3 errors in 12 requests, slowest /api/checkout\n"
+outputs:
+  - path: summary.json
+    kind: json
+    json: { requests: 12, errors_5xx: 3, slowest_path: /api/checkout }
+# zcat isn't one of bashkit's commands yet (gunzip -c is).
+expect:
+  gap: [shell-commands]
