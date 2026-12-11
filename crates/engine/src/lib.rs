@@ -4,11 +4,13 @@
 //! [`AssetSource`], guest files and modules from [`HostCalls`] (the host's VFS), and guest output
 //! is captured into [`Output`]. See ADR 0004.
 
+mod fetch;
 mod loader;
 mod ops;
 
 use std::borrow::Cow;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use deno_core::{
     Extension, ExtensionFileSource, JsRuntime, ModuleSpecifier, PollEventLoopOptions,
@@ -87,12 +89,27 @@ static BOOTSTRAP: [ExtensionFileSource; 4] = [
     ),
 ];
 
+/// Scripts Deno's extensions load from extensions we don't include.
+static DENO_STANDINS: [ExtensionFileSource; 3] = [
+    ExtensionFileSource::new(
+        "ext:deno_net/02_tls.js",
+        deno_core::ascii_str_include!("../js/deno_net_tls.js"),
+    ),
+    ExtensionFileSource::new(
+        "ext:deno_telemetry/telemetry.ts",
+        deno_core::ascii_str_include!("../js/deno_telemetry.js"),
+    ),
+    ExtensionFileSource::new(
+        "ext:deno_telemetry/util.ts",
+        deno_core::ascii_str_include!("../js/deno_telemetry.js"),
+    ),
+];
+
 deno_core::extension!(
     trapezium,
     ops = [
         ops::op_trz_asset_read,
         ops::op_trz_asset_read_text,
-        ops::op_trz_decode,
         ops::op_trz_fs_mkdir,
         ops::op_trz_fs_read,
         ops::op_trz_fs_readdir,
@@ -104,6 +121,7 @@ deno_core::extension!(
         ops::op_trz_fs_unlink,
         ops::op_trz_fs_utimes,
         ops::op_trz_fs_write,
+        ops::op_trz_http,
         ops::op_trz_load,
         ops::op_trz_resolve,
         ops::op_trz_random_fill,
@@ -159,10 +177,26 @@ impl Engine {
                 Rc::clone(&calls),
                 Rc::clone(&code_modules),
             ))),
-            extensions: vec![Extension {
-                esm_files: Cow::Borrowed(&BOOTSTRAP),
-                ..trapezium::init(assets, calls)
-            }],
+            extensions: vec![
+                // The web platform from Deno's extensions (streams, URL, Blob, encoding, events,
+                // structuredClone, MessageChannel, fetch), loaded by web.js on demand.
+                deno_webidl::deno_webidl::init(),
+                deno_web::deno_web::init(
+                    Arc::new(deno_web::BlobStore::default()),
+                    None,
+                    false,
+                    deno_web::InMemoryBroadcastChannel::default(),
+                ),
+                Extension {
+                    middleware_fn: Some(Box::new(fetch::replace_ops)),
+                    ..deno_fetch::deno_fetch::init(deno_fetch::Options::default())
+                },
+                Extension {
+                    esm_files: Cow::Borrowed(&BOOTSTRAP),
+                    lazy_loaded_js_files: Cow::Borrowed(&DENO_STANDINS),
+                    ..trapezium::init(assets, calls)
+                },
+            ],
             create_params: heap_limit.map(|max| v8::CreateParams::default().heap_limits(0, max)),
             ..Default::default()
         });

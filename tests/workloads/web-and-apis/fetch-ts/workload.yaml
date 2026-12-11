@@ -12,5 +12,4 @@ steps:
       console.log(res.status, status.service, status.healthy ? "up" : "down");
     stdout:
       contains: ["200 billing up"]
-expect:
-  gap: [network]
+expect: supported

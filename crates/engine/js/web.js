@@ -1,15 +1,98 @@
-// trapezium guest web globals: the small set of web APIs that guests (and Pyodide) expect.
-// Every capability here is one of our ops. Nothing reaches the host OS directly. Imported first by
-// bootstrap.js, so the Node API layer can rely on these while it loads.
+// trapezium guest web globals. The web platform (streams, URL, Blob, encoding, events,
+// structuredClone, MessageChannel, fetch) is Deno's: deno_web and deno_fetch, loaded on first use.
+// fetch's network ops are ours (crates/engine/src/fetch.rs), so a request is a host call checked
+// against the network policy. Timers, performance, crypto.getRandomValues and the asset hooks
+// Pyodide uses are ours too. Nothing reaches the host OS directly. Imported first by bootstrap.js,
+// so the Node API layer can rely on these while it loads.
 const core = globalThis.Deno.core;
 const {
   op_trz_asset_read,
   op_trz_asset_read_text,
-  op_trz_decode,
   op_trz_random_fill,
   op_trz_write,
   op_timer_now,
 } = core.ops;
+
+// Globals from Deno's extension scripts: [script, export names]. Each script loads (with what it
+// needs) the first time one of its globals is read.
+const DENO_GLOBALS = [
+  ["ext:deno_web/00_url.js", ["URL", "URLSearchParams"]],
+  ["ext:deno_web/01_urlpattern.js", ["URLPattern"]],
+  ["ext:deno_web/01_dom_exception.js", ["DOMException"]],
+  [
+    "ext:deno_web/02_event.js",
+    [
+      "Event",
+      "EventTarget",
+      "CustomEvent",
+      "ErrorEvent",
+      "CloseEvent",
+      "MessageEvent",
+      "ProgressEvent",
+      "PromiseRejectionEvent",
+      "reportError",
+    ],
+  ],
+  ["ext:deno_web/02_structured_clone.js", ["structuredClone"]],
+  ["ext:deno_web/03_abort_signal.js", ["AbortController", "AbortSignal"]],
+  ["ext:deno_web/05_base64.js", ["atob", "btoa"]],
+  [
+    "ext:deno_web/06_streams.js",
+    [
+      "ReadableStream",
+      "ReadableStreamDefaultReader",
+      "ReadableStreamBYOBReader",
+      "ReadableStreamBYOBRequest",
+      "ReadableByteStreamController",
+      "ReadableStreamDefaultController",
+      "TransformStream",
+      "TransformStreamDefaultController",
+      "WritableStream",
+      "WritableStreamDefaultWriter",
+      "WritableStreamDefaultController",
+      "ByteLengthQueuingStrategy",
+      "CountQueuingStrategy",
+    ],
+  ],
+  [
+    "ext:deno_web/08_text_encoding.js",
+    ["TextEncoder", "TextDecoder", "TextEncoderStream", "TextDecoderStream"],
+  ],
+  ["ext:deno_web/09_file.js", ["Blob", "File"]],
+  ["ext:deno_web/10_filereader.js", ["FileReader"]],
+  ["ext:deno_web/13_message_port.js", ["MessageChannel", "MessagePort"]],
+  ["ext:deno_web/01_broadcast_channel.js", ["BroadcastChannel"]],
+  ["ext:deno_web/14_compression.js", ["CompressionStream", "DecompressionStream"]],
+  ["ext:deno_fetch/20_headers.js", ["Headers"]],
+  ["ext:deno_fetch/21_formdata.js", ["FormData"]],
+  ["ext:deno_fetch/23_request.js", ["Request"]],
+  ["ext:deno_fetch/23_response.js", ["Response"]],
+  ["ext:deno_fetch/26_fetch.js", ["fetch"]],
+  ["ext:deno_fetch/27_eventsource.js", ["EventSource"]],
+];
+
+for (const [script, names] of DENO_GLOBALS) {
+  for (const name of names) {
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      enumerable: false,
+      get() {
+        const value = core.loadExtScript(script)[name];
+        Object.defineProperty(globalThis, name, { value, writable: true, configurable: true });
+        return value;
+      },
+      set(value) {
+        Object.defineProperty(globalThis, name, { value, writable: true, configurable: true });
+      },
+    });
+  }
+}
+
+// `WebAssembly.compileStreaming` / `instantiateStreaming` take a fetch Response: deno_fetch feeds
+// its body to V8's streaming compiler.
+core.setWasmStreamingCallback((source, rid) =>
+  core.loadExtScript("ext:deno_fetch/26_fetch.js").handleWasmStreaming(source, rid),
+);
 
 const STDOUT = 1;
 const STDERR = 2;
@@ -35,96 +118,6 @@ const console = {
   warn: (...args) => op_trz_write(STDERR, `${format(args)}\n`),
   error: (...args) => op_trz_write(STDERR, `${format(args)}\n`),
 };
-
-class TextEncoder {
-  get encoding() {
-    return "utf-8";
-  }
-  encode(input = "") {
-    return core.encode(String(input));
-  }
-  encodeInto(input, dest) {
-    const bytes = core.encode(String(input));
-    const n = Math.min(bytes.length, dest.length);
-    dest.set(bytes.subarray(0, n));
-    return { read: input.length, written: n };
-  }
-}
-
-class TextDecoder {
-  #label;
-  #fatal;
-  #ignoreBOM;
-  constructor(label = "utf-8", options = {}) {
-    this.#label = String(label);
-    this.#fatal = Boolean(options.fatal);
-    this.#ignoreBOM = Boolean(options.ignoreBOM);
-  }
-  get encoding() {
-    return this.#label;
-  }
-  decode(input) {
-    if (input === undefined) return "";
-    let view = input;
-    if (input instanceof ArrayBuffer) {
-      view = new Uint8Array(input);
-    } else if (ArrayBuffer.isView(input) && !(input instanceof Uint8Array)) {
-      view = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
-    }
-    // Views over a WebAssembly.Memory (or other shared) buffer can't be passed to ops as-is.
-    if (view.buffer instanceof ArrayBuffer && view.buffer.resizable !== true) {
-      return op_trz_decode(this.#label, this.#fatal, this.#ignoreBOM, view);
-    }
-    return op_trz_decode(this.#label, this.#fatal, this.#ignoreBOM, view.slice());
-  }
-}
-
-const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-function btoa(data) {
-  const s = String(data);
-  let out = "";
-  for (let i = 0; i < s.length; i += 3) {
-    const a = s.charCodeAt(i);
-    const b = s.charCodeAt(i + 1);
-    const c = s.charCodeAt(i + 2);
-    if (a > 255 || b > 255 || c > 255)
-      throw new DOMException("Invalid character", "InvalidCharacterError");
-    const n = (a << 16) | ((b || 0) << 8) | (c || 0);
-    out += B64[n >> 18] + B64[(n >> 12) & 63];
-    out += i + 1 < s.length ? B64[(n >> 6) & 63] : "=";
-    out += i + 2 < s.length ? B64[n & 63] : "=";
-  }
-  return out;
-}
-
-function atob(data) {
-  const s = String(data)
-    .replace(/[\t\n\f\r ]/g, "")
-    .replace(/={1,2}$/, "");
-  if (s.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(s)) {
-    throw new DOMException("Invalid character", "InvalidCharacterError");
-  }
-  let out = "";
-  let bits = 0;
-  let acc = 0;
-  for (const ch of s) {
-    acc = (acc << 6) | B64.indexOf(ch);
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out += String.fromCharCode((acc >> bits) & 255);
-    }
-  }
-  return out;
-}
-
-class DOMException extends Error {
-  constructor(message = "", name = "Error") {
-    super(message);
-    this.name = name;
-  }
-}
 
 const performance = {
   timeOrigin: 0,
@@ -175,11 +168,6 @@ function load(path) {
 
 Object.assign(globalThis, {
   console,
-  atob,
-  btoa,
-  DOMException,
-  TextEncoder,
-  TextDecoder,
   performance,
   crypto,
   setTimeout,

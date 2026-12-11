@@ -6,14 +6,17 @@
 //! the code is a [`config::ErrorCode`]) or `sandbox` (a [`crate::sandbox::ErrorCode`]).
 
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::config;
+use crate::net::{HandlerTransport, HttpRequest, HttpResponse};
 use crate::sandbox::{ErrorCode, Language, Runtime, Sandbox, SandboxError};
+use trapezium_pkg::HttpFetch;
 
 /// Resolve sandbox options (a JSON object) into the effective config.
 #[must_use]
@@ -24,6 +27,52 @@ pub fn resolve_config(options_json: &str) -> String {
     }
 }
 
+/// A binding's network handler, in JSON: called with a request (`{"method", "url", "headers":
+/// [[name, value], ...]}`), its body and what's left of the run's time limit; returns a response
+/// (`{"status", "status_text"?, "headers"?}`) and its body, or an error message for the guest. It
+/// answers guest requests in place of the network, and only those the network policy permits
+/// ([`HandlerTransport`]).
+pub type NetworkHandler =
+    Arc<dyn Fn(&str, &[u8], Option<Duration>) -> Result<(String, Vec<u8>), String> + Send + Sync>;
+
+#[derive(Serialize)]
+struct HandlerRequest<'a> {
+    method: &'a str,
+    url: &'a str,
+    headers: &'a [(String, String)],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HandlerResponse {
+    status: u16,
+    #[serde(default)]
+    status_text: String,
+    #[serde(default)]
+    headers: Vec<(String, String)>,
+}
+
+fn handler_transport(handler: NetworkHandler) -> HandlerTransport {
+    HandlerTransport::new(Arc::new(move |request: &HttpRequest, timeout| {
+        let head = serde_json::to_string(&HandlerRequest {
+            method: &request.method,
+            url: &request.url,
+            headers: &request.headers,
+        })
+        .map_err(|e| e.to_string())?;
+        let (json, body) = handler(&head, &request.body, timeout)?;
+        let response: HandlerResponse = serde_json::from_str(&json)
+            .map_err(|e| format!("the network handler's response is invalid: {e}"))?;
+        Ok(HttpResponse {
+            status: response.status,
+            status_text: response.status_text,
+            url: request.url.clone(),
+            headers: response.headers,
+            body,
+        })
+    }))
+}
+
 /// Create a sandbox from options (a JSON object). `package_dir` is the binding's installed package
 /// directory, where the runtime (worker binary, Pyodide) is found ([`Runtime::locate`]).
 ///
@@ -31,10 +80,31 @@ pub fn resolve_config(options_json: &str) -> String {
 ///
 /// The error envelope, as JSON: a rejected option (`kind: "config"`) or a sandbox error.
 pub fn sandbox_create(options_json: &str, package_dir: Option<&str>) -> Result<Sandbox, String> {
+    sandbox_create_with(options_json, package_dir, None)
+}
+
+/// [`sandbox_create`], with a [`NetworkHandler`] answering guest requests in place of the network.
+///
+/// # Errors
+///
+/// As [`sandbox_create`].
+pub fn sandbox_create_with(
+    options_json: &str,
+    package_dir: Option<&str>,
+    handler: Option<NetworkHandler>,
+) -> Result<Sandbox, String> {
     let config = config::resolve(options_json)
         .map_err(|err| to_json(&json!({ "error": { "kind": "config", "code": err.code, "path": err.path, "message": err.message } })))?;
     Runtime::locate(package_dir.map(Path::new))
-        .and_then(|runtime| Sandbox::new(config, runtime))
+        .and_then(|runtime| match handler {
+            None => Sandbox::new(config, runtime),
+            Some(handler) => Sandbox::with_transport(
+                config,
+                runtime,
+                Arc::new(HttpFetch::new()),
+                Arc::new(handler_transport(handler)),
+            ),
+        })
         .map_err(|e| sandbox_error(&e))
 }
 
@@ -46,7 +116,17 @@ pub struct Handle(Mutex<Option<Sandbox>>);
 impl Handle {
     /// Create the sandbox ([`sandbox_create`]). Returns `{"ok": null}` or the error envelope.
     pub fn open(&self, options_json: &str, package_dir: Option<&str>) -> String {
-        match sandbox_create(options_json, package_dir) {
+        self.open_with(options_json, package_dir, None)
+    }
+
+    /// [`Handle::open`], with a [`NetworkHandler`] answering guest requests in place of the network.
+    pub fn open_with(
+        &self,
+        options_json: &str,
+        package_dir: Option<&str>,
+        handler: Option<NetworkHandler>,
+    ) -> String {
+        match sandbox_create_with(options_json, package_dir, handler) {
             Ok(sb) => {
                 *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(sb);
                 ok(&())

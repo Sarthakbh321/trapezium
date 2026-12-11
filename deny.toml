@@ -21,6 +21,29 @@ ignore = [
   { id = "RUSTSEC-2024-0436", reason = "build-time proc-macro via v8; no runtime code" },
   # `chrono` is unmaintained (no known vulnerability); bashkit uses it for `date`.
   { id = "RUSTSEC-2026-0543", reason = "unmaintained, not vulnerable; via bashkit (shell `date`)" },
+  # TEMPORARY (fix later): deno_fetch 0.285 requires hickory-resolver 0.25, and these hickory
+  # advisories are fixed only in 0.26. The code is compiled into the worker but never runs: the engine
+  # replaces deno_fetch's network ops with the host call (crates/engine/src/fetch.rs), so its DNS
+  # resolver and HTTP client are never created. Remove these once a deno_fetch release moves to
+  # hickory 0.26 (upstream: https://github.com/denoland/deno/pull/36322). See the roadmap.
+  { id = "RUSTSEC-2026-0118", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0119", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0487", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0489", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0490", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0491", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0504", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0505", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0511", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0512", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0514", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0530", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0531", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0532", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0549", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0550", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2026-0551", reason = "hickory 0.25 via deno_fetch; never called (denoland/deno#36322)" },
+  { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile unmaintained, via deno_fetch's deno_tls; never called" },
 ]
 
 [licenses]
@@ -46,6 +69,9 @@ unused-allowed-license = "allow"
 exceptions = [
   { crate = "cooked-waker", allow = ["MPL-2.0"] }, # via deno_core
   { crate = "version-ranges", allow = ["MPL-2.0"] }, # via pep508_rs
+  { crate = "cssparser", allow = ["MPL-2.0"] }, # via deno_web (CSS geometry)
+  { crate = "cssparser-macros", allow = ["MPL-2.0"] }, # via deno_web
+  { crate = "dtoa-short", allow = ["MPL-2.0"] }, # via deno_web
   # Mozilla's CA certificates as data; CDLA-Permissive-2.0 is a permissive data licence.
   # The bzip2 licence is BSD-style (permissive), for a pure-Rust port of libbzip2.
   { crate = "libbz2-rs-sys", allow = ["bzip2-1.0.6"] }, # via bashkit (shell archives)

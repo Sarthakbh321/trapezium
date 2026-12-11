@@ -1,6 +1,6 @@
 import { ConfigError, type ConfigErrorCode } from "./config.ts";
 import type { Config, SandboxErrorCode, SandboxOptions } from "./generated/config.ts";
-import { native, packageDir } from "./native.ts";
+import { type HandlerCall, type NativeSandbox, native, packageDir } from "./native.ts";
 
 /** A failed sandbox operation. `code` is stable; `message` is for people. */
 export class SandboxError extends Error {
@@ -66,6 +66,58 @@ export interface Lockdown {
   parent_death: boolean;
 }
 
+/** A guest's HTTP request, as a {@link NetworkHandler} gets it. */
+export interface HttpRequest {
+  method: string;
+  /** The absolute URL, query included. */
+  url: string;
+  headers: [string, string][];
+  body: Uint8Array;
+}
+
+/** What a {@link NetworkHandler} answers. A string body is sent as UTF-8. */
+export interface HttpResponse {
+  /** Defaults to 200. */
+  status?: number;
+  statusText?: string;
+  headers?: [string, string][];
+  body?: Uint8Array | string;
+}
+
+/**
+ * Answers guest requests in place of the network: mocks and recorded responses, your own proxy,
+ * or injecting credentials. It gets only requests the network policy permits (`network.mode` and
+ * `network.allow` still apply), each redirect hop on its own. A thrown error (or rejection) is the
+ * failure the guest sees.
+ */
+export type NetworkHandler = (request: HttpRequest) => HttpResponse | Promise<HttpResponse>;
+
+/** Options for {@link Sandbox.create}: the configuration, and an optional network handler. */
+export type CreateOptions = SandboxOptions & { networkHandler?: NetworkHandler };
+
+function nativeHandler(handle: NativeSandbox, handler: NetworkHandler) {
+  return (call: HandlerCall): void => {
+    const answer = async (): Promise<void> => {
+      const head = JSON.parse(call.request) as Omit<HttpRequest, "body">;
+      const response = await handler({ ...head, body: call.body });
+      const body =
+        typeof response.body === "string"
+          ? new TextEncoder().encode(response.body)
+          : (response.body ?? new Uint8Array(0));
+      const meta = {
+        status: response.status ?? 200,
+        status_text: response.statusText ?? "",
+        headers: response.headers ?? [],
+      };
+      handle.respond(call.id, JSON.stringify(meta), body, null);
+    };
+    answer().catch((e: unknown) => {
+      const message = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+      handle.respond(call.id, null, null, `the network handler threw ${message}`);
+    });
+  };
+}
+
 type ErrorBody = { kind: "config" | "sandbox"; code: string; path: string; message: string };
 type Envelope<T> = { ok: T } | { error: ErrorBody };
 
@@ -106,11 +158,15 @@ export class Sandbox implements AsyncDisposable {
 
   /**
    * Start a sandbox. Options are merged over the defaults (and `preset`); invalid options throw
-   * {@link ConfigError}, ones this host can't honour throw {@link SandboxError}.
+   * {@link ConfigError}, ones this host can't honour throw {@link SandboxError}. `networkHandler`
+   * answers the guest's HTTP requests in place of the network (see {@link NetworkHandler}); the
+   * network policy still decides which requests reach it.
    */
-  static async create(options: SandboxOptions = {}): Promise<Sandbox> {
+  static async create(options: CreateOptions = {}): Promise<Sandbox> {
+    const { networkHandler, ...config } = options;
     const handle = new native.NativeSandbox();
-    unwrap<null>(await handle.open(JSON.stringify(options), packageDir));
+    const handler = networkHandler ? nativeHandler(handle, networkHandler) : null;
+    unwrap<null>(await handle.open(JSON.stringify(config), packageDir, handler));
     return new Sandbox(async (op, args = {}, data) => {
       const out = await handle.call(op, JSON.stringify(args), data ?? null);
       return { ok: unwrap(out.json), data: out.data };

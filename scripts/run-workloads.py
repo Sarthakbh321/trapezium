@@ -15,9 +15,11 @@ run in order, and the files it leaves behind are re-read on the host by independ
   the run.
 - ``FILTER`` keeps workloads whose id contains any of the given strings.
 
-``sh`` steps run through ``Sandbox.shell``. A step the API can't drive yet (``snapshot``,
-``restore``) or recorded network responses make a workload *blocked*. Package installs use the
-real registries.
+``sh`` steps run through ``Sandbox.shell``. A workload's recorded ``network`` responses are served
+by a network handler, with the network allowlisted to their hosts: requests to other hosts are
+refused by the sandbox's policy (``network_denied``), and requests for other pages fail. A step
+the API can't drive yet (``snapshot``, ``restore``) makes a workload *blocked*. Package installs
+use the real registries.
 """
 
 from __future__ import annotations
@@ -31,14 +33,16 @@ import sys
 import tarfile
 import time
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lib import ui
-from trapezium import Language, Sandbox, SandboxError, SandboxOptions
+from trapezium import HttpRequest, HttpResponse, Language, Sandbox, SandboxError, SandboxOptions
 
 ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "tests" / "workloads"
@@ -95,6 +99,44 @@ def host_options() -> SandboxOptions:
     return {"isolation": {"minimum": "process"}}
 
 
+# Recorded network responses.
+
+
+def _url_key(url: str) -> tuple[str, str, str, tuple[tuple[str, str], ...]]:
+    """A URL compared by scheme, host and port, path and query parameters (in any order)."""
+    parts = urlsplit(url)
+    port = parts.port or {"http": 80, "https": 443}.get(parts.scheme, 0)
+    netloc = f"{(parts.hostname or '').lower()}:{port}"
+    return (parts.scheme, netloc, parts.path or "/", tuple(sorted(parse_qsl(parts.query))))
+
+
+def network_setup(
+    workload: dict[str, Any],
+) -> tuple[SandboxOptions, Callable[[HttpRequest], HttpResponse] | None]:
+    """The network allowlist and handler serving a workload's recorded responses."""
+    recorded = workload["network"]
+    if not recorded:
+        return {}, None
+    base = CORPUS / workload["id"]
+    pages: dict[tuple[str, str, str, tuple[tuple[str, str], ...]], HttpResponse] = {}
+    hosts: set[str] = set()
+    for entry in recorded:
+        body = (base / entry["fixture"]).read_bytes() if entry.get("fixture") else entry["body"]
+        headers = [("content-type", entry["content_type"])] if entry.get("content_type") else []
+        key = _url_key(entry["url"])
+        pages[key] = HttpResponse(status=entry["status"], headers=headers, body=body)
+        hosts.add(key[1])
+
+    def handler(request: HttpRequest) -> HttpResponse:
+        page = pages.get(_url_key(request.url))
+        if page is None:
+            msg = f"no recorded response for {request.method} {request.url}"
+            raise LookupError(msg)
+        return page
+
+    return {"network": {"mode": "allowlist", "allow": sorted(hosts)}}, handler
+
+
 # Running.
 
 
@@ -102,13 +144,12 @@ def run(workload: dict[str, Any], options: SandboxOptions) -> Outcome:
     start = time.monotonic()
     outcome = Outcome("pass")
     try:
-        if workload["network"]:
-            raise Blocked("needs recorded network responses (guest network)")
         for step in workload["steps"]:
             for kind in ("snapshot", "restore"):
                 if step.get(kind) is not None:
                     raise Blocked(f"has a `{kind}` step")
-        with Sandbox(**options) as sb:
+        network, handler = network_setup(workload)
+        with Sandbox(**{**options, **network}, network_handler=handler) as sb:
             execute(sb, workload, outcome)
     except Blocked as e:
         outcome.status, outcome.detail = "blocked", str(e)

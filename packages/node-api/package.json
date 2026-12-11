@@ -9,11 +9,9 @@
   },
   "dependencies": {
     "@noble/hashes": "catalog:",
-    "abort-controller": "catalog:",
     "assert": "catalog:",
     "browserify-zlib": "catalog:",
     "buffer": "catalog:",
-    "event-target-shim": "catalog:",
     "events": "catalog:",
     "path-browserify": "catalog:",
     "punycode": "catalog:",

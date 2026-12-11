@@ -1,7 +1,7 @@
 // Built-ins for capabilities the sandbox doesn't offer (processes, threads, sockets, a second
 // isolate). They load, so packages that only mention them still work, and fail when used.
 import { EventEmitter } from "node:events";
-import { unsupported } from "./internal.js";
+import { core, unsupported } from "./internal.js";
 
 // What the sandbox denies by design, as `module name` (`module *` for the whole module), and the
 // documented error each throws. Everything else a stub lists is just not implemented.
@@ -24,10 +24,6 @@ const DENIED = {
     "tls Server",
   ],
   network_denied: [
-    "http request",
-    "http get",
-    "http Agent",
-    "http ClientRequest",
     "http2 connect",
     "net connect",
     "net createConnection",
@@ -69,35 +65,6 @@ export function stub(module, { functions = [], classes = [], values = {} } = {})
   return out;
 }
 
-const STATUS_CODES = {
-  200: "OK",
-  201: "Created",
-  204: "No Content",
-  301: "Moved Permanently",
-  302: "Found",
-  304: "Not Modified",
-  400: "Bad Request",
-  401: "Unauthorized",
-  403: "Forbidden",
-  404: "Not Found",
-  500: "Internal Server Error",
-};
-const METHODS = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"];
-
-export const http = () =>
-  stub("http", {
-    functions: ["request", "get", "createServer"],
-    classes: [
-      "Agent",
-      "Server",
-      "ClientRequest",
-      "IncomingMessage",
-      "ServerResponse",
-      "OutgoingMessage",
-    ],
-    values: { STATUS_CODES, METHODS, globalAgent: {}, maxHeaderSize: 16384 },
-  });
-
 export const net = () =>
   stub("net", {
     functions: ["connect", "createConnection", "createServer"],
@@ -115,11 +82,17 @@ export const childProcess = () =>
     classes: ["ChildProcess"],
   });
 
+// Message ports in this isolate are the engine's (deno_web's); only threads are missing.
 export const workerThreads = () =>
   stub("worker_threads", {
     functions: ["receiveMessageOnPort", "markAsUntransferable", "moveMessagePortToContext"],
-    classes: ["Worker", "MessageChannel", "MessagePort", "BroadcastChannel"],
+    classes: ["Worker"],
     values: {
+      MessageChannel: globalThis.MessageChannel,
+      MessagePort: globalThis.MessagePort,
+      BroadcastChannel: globalThis.BroadcastChannel,
+      markAsUncloneable: (value) =>
+        core.loadExtScript("ext:deno_web/13_message_port.js").markAsUncloneable(value),
       isMainThread: true,
       parentPort: null,
       workerData: null,

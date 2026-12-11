@@ -1,0 +1,98 @@
+---
+title: "0022: Guest network access is a host call under the network policy"
+description: With network.mode allowlist or on, every guest request (curl, fetch, node:http, Python requests) is one host call the host checks, resolves and makes itself, re-checking each redirect. JS gets the web platform and fetch from deno_web and deno_fetch with their network ops replaced; curl is bashkit's; requests rides urllib3's Pyodide backend. Embedders can answer permitted requests themselves with a network handler.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+`network.mode`, `network.allow` and `network.block_private_ranges` have been in the config since
+phase 0, refused with `unsupported_option` until now. Agents fetch APIs and scrape pages with
+`curl`, `fetch`, axios and `requests`: 8 workloads waited on it. The worker owns no resources, and
+after lockdown it can't open a socket, so the network has to be the host's. The guest also lacked
+the web platform `fetch` stands on: no `URL`, streams, `Blob` or `structuredClone`.
+
+## Decision
+**One host call per request.** `Call::Http { method, url, headers, follow }` with the request body
+(IPC protocol 10) replies with the status, final URL, headers and body. In the host
+(`crates/core/src/net.rs`):
+- **Policy first.** `off` refuses everything; `allowlist` permits `host:port` entries (`*.host`
+  for subdomains); `on` permits any host. Only `http` and `https`. A refusal is `network_denied`
+  ([ADR 0020](/docs/decisions/0020-denied-capabilities-name-their-error)), named in the message the
+  guest sees.
+- **The host resolves names**, with ureq's resolver wrapped to drop private, loopback,
+  link-local (cloud metadata), CGNAT, documentation, multicast and reserved addresses, IPv6
+  unique- and site-local, and IPv4 embedded in IPv6, unless `block_private_ranges` is off or an
+  allow entry names the address itself. The connection goes only to the addresses checked, so DNS
+  rebinding can't reach anything else. URLs are parsed with the WHATWG parser (`url`), so
+  `http://2130706433/` is `127.0.0.1` here as in the guest.
+- **Redirects are re-checked.** Followed on the host when asked (`XMLHttpRequest`), one hop per
+  call otherwise (`fetch` and `curl` follow themselves); either way each hop passes the policy.
+  303 and POST-on-301/302 become GET, and credentials don't follow to another origin.
+- **Limits.** The request is bounded by what's left of the run's time limit; responses by 192 MiB
+  (they travel in one IPC frame). No proxy from the host's environment, since a proxy resolves
+  names where they can't be checked. ureq decodes gzip; the guest gets the decoded body.
+
+**Each runtime reuses what already speaks HTTP**, with only the transport ours:
+- **Shell:** bashkit's own `curl` and `wget`, with its allowlist open and DNS precheck off, and an
+  `HttpTransport` that makes the host call. (bashkit's `http_client` feature compiles reqwest and
+  ring into the worker; they're never used.)
+- **JavaScript:** the web platform from Deno's extensions. `deno_web` gives `URL`, streams, `Blob`
+  and `File`, `TextEncoder`/`TextDecoder` and their streams, events, `AbortController`,
+  `structuredClone`, `MessageChannel` and compression streams; `deno_fetch` gives `Headers`,
+  `Request`, `Response`, `FormData`, `EventSource` and `fetch`. Their scripts load on first use.
+  The engine replaces `deno_fetch`'s `op_fetch`, `op_fetch_send` and `op_fetch_custom_client`
+  through the extension's op middleware (`crates/engine/src/fetch.rs`), so its HTTP client and
+  DNS resolver are never created. Failures reject as Node's do: `TypeError: fetch failed`, the
+  reason in `cause`. `WebAssembly.instantiateStreaming` works over `fetch` responses.
+- **`node:http` / `node:https` clients** are ours (`packages/node-api/src/http.js`):
+  `ClientRequest` and `IncomingMessage` over the host call, so axios and other Node clients work.
+  Servers stay `listen_denied`.
+- **Python:** `requests` goes through urllib3's Emscripten backend, which makes each request with a
+  synchronous `XMLHttpRequest`. The runner gives urllib3 a host-backed one when it's imported; it
+  isn't a global, as Node has none. Pyodide's own `pyfetch` uses `fetch`.
+
+**This amends [ADR 0004](/docs/decisions/0004-deno-core-own-ops)**, which kept the engine to our
+own ops. `deno_webidl`, `deno_web` and `deno_fetch` add Deno's ops, all in memory (encoding,
+base64, URL parsing, blobs, message ports, compression, timers' clock), and the three network ops
+are replaced. Their reasons against `deno_runtime` still stand: none of these extensions touches
+the OS. They're versioned with `deno_core`, so they move in the engine-upgrade lane.
+
+**A network handler**, ADR 0008's first provider: `Sandbox(network_handler=fn)` in Python,
+`Sandbox.create({ networkHandler })` in Node. The host calls it in place of the network
+(`HandlerTransport`) for requests the policy permits, each redirect hop separately; its exception
+is the failure the guest sees. Embedders use it for mocks and recorded responses, their own proxy
+or credentials; the workload runner serves recorded responses through it. Python calls it with the
+GIL taken; Node queues each request to the JavaScript thread (a weak threadsafe function) and waits
+for `respond(id, ...)`, bounded by the run's time limit, so the handler may be async. Name lookup
+and the private-range check don't apply: the handler decides what each URL means.
+
+## Alternatives
+- **undici (Node's own `fetch`) in the Node API layer.** Exact Node behaviour, but it expects the
+  whole of Node (`http2`, `worker_threads`, `node:sqlite`, Brotli and Zstandard constants...); each
+  missing piece meant a stand-in, so it became reimplementing Node. Its streaming would be wasted on
+  a whole-response transport.
+- **node-fetch on our `http` client, or whatwg-fetch.** Smaller, but node-fetch's bodies are Node
+  streams (Node's `fetch` has web streams) and its last release was in 2023; whatwg-fetch decodes
+  text as Latin-1 without a browser's `Blob`.
+- **A pinned copy of `deno_fetch`'s JavaScript** without the crate. Drops its dependencies, but
+  a copy drifts and misses releases.
+- **Sockets in the worker.** The lockdown exists to forbid them, and the policy would then live in
+  the process the guest controls.
+
+## Consequences
+- The 8 network workloads run in `pnpm workloads:run`, their recorded responses served by a network
+  handler with the allowlist set to their hosts.
+- `deno_fetch` requires hickory 0.25, with 17 RUSTSEC advisories fixed only in 0.26. The code is
+  compiled into the worker but never runs (no resolver is created, and the worker can't open a
+  socket). 11 are in DNSSEC validation, behind a feature that isn't compiled; 3 are in zone-file
+  parsing a resolver doesn't use; 2 (encoding and header-count amplification) are reachable only
+  by a running resolver. `deny.toml` ignores them, with `rustls-pemfile` (unmaintained, the same
+  path), until a `deno_fetch` release moves to 0.26
+  ([denoland/deno#36322](https://github.com/denoland/deno/pull/36322)). Tracked in the roadmap.
+- `deno_web` brings `cssparser` and `dtoa-short` (MPL-2.0), allowed as reviewed exceptions.
+- bashkit 0.23's `curl` doesn't take bundled short flags (`-sL`); `-s -L` works. Upstream.
+- Responses aren't streamed from the network: the guest gets each body whole, within the run's
+  time limit. Streaming and connection reuse are later work (phase 4b).
+- Pyodide boots with `fetch` and `MessageChannel` hidden: Emscripten would load its WebAssembly
+  over `fetch`, and its scheduler would hold the event loop open over a message port.

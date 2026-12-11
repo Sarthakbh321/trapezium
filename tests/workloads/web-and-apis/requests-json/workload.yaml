@@ -16,5 +16,4 @@ steps:
       print(len(orders), "open orders worth", sum(o["total"] for o in orders))
     stdout:
       contains: ["2 open orders worth 42.5"]
-expect:
-  gap: [network]
+expect: supported

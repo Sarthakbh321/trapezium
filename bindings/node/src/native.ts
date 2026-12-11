@@ -7,10 +7,28 @@ export interface CallResult {
   data: Uint8Array;
 }
 
+/** A guest request for the network handler, answered with {@link NativeSandbox.respond}. */
+export interface HandlerCall {
+  id: number;
+  /** `{"method", "url", "headers": [[name, value], ...]}` */
+  request: string;
+  body: Uint8Array;
+}
+
 /** A sandbox slot in the Rust addon. Every method resolves to a JSON envelope. */
 export interface NativeSandbox {
-  open(optionsJson: string, packageDir?: string | null): Promise<string>;
+  open(
+    optionsJson: string,
+    packageDir?: string | null,
+    handler?: ((call: HandlerCall) => void) | null,
+  ): Promise<string>;
   call(op: string, argsJson: string, data?: Uint8Array | null): Promise<CallResult>;
+  respond(
+    id: number,
+    responseJson?: string | null,
+    body?: Uint8Array | null,
+    error?: string | null,
+  ): void;
 }
 
 /** The functions exported by the Rust addon (`bindings/node/src/lib.rs`). JSON in, JSON out. */

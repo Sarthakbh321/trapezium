@@ -1,7 +1,8 @@
 """trapezium: an embeddable sandbox for AI agents. No containers, VMs or services.
 
-Pre-release: files, Python, JavaScript/TypeScript and package installs work; the shell, guest
-network access and snapshots are still to come (see the roadmap in the developer docs).
+Pre-release: files, the shell, Python, JavaScript/TypeScript, package installs and network access
+to allowed hosts work; child processes and snapshots are still to come (see the roadmap in the
+developer docs).
 """
 
 from trapezium import _native
@@ -11,10 +12,13 @@ from trapezium._sandbox import (
     DirEntry,
     FileInfo,
     FileKind,
+    HttpRequest,
+    HttpResponse,
     Info,
     InstalledPackage,
     Language,
     Lockdown,
+    NetworkHandler,
     RunResult,
     Sandbox,
     SandboxError,
@@ -30,10 +34,13 @@ __all__ = [
     "DirEntry",
     "FileInfo",
     "FileKind",
+    "HttpRequest",
+    "HttpResponse",
     "Info",
     "InstalledPackage",
     "Language",
     "Lockdown",
+    "NetworkHandler",
     "Preset",
     "RunResult",
     "Sandbox",

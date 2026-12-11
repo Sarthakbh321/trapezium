@@ -21,6 +21,7 @@ use trapezium_vfs::Vfs;
 use crate::assets::{AssetSource, Assets};
 use crate::calls;
 use crate::clock::Clock;
+use crate::net::{HttpRequest, Network};
 use crate::sandbox::PYTHON_START_LIMIT;
 
 /// How long a worker gets to exit after `Shutdown` before it's killed.
@@ -45,6 +46,9 @@ pub struct WorkerOptions {
     /// The worker caps its JS heap to fit, and the host kills a worker that goes over during a
     /// request ([`WorkerError::MemoryLimit`]).
     pub memory_mb: u64,
+    /// Answers guest HTTP requests ([`Call::Http`]) under the network policy. The default
+    /// refuses them all.
+    pub network: Network,
 }
 
 /// Errors from a worker.
@@ -110,6 +114,7 @@ pub struct Worker {
     next_id: u64,
     timeout: Option<Duration>,
     memory_mb: u64,
+    network: Network,
 }
 
 impl Worker {
@@ -155,6 +160,7 @@ impl Worker {
             next_id: 0,
             timeout: None,
             memory_mb: options.memory_mb,
+            network: options.network,
         };
         write_frame(
             &mut worker.tx,
@@ -313,13 +319,54 @@ impl Worker {
         watchdog: Option<&Watchdog>,
     ) -> Result<EvalOutcome, WorkerError> {
         write_frame(&mut self.tx, msg, body)?;
+        let started = Instant::now();
+        let mut untimed = UntimedClock::default();
         loop {
             let frame = self.recv()?;
             match frame.msg {
                 WorkerMsg::Untimed { on } => {
+                    untimed.set(on, Instant::now());
                     if let Some(w) = watchdog {
                         w.untimed(on);
                     }
+                }
+                WorkerMsg::Call {
+                    id: req,
+                    call:
+                        Call::Http {
+                            method,
+                            url,
+                            headers,
+                            follow,
+                        },
+                } => {
+                    // What's left of the run's time limit bounds the request, so the host is
+                    // back to serve the worker (or see it stopped) by the deadline.
+                    let now = Instant::now();
+                    let left = self.timeout.map(|limit| {
+                        (limit + untimed.at(now).min(PYTHON_START_LIMIT))
+                            .saturating_sub(now.saturating_duration_since(started))
+                            .max(Duration::from_millis(1))
+                    });
+                    let request = HttpRequest {
+                        method,
+                        url,
+                        headers,
+                        body: frame.body,
+                    };
+                    let (result, body) = match self.network.request(request, follow, left) {
+                        Ok(r) => (
+                            Ok(Reply::Http {
+                                status: r.status,
+                                status_text: r.status_text,
+                                url: r.url,
+                                headers: r.headers,
+                            }),
+                            r.body,
+                        ),
+                        Err(e) => (Err(e), Vec::new()),
+                    };
+                    write_frame(&mut self.tx, &HostMsg::Reply { id: req, result }, &body)?;
                 }
                 WorkerMsg::AssetRequest { id: req, path } => {
                     let found = self.assets.read(&path);

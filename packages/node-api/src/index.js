@@ -15,10 +15,10 @@ import path from "node:path";
 import punycode from "node:punycode";
 import querystring from "node:querystring";
 import { StringDecoder } from "node:string_decoder";
-import { AbortController, AbortSignal } from "abort-controller";
-import { Event, EventTarget } from "event-target-shim";
 import crypto from "./crypto.js";
 import fs from "./fs.js";
+import * as httpClient from "./http.js";
+import http2Constants from "./http2-constants.js";
 import { codeError, unsupported } from "./internal.js";
 import Module, { evalCommonJs, makeRequire, requireCjs, setMain } from "./module.js";
 import os from "./os.js";
@@ -223,10 +223,16 @@ const MODULES = {
   events: () => events,
   fs: () => fs,
   "fs/promises": () => fs.promises,
-  http: stubs.http,
+  http: httpClient.http,
   http2: () =>
-    stubs.stub("http2", { functions: ["connect", "createServer", "createSecureServer"] }),
-  https: stubs.http,
+    stubs.stub("http2", {
+      functions: ["connect", "createServer", "createSecureServer"],
+      values: {
+        constants: http2Constants,
+        sensitiveHeaders: Symbol("nodejs.http2.sensitiveHeaders"),
+      },
+    }),
+  https: httpClient.https,
   inspector: () =>
     stubs.stub("inspector", {
       functions: ["open", "url", "waitForDebugger"],
@@ -245,6 +251,8 @@ const MODULES = {
   "readline/promises": sameAs("readline"),
   stream: () => stream,
   "stream/promises": () => stream.promises,
+  // The WHATWG streams are the engine's (deno_web's), as Node's are its globals.
+  "stream/web": () => streamWeb(),
   string_decoder: () => ({ StringDecoder }),
   timers: () => timers,
   "timers/promises": () => timers.promises,
@@ -264,14 +272,33 @@ const MODULES = {
 };
 for (const [name, factory] of Object.entries(MODULES)) register(name, factory);
 
+const streamWeb = () =>
+  Object.fromEntries(
+    [
+      "ReadableStream",
+      "ReadableStreamDefaultReader",
+      "ReadableStreamBYOBReader",
+      "ReadableStreamBYOBRequest",
+      "ReadableByteStreamController",
+      "ReadableStreamDefaultController",
+      "TransformStream",
+      "TransformStreamDefaultController",
+      "WritableStream",
+      "WritableStreamDefaultWriter",
+      "WritableStreamDefaultController",
+      "ByteLengthQueuingStrategy",
+      "CountQueuingStrategy",
+      "TextEncoderStream",
+      "TextDecoderStream",
+      "CompressionStream",
+      "DecompressionStream",
+    ].map((name) => [name, globalThis[name]]),
+  );
+
 // `globalThis.queueMicrotask` exists in V8; the Node globals (and the web event classes Node code
 // expects) are added here.
 export function install() {
   Object.assign(globalThis, {
-    Event,
-    EventTarget,
-    AbortController,
-    AbortSignal,
     global: globalThis,
     process,
     Buffer,

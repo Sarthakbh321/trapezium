@@ -121,8 +121,11 @@ fn text_codecs() {
     assert!(
         eval("new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array([0xff]))").is_err()
     );
-    assert!(eval("new TextDecoder('no-such-encoding')").is_ok());
-    assert!(eval("new TextDecoder('no-such-encoding').decode(new Uint8Array([1]))").is_err());
+    // As in Node: an unknown label fails when the decoder is made.
+    let err = eval("new TextDecoder('no-such-encoding')")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("RangeError"), "{err}");
     assert_eq!(eval("btoa('hi!?')").unwrap(), json!("aGkhPw=="));
     assert_eq!(eval("atob('aGkhPw==')").unwrap(), json!("hi!?"));
     assert!(eval("btoa('✓')").is_err());

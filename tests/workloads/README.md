@@ -64,8 +64,9 @@ pnpm workloads:run xlsx pdf --verbose     # ids containing "xlsx" or "pdf", with
 The runner (`scripts/run-workloads.py`) gives each workload a fresh `Sandbox` from the Python
 binding: it installs the packages (from the real registries, so it needs the network), writes the
 files, runs the steps and re-reads the outputs with pypdf, openpyxl, python-docx, python-pptx and
-the standard library. A workload with an `sh`, `snapshot` or `restore` step, or recorded `network`
-responses, is reported as _blocked_ until the API can drive it. On hosts without OS lockdown
+the standard library. Recorded `network` responses are served by a network handler, with the network allowlisted to
+their hosts: other hosts are refused by the policy (`network_denied`) and other pages fail. A
+workload with a `snapshot` or `restore` step is reported as _blocked_ until the API can drive it. On hosts without OS lockdown
 (macOS) it runs with `isolation.minimum = "process"` and says so.
 
 ## Expectations
@@ -85,7 +86,7 @@ responses, is reported as _blocked_ until the API can drive it. On hosts without
 | `node-builtins`     | Node modules beyond the spike's fs/path/buffer/process/url/util (`events`, `stream`, `zlib`, `module`, `http`) | Mostly done (phase 2)   |
 | `cjs-named-exports` | `import { x } from "cjs-package"`                                                                              | Done (phase 2)          |
 | `wasi`              | WebAssembly commands through `node:wasi` (TypeScript 7.1's `tsc.wasm` in place of its native `tsc`)            | After TypeScript 7.1    |
-| `network`           | Guest `fetch`/`requests` through the host allowlist                                                            | Phase 2 policy          |
+| `network`           | Guest `fetch`/`requests` through the host allowlist                                                            | Done (ADR 0022)         |
 | `snapshots`         | Snapshot and restore of a sandbox                                                                              | Phase 2                 |
 | `shell-commands`    | Commands bashkit lacks that agents use (`zcat`)                                                                | With the shell          |
 | `npm-cli`           | npm commands beyond install/run/test/start/exec (`npm init -y`, `npm pkg set`)                                 | Phase 2                 |

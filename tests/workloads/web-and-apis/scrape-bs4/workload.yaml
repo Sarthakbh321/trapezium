@@ -20,5 +20,4 @@ steps:
           print(" | ".join(td.get_text() for td in row.find_all("td")))
     stdout:
       contains: ["Free | $0", "Team | $12"]
-expect:
-  gap: [network]
+expect: supported

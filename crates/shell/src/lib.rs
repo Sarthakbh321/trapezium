@@ -15,6 +15,7 @@
 
 mod archive;
 mod fs;
+mod net;
 
 use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
@@ -26,7 +27,7 @@ use std::time::Duration;
 
 use bashkit::{
     Bash, Builtin, BuiltinContext, BuiltinRegistry, Error, ExecResult, ExecutionLimits,
-    ExecutionPlan, LimitExceeded, SessionLimits, SubCommand, async_trait,
+    ExecutionPlan, LimitExceeded, NetworkAllowlist, SessionLimits, SubCommand, async_trait,
 };
 use trapezium_ipc::{Call, CallError, Reply};
 
@@ -359,7 +360,10 @@ impl Session {
             .session_limits(SessionLimits::unlimited())
             .username("user")
             .hostname("sandbox")
-            .builtin_registry(registry.clone());
+            .builtin_registry(registry.clone())
+            // curl and wget: requests go to the host, which applies the network policy.
+            .network(NetworkAllowlist::allow_all().block_private_ips(false))
+            .http_transport(Arc::new(net::HostTransport::new(link.clone())));
         for (key, value) in &options.env {
             builder = builder.env(key, value);
         }

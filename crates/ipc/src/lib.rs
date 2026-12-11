@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -156,6 +156,19 @@ pub enum Call {
         /// (`pip install -U`).
         upgrade: bool,
     },
+    /// An HTTP request from guest code (`fetch`, `XMLHttpRequest`, `requests`, `curl`). The host
+    /// checks it against the network policy, resolves the name itself and makes the request; the
+    /// call's body is the request body. Replies [`Reply::Http`], or fails with
+    /// [`ErrorCode::NetworkDenied`] (the policy refused it) or [`ErrorCode::Network`] (it failed).
+    Http {
+        method: String,
+        /// An absolute `http` or `https` URL.
+        url: String,
+        headers: Vec<(String, String)>,
+        /// Follow redirects on the host, each hop checked against the policy, as `fetch` and
+        /// `XMLHttpRequest` do. `false` returns a redirect to the guest (`curl` without `-L`).
+        follow: bool,
+    },
 }
 
 /// A script for the worker's shell ([`HostMsg::Shell`]).
@@ -282,6 +295,15 @@ pub enum Reply {
         refresh: bool,
         error: Option<String>,
     },
+    /// The response to [`Call::Http`]: any status, redirects included when not followed. Body =
+    /// the response body, already decoded if the server compressed it.
+    Http {
+        status: u16,
+        status_text: String,
+        /// The URL that answered (after redirects).
+        url: String,
+        headers: Vec<(String, String)>,
+    },
 }
 
 /// Why a [`Call`] failed.
@@ -308,6 +330,10 @@ pub enum ErrorCode {
     NameTooLong,
     /// The sandbox filesystem is full (`fs.max_bytes` / `fs.max_files`).
     NoSpace,
+    /// The network policy refused a request (`network.mode`, `network.allow`, private ranges).
+    NetworkDenied,
+    /// A permitted request failed: DNS, connection, TLS, a timeout or a response over the limit.
+    Network,
 }
 
 impl CallError {

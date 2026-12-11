@@ -5,9 +5,12 @@ use pyo3::prelude::*;
 
 #[pymodule]
 mod _native {
+    use std::sync::Arc;
+    use std::time::Duration;
+
     use pyo3::prelude::*;
     use pyo3::types::PyBytes;
-    use trapezium_core::envelope::{self, Handle};
+    use trapezium_core::envelope::{self, Handle, NetworkHandler};
 
     /// The library version.
     #[pyfunction]
@@ -27,6 +30,29 @@ mod _native {
         handle: Handle,
     }
 
+    /// Call the Python handler from the sandbox's thread (the GIL is taken for the call). An
+    /// exception or a malformed return value is the failure the guest sees.
+    fn python_handler(handler: Py<PyAny>) -> NetworkHandler {
+        Arc::new(move |head: &str, body: &[u8], timeout: Option<Duration>| {
+            Python::attach(|py| {
+                let out = handler
+                    .call1(
+                        py,
+                        (
+                            head,
+                            PyBytes::new(py, body),
+                            timeout.map(|t| t.as_secs_f64()),
+                        ),
+                    )
+                    .map_err(|e| format!("the network handler raised {e}"))?;
+                let (json, bytes) = out
+                    .extract::<(String, Bound<'_, PyBytes>)>(py)
+                    .map_err(|e| format!("the network handler returned something else: {e}"))?;
+                Ok((json, bytes.as_bytes().to_vec()))
+            })
+        })
+    }
+
     #[pymethods]
     impl NativeSandbox {
         #[new]
@@ -37,9 +63,18 @@ mod _native {
         }
 
         /// Create the sandbox from options (JSON). `package_dir` is where `runtime/` is installed.
-        #[pyo3(signature = (options_json, package_dir=None))]
-        fn open(&self, py: Python<'_>, options_json: &str, package_dir: Option<&str>) -> String {
-            py.detach(|| self.handle.open(options_json, package_dir))
+        /// `network_handler(request_json, body, timeout_s)` returns `(response_json, body)` and
+        /// answers guest requests the policy permits in place of the network.
+        #[pyo3(signature = (options_json, package_dir=None, network_handler=None))]
+        fn open(
+            &self,
+            py: Python<'_>,
+            options_json: &str,
+            package_dir: Option<&str>,
+            network_handler: Option<Py<PyAny>>,
+        ) -> String {
+            let handler = network_handler.map(python_handler);
+            py.detach(|| self.handle.open_with(options_json, package_dir, handler))
         }
 
         /// Run one operation (`run`, `install`, `fs.*`, `info`, `close`) with JSON arguments.

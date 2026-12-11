@@ -1,12 +1,17 @@
 //! Node.js binding. Deliberately thin: every function forwards JSON to `trapezium_core::envelope`
 //! so Node and Python behave identically. The TypeScript API lives in `src/index.ts`.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, SyncSender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
-use napi::bindgen_prelude::{AsyncTask, Buffer};
-use napi::{Env, Task};
+use napi::bindgen_prelude::{AsyncTask, Buffer, Unknown};
+use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
+use napi::{Env, Status, Task};
 use napi_derive::napi;
-use trapezium_core::envelope::{self, Handle};
+use trapezium_core::envelope::{self, Handle, NetworkHandler};
 
 /// The library version.
 #[napi]
@@ -30,10 +35,72 @@ pub struct CallResult {
     pub data: Buffer,
 }
 
+/// A guest request for the network handler. JavaScript answers it with
+/// [`NativeSandbox::respond`] and the same `id`.
+#[napi(object)]
+pub struct HandlerCall {
+    pub id: u32,
+    /// `{"method", "url", "headers": [[name, value], ...]}`
+    pub request: String,
+    pub body: Buffer,
+}
+
+type Reply = Result<(String, Vec<u8>), String>;
+
+/// Requests waiting for JavaScript's answer, by id.
+#[derive(Default)]
+struct Pending {
+    next: AtomicU32,
+    waiting: Mutex<HashMap<u32, SyncSender<Reply>>>,
+}
+
+/// Weak: a sandbox with a handler doesn't keep Node running (a pending run does).
+type HandlerFn =
+    ThreadsafeFunction<HandlerCall, Unknown<'static>, HandlerCall, Status, false, true>;
+
+/// Hand each request to JavaScript on its thread and wait for `respond`, at most for what's left
+/// of the run's time limit.
+fn js_handler(handler: HandlerFn, pending: Arc<Pending>) -> NetworkHandler {
+    Arc::new(move |head: &str, body: &[u8], timeout: Option<Duration>| {
+        let id = pending.next.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = mpsc::sync_channel(1);
+        pending
+            .waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id, tx);
+        let call = HandlerCall {
+            id,
+            request: head.to_owned(),
+            body: body.to_vec().into(),
+        };
+        let status = handler.call(call, ThreadsafeFunctionCallMode::Blocking);
+        let reply = if status == Status::Ok {
+            match timeout {
+                Some(t) => rx
+                    .recv_timeout(t)
+                    .map_err(|_| "the network handler timed out".to_owned()),
+                None => rx
+                    .recv()
+                    .map_err(|_| "the network handler went away".to_owned()),
+            }
+        } else {
+            Err(format!("the network handler couldn't be called ({status})"))
+        };
+        pending
+            .waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+        reply?
+    })
+}
+
 /// A sandbox slot. Every method runs on the libuv thread pool and resolves to a JSON envelope.
 #[napi]
 pub struct NativeSandbox {
     handle: Arc<Handle>,
+    pending: Arc<Pending>,
 }
 
 #[napi]
@@ -43,18 +110,56 @@ impl NativeSandbox {
     pub fn new() -> Self {
         Self {
             handle: Arc::default(),
+            pending: Arc::default(),
         }
     }
 
     /// Create the sandbox from options (JSON). `packageDir` is where `runtime/` is installed.
+    /// `handler` gets each guest request the policy permits, in place of the network, and answers
+    /// it with [`NativeSandbox::respond`].
     #[napi(ts_return_type = "Promise<string>")]
     #[must_use]
-    pub fn open(&self, options_json: String, package_dir: Option<String>) -> AsyncTask<Open> {
+    pub fn open(
+        &self,
+        options_json: String,
+        package_dir: Option<String>,
+        #[napi(ts_arg_type = "((call: HandlerCall) => void) | undefined | null")] handler: Option<
+            HandlerFn,
+        >,
+    ) -> AsyncTask<Open> {
         AsyncTask::new(Open {
             handle: Arc::clone(&self.handle),
             options_json,
             package_dir,
+            handler: handler.map(|h| js_handler(h, Arc::clone(&self.pending))),
         })
+    }
+
+    /// Answer a [`HandlerCall`]: the response (`{"status", "status_text"?, "headers"?}`) and its
+    /// body, or the error message the guest sees. An unknown or late `id` is ignored.
+    #[napi]
+    #[allow(clippy::needless_pass_by_value)] // napi passes owned values across the boundary.
+    pub fn respond(
+        &self,
+        id: u32,
+        response_json: Option<String>,
+        body: Option<Buffer>,
+        error: Option<String>,
+    ) {
+        let reply = match (response_json, error) {
+            (Some(json), None) => Ok((json, body.map(|b| b.to_vec()).unwrap_or_default())),
+            (_, Some(message)) => Err(message),
+            (None, None) => Err("the network handler gave no response".to_owned()),
+        };
+        let sender = self
+            .pending
+            .waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+        if let Some(sender) = sender {
+            let _ = sender.try_send(reply);
+        }
     }
 
     /// Run one operation (`run`, `install`, `fs.*`, `info`, `close`) with JSON arguments.
@@ -80,6 +185,7 @@ pub struct Open {
     handle: Arc<Handle>,
     options_json: String,
     package_dir: Option<String>,
+    handler: Option<NetworkHandler>,
 }
 
 impl Task for Open {
@@ -87,9 +193,11 @@ impl Task for Open {
     type JsValue = String;
 
     fn compute(&mut self) -> napi::Result<String> {
-        Ok(self
-            .handle
-            .open(&self.options_json, self.package_dir.as_deref()))
+        Ok(self.handle.open_with(
+            &self.options_json,
+            self.package_dir.as_deref(),
+            self.handler.take(),
+        ))
     }
 
     fn resolve(&mut self, _env: Env, output: String) -> napi::Result<String> {

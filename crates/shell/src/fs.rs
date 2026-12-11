@@ -70,6 +70,8 @@ fn io_error(e: CallError) -> bashkit::Error {
         ErrorCode::NotEmpty => IoKind::DirectoryNotEmpty,
         ErrorCode::NameTooLong => IoKind::InvalidFilename,
         ErrorCode::NoSpace => IoKind::StorageFull,
+        ErrorCode::NetworkDenied => IoKind::PermissionDenied,
+        ErrorCode::Network => IoKind::Other,
         ErrorCode::Invalid | ErrorCode::Module => IoKind::InvalidInput,
     };
     IoError::new(kind, e.message).into()

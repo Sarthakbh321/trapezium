@@ -10,7 +10,9 @@ publish.workspace = true
 [dependencies]
 deno_core = "=0.414.0"
 deno_error = "=0.7.1"
-encoding_rs = "0.8.44"
+deno_fetch = "0.285.0"
+deno_web = "0.292.0"
+deno_webidl = "0.261.0"
 getrandom = "0.4.4"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

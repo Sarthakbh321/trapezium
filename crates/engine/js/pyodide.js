@@ -11,6 +11,7 @@ const {
   op_trz_fs_unlink,
   op_trz_fs_utimes,
   op_trz_fs_write,
+  op_trz_http,
 } = globalThis.Deno.core.ops;
 
 // Boot Pyodide from the engine's assets. Pyodide and Emscripten pick their environment from the
@@ -28,10 +29,31 @@ export async function bootPyodide({
   globalThis.WorkerGlobalScope = class WorkerGlobalScope {};
   try {
     const { loadPyodide } = await import(moduleURL);
-    return await loadPyodide({ indexURL, ...options });
+    return await hidingWebGlobals(() => loadPyodide({ indexURL, ...options }));
   } finally {
     delete globalThis.WorkerGlobalScope;
     globalThis.process = process;
+  }
+}
+
+// Globals Pyodide must not see while it loads. Emscripten loads WebAssembly with `fetch` whenever
+// it exists, and Pyodide's files come from the host's asset store (`read`), never the network.
+// Pyodide schedules its callbacks over a `MessageChannel` when there is one, and an open port keeps
+// the event loop alive, so no later run would finish; it uses timers instead.
+const HIDDEN_FROM_PYODIDE = ["fetch", "MessageChannel"];
+
+async function hidingWebGlobals(load) {
+  const saved = HIDDEN_FROM_PYODIDE.map((name) => [
+    name,
+    Object.getOwnPropertyDescriptor(globalThis, name),
+  ]);
+  for (const name of HIDDEN_FROM_PYODIDE) delete globalThis[name];
+  try {
+    return await load();
+  } finally {
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+    }
   }
 }
 
@@ -279,6 +301,93 @@ export function mountVfs(pyodide, mountpoint, root = mountpoint, { readOnly = fa
 }
 
 // The sandbox's Python: one interpreter per worker, started on first use (`Sandbox` in the core).
+// The synchronous XMLHttpRequest urllib3's Emscripten backend uses (so `requests` works): one host
+// call per request, checked against the network policy. Only urllib3 gets it (RUNNER patches its
+// module when it's imported); it isn't a global, as Node has none. A refusal or failure throws a
+// `NetworkError`, which urllib3 raises as a connection error with the host's message.
+class HostXMLHttpRequest {
+  #method = "GET";
+  #url = "";
+  #headers = [];
+  #response = null;
+  responseType = "";
+  timeout = 0;
+  readyState = 0;
+  status = 0;
+  statusText = "";
+
+  open(method, url, async = true) {
+    if (async) throw new TypeError("only synchronous requests are supported");
+    this.#method = String(method).toUpperCase();
+    this.#url = String(url);
+    this.#headers = [];
+    this.readyState = 1;
+  }
+
+  setRequestHeader(name, value) {
+    this.#headers.push([String(name), String(value)]);
+  }
+
+  overrideMimeType() {}
+
+  abort() {}
+
+  send(body) {
+    let bytes = new Uint8Array(0);
+    if (typeof body === "string") bytes = new TextEncoder().encode(body);
+    else if (body instanceof ArrayBuffer) bytes = new Uint8Array(body);
+    else if (ArrayBuffer.isView(body)) {
+      bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength).slice();
+    }
+    let reply;
+    try {
+      reply = op_trz_http(
+        { method: this.#method, url: this.#url, headers: this.#headers, follow: true },
+        bytes,
+      );
+    } catch (e) {
+      const match = /^\[([a-z_]+)\] ([\s\S]*)$/.exec(e?.message ?? "");
+      const message = match
+        ? match[1] === "network_denied"
+          ? `${match[2]} (network_denied)`
+          : match[2]
+        : String(e?.message ?? e);
+      const err = new Error(message);
+      err.name = match && /timed out$/.test(match[2]) ? "TimeoutError" : "NetworkError";
+      throw err;
+    }
+    this.status = reply.status;
+    this.statusText = reply.statusText;
+    this.responseURL = reply.url;
+    this.#headers = reply.headers;
+    this.#response = reply.body;
+    this.readyState = 4;
+  }
+
+  getAllResponseHeaders() {
+    return this.#headers.map(([name, value]) => `${name}: ${value}\r\n`).join("");
+  }
+
+  getResponseHeader(name) {
+    const key = String(name).toLowerCase();
+    const values = this.#headers.filter(([n]) => n.toLowerCase() === key).map(([, v]) => v);
+    return values.length > 0 ? values.join(", ") : null;
+  }
+
+  get response() {
+    if (this.#response === null) return null;
+    const b = this.#response;
+    if (this.responseType === "arraybuffer") {
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+    }
+    return this.responseText;
+  }
+
+  get responseText() {
+    return this.#response === null ? "" : new TextDecoder().decode(this.#response);
+  }
+}
+
 let python = null;
 
 // Runs guest code in `__main__` (so names persist between runs, like a notebook) with top-level
@@ -356,8 +465,19 @@ def _deny_executor(module):
         _spawn_denied()
     module.ProcessPoolExecutor.__init__ = __init__
 
+# urllib3's Emscripten backend (what \`requests\` uses in Pyodide) makes each request with a
+# synchronous XMLHttpRequest: give it the host's (set on this module by startPython), and tell it
+# it isn't in Node (it would refuse) or a browser's main thread.
+def _host_xhr(module):
+    import types
+    module.js = types.SimpleNamespace(XMLHttpRequest=XMLHttpRequest)
+    module.is_in_node = lambda: False
+    module.is_in_browser_main_thread = lambda: False
+    module.has_jspi = lambda: False
+
 # Modules patched when first imported, to keep them off the start-up path.
 _ON_IMPORT = {
+    "urllib3.contrib.emscripten.fetch": _host_xhr,
     "multiprocessing.process": lambda m: setattr(m.BaseProcess, "start", _spawn_denied),
     "multiprocessing.context": lambda m: setattr(m.BaseContext, "Manager", _spawn_denied),
     "multiprocessing.pool": _deny_pool,
@@ -498,6 +618,7 @@ export async function startPython({ sitePackages, writable, cwd }) {
   const module = pyodide.runPython("import types; types.ModuleType('_trapezium')");
   pyodide.runPython(RUNNER, { globals: module.__dict__ });
   module.USER_DIRS = pyodide.toPy(writable.map((dir) => `${dir.replace(/\/$/, "")}/`));
+  module.XMLHttpRequest = HostXMLHttpRequest;
   const sys = pyodide.pyimport("sys");
   sys.modules.set("_trapezium", module);
   pyodide.runPython(
@@ -526,10 +647,12 @@ export function runPythonCommand(request, { invalidateCaches = false } = {}) {
 export async function loadPackages(names) {
   if (!python) throw new Error("Python has not been started");
   const errors = [];
-  await python.pyodide.loadPackage(names, {
-    messageCallback: () => {},
-    errorCallback: (message) => errors.push(message),
-  });
+  await hidingWebGlobals(() =>
+    python.pyodide.loadPackage(names, {
+      messageCallback: () => {},
+      errorCallback: (message) => errors.push(message),
+    }),
+  );
   if (errors.length > 0) throw new Error(errors.join("\n"));
   python.pyodide.runPython("import importlib; importlib.invalidate_caches()");
 }

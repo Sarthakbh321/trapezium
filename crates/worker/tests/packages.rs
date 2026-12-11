@@ -45,6 +45,7 @@ fn spawn(assets: Assets, vfs: Vfs) -> Worker {
         require_lockdown: cfg!(target_os = "linux"),
         clock: std::sync::Arc::new(trapezium_testkit::FakeClock::new()),
         memory_mb: 0,
+        network: trapezium_core::net::Network::default(),
     })
     .unwrap();
     eprintln!("lockdown: {:?}", worker.lockdown());

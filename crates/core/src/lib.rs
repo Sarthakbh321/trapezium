@@ -11,6 +11,7 @@ mod cjs;
 pub mod clock;
 pub mod config;
 pub mod envelope;
+pub mod net;
 pub mod sandbox;
 pub mod worker;
 

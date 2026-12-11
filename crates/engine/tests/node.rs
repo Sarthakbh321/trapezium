@@ -524,6 +524,53 @@ fn fs_streams_module_and_globals() {
     assert!(calls.vfs().exists("/workspace/in.txt.gz"));
 }
 
+/// What packages read when they load (undici, which cheerio imports, reads all of these): Node's
+/// constant tables, message ports and the WHATWG streams, all real.
+#[test]
+fn modules_packages_read_when_they_load() {
+    let mut e = engine(&[]);
+    let v = e
+        .eval(
+            "t.js",
+            r#"(async () => {
+                const http2 = await import("node:http2");
+                const zlib = await import("node:zlib");
+                const wt = await import("node:worker_threads");
+                const web = await import("node:stream/web");
+                const { port1, port2 } = new wt.MessageChannel();
+                const got = new Promise((resolve) => (port2.onmessage = (m) => { resolve(m.data); port2.close(); }));
+                port1.postMessage({ n: [1, 2] });
+                wt.markAsUncloneable({});
+                const chunks = [];
+                await new web.ReadableStream({ start(c) { c.enqueue("a"); c.enqueue("b"); c.close(); } })
+                    .pipeTo(new web.WritableStream({ write(c) { chunks.push(c); } }));
+                let zstd;
+                try { zlib.createZstdDecompress(); } catch (err) { zstd = err.code; }
+                return [
+                    http2.constants.HTTP2_HEADER_AUTHORITY,
+                    typeof zlib.constants.ZSTD_d_windowLogMax,
+                    zstd,
+                    (await got).n,
+                    chunks.join(""),
+                    web.ReadableStream === ReadableStream,
+                ];
+            })()"#
+                .into(),
+        )
+        .unwrap();
+    assert_eq!(
+        v,
+        json!([
+            ":authority",
+            "number",
+            "ERR_NOT_SUPPORTED",
+            [1, 2],
+            "ab",
+            true
+        ])
+    );
+}
+
 #[test]
 fn unavailable_builtins_load_but_fail_when_used() {
     let mut e = engine(&[("/workspace/addon/build/addon.node", "\u{7f}ELF")]);
@@ -534,6 +581,7 @@ fn unavailable_builtins_load_but_fail_when_used() {
                 const out = [];
                 for (const [name, use] of [
                     ["child_process", (m) => m.execSync("ls")],
+                    // A client request is made; a refusal arrives later as its "error" event.
                     ["http", (m) => m.request("http://example.com")],
                     ["net", (m) => new m.Socket()],
                     ["worker_threads", (m) => new m.Worker("x.js")],
@@ -560,7 +608,7 @@ fn unavailable_builtins_load_but_fail_when_used() {
         json!([
             [
                 "process_spawn_denied",
-                "network_denied",
+                "ran",
                 "network_denied",
                 "process_spawn_denied",
                 "ERR_NOT_SUPPORTED",

@@ -273,13 +273,13 @@ fn disabled_runtimes_and_unsupported_options_are_errors() {
     assert_eq!(err.code, ErrorCode::RuntimeDisabled);
 
     let err = Sandbox::new(
-        options(json!({ "network": { "mode": "on" } })),
+        options(json!({ "runtimes": { "python": { "preload": ["numpy"] } } })),
         runtime(None),
     )
     .unwrap_err();
     assert_eq!(
         (err.code, err.path.as_str()),
-        (ErrorCode::UnsupportedOption, "network.mode")
+        (ErrorCode::UnsupportedOption, "runtimes.python.preload")
     );
 }
 
@@ -446,7 +446,10 @@ fn a_handle_finds_the_runtime_in_its_package_and_runs_every_operation() {
         call("fs.exists", json!({ "path": "x" }), b"")["error"]["code"],
         "closed"
     );
-    let bad = handle.open(r#"{"network": {"mode": "on"}}"#, package.to_str());
+    let bad = handle.open(
+        r#"{"runtimes": {"python": {"preload": ["numpy"]}}}"#,
+        package.to_str(),
+    );
     assert!(bad.contains("unsupported_option"), "{bad}");
 
     let mut options = json!({ "deterministic": true, "packages": { "install": false } });

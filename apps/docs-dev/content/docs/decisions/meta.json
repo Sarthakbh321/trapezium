@@ -22,6 +22,7 @@
     "0018-node-and-package-commands",
     "0019-untimed-python-start-in-scripts",
     "0020-denied-capabilities-name-their-error",
-    "0021-zip-and-unzip"
+    "0021-zip-and-unzip",
+    "0022-guest-network"
   ]
 }

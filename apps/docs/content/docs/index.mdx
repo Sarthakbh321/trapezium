@@ -3,7 +3,7 @@ title: trapezium
 description: An embeddable sandbox for AI agents, with files, shell, Python and JS/TS, real packages, and no containers, VMs or services.
 ---
 
-<Callout type="warn" title="Pre-release">Nothing is published yet. Files, the shell, Python, JavaScript/TypeScript with Node's built-in modules (`fs`, `stream`, `zlib`, `events`, `crypto` hashes and more; no child processes or sockets yet) and package installs (npm, PyPI, and Pyodide's builds of numpy, pandas, matplotlib and others) work from the repo. Shell scripts run `node`, `npx` and `npm run`. Child processes, network access for guest code and snapshots are coming.</Callout>
+<Callout type="warn" title="Pre-release">Nothing is published yet. Files, the shell, Python, JavaScript/TypeScript with Node's built-in modules (`fs`, `stream`, `zlib`, `events`, `crypto` hashes and more; no child processes or sockets yet) and package installs (npm, PyPI, and Pyodide's builds of numpy, pandas, matplotlib and others) work from the repo. Shell scripts run `node`, `npx` and `npm run`. Network access to the hosts you allow works. Child processes and snapshots are coming.</Callout>
 
 Give your agent a filesystem, a shell, and Python + JavaScript/TypeScript, with numpy, pandas and npm
 packages. It runs inside your app, with no VM, no Docker flags and no paid sandbox service.
@@ -56,12 +56,45 @@ installed in a version that fits are left as they are.
 Errors in the code you run come back as a nonzero `exit_code` (`exitCode`) with the error on
 `stderr`. Problems with the sandbox itself raise `SandboxError`, which has a stable `code`.
 
+## Network
+
+Guest code has no network unless you allow it. List the hosts it may reach, as `host:port`
+(`*.example.com:443` for subdomains), and `fetch`, `node:http`/`https` (axios and friends),
+Python's `requests` and `curl` in scripts all work for those hosts:
+
+```python
+sb = Sandbox(network={"mode": "allowlist", "allow": ["api.github.com:443"]})
+sb.run_python("import requests; print(requests.get('https://api.github.com/zen').text)")
+sb.shell("curl -s https://api.github.com/zen")
+```
+
+Your side makes every request: it checks the host against the list, looks up the address itself and
+refuses private, loopback and cloud-metadata addresses (so an allowed name can't point inside your
+network), and checks every redirect again. Anything else fails with `network_denied`; in JavaScript,
+`fetch` rejects with `TypeError: fetch failed` and the reason in `cause`. `"mode": "on"` allows any
+public host. Responses arrive whole, within the run's time limit. Raw sockets, WebSockets and
+servers aren't available.
+
+To answer requests yourself (mocks, recorded responses, your own proxy, adding credentials the
+guest never sees), pass a network handler. It gets only the requests the allowlist permits:
+
+```python
+from trapezium import HttpRequest, HttpResponse, Sandbox
+
+def handler(request: HttpRequest) -> HttpResponse:
+    return HttpResponse(headers=[("content-type", "application/json")], body='{"ok": true}')
+
+sb = Sandbox(network={"mode": "allowlist", "allow": ["api.example.com:443"]}, network_handler=handler)
+```
+
+In TypeScript it's `Sandbox.create({ network: {...}, networkHandler: async (request) => ({ body: "..." }) })`.
+
 What the sandbox doesn't allow fails with a code that says so, on `stderr` and as a JavaScript
 error's `code`: `process_spawn_denied` (`child_process`, `subprocess`, `os.system`,
-`multiprocessing`), `listen_denied` (servers), `network_denied` (network clients) and
+`multiprocessing`), `listen_denied` (servers), `network_denied` (requests the network policy refuses) and
 `native_addon` (`.node` addons).
 
 ## Secure by default
 
-No host files, no network, no host env vars, bounded CPU, memory and output. Everything is
+No host files, no network unless you allow hosts, no host env vars, bounded CPU, memory and output. Everything is
 configurable when you need more. Security and configuration guides are coming with the first release.

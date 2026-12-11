@@ -39,7 +39,7 @@ const BUILTINS = {
   // The packages our wrappers wrap, and Node-flavoured builds of the web polyfills.
   "url-legacy": require.resolve("url/url.js"),
   "util-vendored": require.resolve("util/util.js"),
-  "abort-controller": require.resolve("abort-controller/dist/abort-controller.js"),
+  "abort-controller": own("abort-controller.js"),
 };
 
 const builtins = {

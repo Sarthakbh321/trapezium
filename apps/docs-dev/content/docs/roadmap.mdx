@@ -65,6 +65,14 @@ description: Phases, each gated by the tests that prove its requirements.
 | `node` and package commands in scripts ([ADR 0018](/docs/decisions/0018-node-and-package-commands)): `node` (files, `-e`, `-p`, stdin) in a fresh engine per command, `npx`, `npm run`/`test`/`start`/`exec`, `node_modules/.bin` shims written by npm installs | Done. 1 more workload supported (46 of 55): `tsc` with TypeScript 6. TypeScript 7's `tsc` is a native binary (the new `wasi` gap, for 7.1's WebAssembly build). `child_process` routed to the shell comes next (vitest) |
 | Workload corpus, multi-step: 27 workflows agents run end to end (edit-test-fix loops with pytest, tsc, prettier and eslint; ETL from CSV through SQLite to an Excel report; forecasts, A/B tests, clustering, GIS; invoice and mail-merge batches; Markdown published as HTML and Word; incident log triage; config migration), several libraries and both runtimes per task. New gaps: `shell-commands`, `npm-cli`, `python-bins`, `git`, `sqlite-cli` | Done: 92 workloads. Expectations of the new ones are predictions until `pnpm workloads:run --all` confirms them |
 | `zip` and `unzip` in scripts ([ADR 0021](/docs/decisions/0021-zip-and-unzip)): real zip archives with Info-ZIP's options and messages in place of bashkit's own format; extraction skips entries that would leave the destination and caps each entry at 512 MiB. Python's boolean exit statuses (`sys.exit(False)`) are 0 or 1 | Done. 4 more workloads supported (`invoice-batch`, `mail-merge-docx`, `image-batch`, `python-format-lint`) |
+| Guest network ([ADR 0022](/docs/decisions/0022-guest-network)): `network.mode` `allowlist` / `on`. Every request is a host call (`Call::Http`, IPC protocol 10) checked against the policy, resolved on the host with private ranges dropped, redirects re-checked hop by hop. `curl`/`wget` are bashkit's over a host transport; JS `fetch` and the web platform are deno_web and deno_fetch with their network ops replaced; `node:http`/`https` clients are ours; Python `requests` uses urllib3's Pyodide backend over a host `XMLHttpRequest`. A network handler in both bindings (`network_handler` / `networkHandler`, ADR 0008's first provider) answers permitted requests in place of the network; `pnpm workloads:run` serves recorded responses through it | Done. See the follow-ups below |
+
+### Follow-ups
+
+| Item | Why it's open | Done when |
+|---|---|---|
+| Remove the `deny.toml` exceptions for hickory 0.25 (17 RUSTSEC advisories) and `rustls-pemfile` | deno_fetch 0.285 requires hickory-resolver 0.25; the fixes are in 0.26. The code is compiled into the worker but never runs (the engine replaces deno_fetch's network ops) | A deno_fetch release on hickory 0.26 ([denoland/deno#36322](https://github.com/denoland/deno/pull/36322)); drop the exceptions and `cargo deny check` stays green |
+| `curl` with bundled short flags (`-sL`, `-fsSL`) | bashkit 0.23's `curl` parses each flag separately, and its builtin can't be wrapped | Fixed in bashkit (upstream issue), then a test with `curl -fsSL` |
 
 ## Node API layer
 
@@ -74,7 +82,8 @@ plan was [ADR 0004](/docs/decisions/0004-deno-core-own-ops)'s):
 | Kind | Modules | Approach |
 |---|---|---|
 | Pure JS, no OS access | `path`, `buffer`, `events`, `stream`, `util`, `url`, `querystring`, `string_decoder`, `assert`, `zlib`, `crypto` hashes | **Vendored** npm ports of Node's modules (`readable-stream`, `buffer`, `events`, `browserify-zlib`, `@noble/hashes`…). Pinned in the catalog, licences listed in the bundle, updated deliberately. Done |
-| OS-facing | `fs`, `process`, `child_process`, `net`/`http`, `os`, `crypto` (randomness) | **Ours**, over capability-checked ops (VFS, shell, host network). Done for `fs`, `process`, `os`, `crypto`; `child_process` and the network modules are stubs until process routing and the network policy |
+| OS-facing | `fs`, `process`, `child_process`, `net`/`http`, `os`, `crypto` (randomness) | **Ours**, over capability-checked ops (VFS, shell, host network). Done for `fs`, `process`, `os`, `crypto` and the `http`/`https` clients ([ADR 0022](/docs/decisions/0022-guest-network)); `child_process` is a stub until process routing; `net`, `tls`, `dgram` and servers stay denied |
+| Web platform | `stream/web`, `worker_threads`' message ports, the web globals | The engine's (deno_web, [ADR 0022](/docs/decisions/0022-guest-network)). `http2` and Zstandard/Brotli `zlib` constants are Node's tables, read by packages when they load (undici); their functions stay unavailable |
 | Module system | `require`, `module.createRequire`, CommonJS, ESM interop, named exports from CommonJS | Ours. ES modules by syntax and named exports from CommonJS ([ADR 0017](/docs/decisions/0017-cjs-named-exports)) done |
 
 Compatibility is measured, not assumed: Node's own test cases for these modules (the subset that

@@ -46,36 +46,6 @@ pub(crate) fn op_trz_asset_read_text(
         .map_err(|_| JsErrorBox::type_error(format!("asset is not UTF-8: {path}")))
 }
 
-#[op2]
-#[string]
-pub(crate) fn op_trz_decode(
-    #[string] label: &str,
-    fatal: bool,
-    ignore_bom: bool,
-    #[buffer] bytes: &[u8],
-) -> Result<String, JsErrorBox> {
-    let encoding = encoding_rs::Encoding::for_label(label.trim().as_bytes())
-        .ok_or_else(|| JsErrorBox::range_error(format!("unsupported encoding: {label}")))?;
-    let mut decoder = if ignore_bom {
-        encoding.new_decoder_without_bom_handling()
-    } else {
-        encoding.new_decoder_with_bom_removal()
-    };
-    let cap = decoder
-        .max_utf8_buffer_length(bytes.len())
-        .ok_or_else(|| JsErrorBox::range_error("input too large"))?;
-    let mut out = String::with_capacity(cap);
-    if fatal {
-        let (result, _) = decoder.decode_to_string_without_replacement(bytes, &mut out, true);
-        if !matches!(result, encoding_rs::DecoderResult::InputEmpty) {
-            return Err(JsErrorBox::type_error("The encoded data was not valid"));
-        }
-    } else {
-        let _ = decoder.decode_to_string(bytes, &mut out, true);
-    }
-    Ok(out)
-}
-
 #[op2(fast)]
 pub(crate) fn op_trz_random_fill(#[buffer] buf: &mut [u8]) -> Result<(), JsErrorBox> {
     getrandom::fill(buf).map_err(|e| JsErrorBox::generic(e.to_string()))
@@ -103,6 +73,8 @@ fn call_error(e: &CallError) -> JsErrorBox {
         ErrorCode::NotEmpty => "ENOTEMPTY",
         ErrorCode::NameTooLong => "ENAMETOOLONG",
         ErrorCode::NoSpace => "ENOSPC",
+        ErrorCode::NetworkDenied => "network_denied",
+        ErrorCode::Network => "network",
     };
     JsErrorBox::generic(format!("[{code}] {}", e.message))
 }
@@ -341,4 +313,60 @@ pub(crate) fn op_trz_load(
         ModuleFormat::Json => "json",
     };
     Ok(Loaded { format, source })
+}
+
+/// What [`op_trz_http`] sends: the request line and headers (the body is a separate buffer).
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HttpHead {
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    /// Follow redirects on the host (`fetch`'s default), or return them.
+    follow: bool,
+}
+
+#[derive(Serialize)]
+pub(crate) struct HttpResponse {
+    status: u16,
+    #[serde(rename = "statusText")]
+    status_text: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: deno_core::ToJsBuffer,
+}
+
+/// An HTTP request, made by the host under the network policy. Blocks until the whole response
+/// is back. Fails with `[network_denied]` when the policy refuses it and `[network]` when it fails.
+#[op2]
+#[serde]
+pub(crate) fn op_trz_http(
+    state: &mut OpState,
+    #[serde] head: HttpHead,
+    #[buffer] body: &[u8],
+) -> Result<HttpResponse, JsErrorBox> {
+    let call = Call::Http {
+        method: head.method,
+        url: head.url,
+        headers: head.headers,
+        follow: head.follow,
+    };
+    match host_call_with(state, call, body)? {
+        (
+            Reply::Http {
+                status,
+                status_text,
+                url,
+                headers,
+            },
+            body,
+        ) => Ok(HttpResponse {
+            status,
+            status_text,
+            url,
+            headers,
+            body: body.into(),
+        }),
+        (other, _) => Err(unexpected(&other)),
+    }
 }

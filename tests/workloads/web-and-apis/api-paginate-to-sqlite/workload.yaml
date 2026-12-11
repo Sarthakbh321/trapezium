@@ -45,5 +45,4 @@ outputs:
     kind: csv
     columns: [status, high, low]
     rows: 3
-expect:
-  gap: [network]
+expect: supported

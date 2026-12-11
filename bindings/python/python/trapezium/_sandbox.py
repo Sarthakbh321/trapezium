@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 
@@ -102,6 +103,60 @@ class Info(TypedDict):
     lockdown: Lockdown
 
 
+@dataclass(frozen=True)
+class HttpRequest:
+    """A guest's HTTP request, as a :data:`NetworkHandler` gets it."""
+
+    method: str
+    #: The absolute URL, query included.
+    url: str
+    headers: list[tuple[str, str]]
+    body: bytes
+
+
+@dataclass(frozen=True)
+class HttpResponse:
+    """What a :data:`NetworkHandler` answers. A ``str`` body is sent as UTF-8."""
+
+    status: int = 200
+    headers: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    body: bytes | str = b""
+    status_text: str = ""
+
+
+#: Answers guest requests in place of the network: mocks and recorded responses, your own proxy,
+#: or injecting credentials. It gets only requests the network policy permits (``network.mode``
+#: and ``network.allow`` still apply), each redirect hop on its own. An exception is the failure the
+#: guest sees.
+NetworkHandler = Callable[[HttpRequest], HttpResponse]
+
+
+def _native_handler(
+    handler: NetworkHandler,
+) -> Callable[[str, bytes, float | None], tuple[str, bytes]]:
+    def call(head_json: str, body: bytes, _timeout: float | None) -> tuple[str, bytes]:
+        head = json.loads(head_json)
+        request = HttpRequest(
+            method=head["method"],
+            url=head["url"],
+            headers=[(name, value) for name, value in head["headers"]],
+            body=body,
+        )
+        response = handler(request)
+        if not isinstance(response, HttpResponse):  # pyright: ignore[reportUnnecessaryIsInstance]
+            msg = f"the network handler must return an HttpResponse, not {type(response).__name__}"
+            raise TypeError(msg)
+        data = response.body.encode() if isinstance(response.body, str) else bytes(response.body)
+        meta = {
+            "status": response.status,
+            "status_text": response.status_text,
+            "headers": [[name, value] for name, value in response.headers],
+        }
+        return json.dumps(meta), data
+
+    return call
+
+
 def _unwrap(envelope: str) -> Any:
     result = json.loads(envelope)
     if "error" in result:
@@ -140,14 +195,23 @@ class Sandbox:
 
     Calls block until done and release the GIL meanwhile; a sandbox can be shared between threads
     (calls run one at a time).
+
+    ``network_handler`` answers the guest's HTTP requests in place of the network (see
+    :data:`NetworkHandler`); the network policy still decides which requests reach it.
     """
 
     #: Files in and out. Relative paths are relative to the working directory (``/workspace``).
     fs: SandboxFs
 
-    def __init__(self, **options: Unpack[SandboxOptions]) -> None:
+    def __init__(
+        self,
+        *,
+        network_handler: NetworkHandler | None = None,
+        **options: Unpack[SandboxOptions],
+    ) -> None:
         native = _native.NativeSandbox()
-        _unwrap(native.open(json.dumps(options), _PACKAGE_DIR))
+        handler = None if network_handler is None else _native_handler(network_handler)
+        _unwrap(native.open(json.dumps(options), _PACKAGE_DIR, handler))
         self._handle = _Handle(native)
         self.fs = SandboxFs(self._handle)
 

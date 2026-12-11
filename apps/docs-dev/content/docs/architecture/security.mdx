@@ -73,9 +73,15 @@ refuses to use it unless config says otherwise.
 
 ## Network
 
-- **Guest network:** off by default. When enabled, guest `fetch`/sockets become ops that run on the host
-  against an allowlist (host, port, method), with DNS resolution on the host. Private, link-local and
-  metadata ranges are blocked (e.g. `169.254.169.254`) unless explicitly allowed.
+- **Guest network:** off by default (`network.mode = "off"`). With `allowlist` or `on`, every guest
+  request (`curl`, `fetch`, `node:http`, Python `requests`) is one host call
+  ([ADR 0022](/docs/decisions/0022-guest-network)): the host checks the scheme and `host:port`
+  against `network.allow`, resolves the name itself, drops private, loopback, link-local (cloud
+  metadata, `169.254.169.254`), CGNAT, multicast and reserved addresses (and IPv4 embedded in IPv6)
+  unless an allow entry names the address, and connects only to the addresses it checked, so DNS
+  rebinding gets nowhere. Redirects are checked hop by hop, and credentials don't follow to another
+  origin. No proxy from the host's environment. The worker still has no socket: raw TCP, UDP,
+  WebSocket and servers are refused (`network_denied`, `listen_denied`).
 - **Package installs:** happen on the host with a separate allowlist (default: the npm registry, PyPI and
   the Pyodide package index). The guest chooses package *names* only. Responses are hash-verified.
 

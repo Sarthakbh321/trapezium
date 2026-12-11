@@ -100,8 +100,22 @@ def test_bad_options_raise_config_error() -> None:
 
 def test_options_it_cannot_honour_yet() -> None:
     with pytest.raises(SandboxError) as info:
-        Sandbox(**{**HOST, "network": {"mode": "on"}})
-    assert (info.value.code, info.value.path) == ("unsupported_option", "network.mode")
+        Sandbox(**{**HOST, "runtimes": {"python": {"preload": ["numpy"]}}})
+    assert (info.value.code, info.value.path) == ("unsupported_option", "runtimes.python.preload")
+
+
+def test_requests_off_the_allowlist_are_refused() -> None:
+    # Refused by the host's policy before anything is sent, so this needs no network.
+    sb = Sandbox(**{**HOST, "network": {"mode": "allowlist", "allow": ["api.example.com:443"]}})
+    r = sb.run_js(
+        "try { await fetch('https://evil.example.net/') }"
+        " catch (e) { console.log(e.message, e.cause.message) }"
+    )
+    assert r.stdout.startswith("fetch failed evil.example.net:443 isn't in network.allow"), r.stderr
+    assert "(network_denied)" in r.stdout
+    r = sb.shell("curl -s https://evil.example.net/")
+    assert r.exit_code != 0
+    assert "network_denied" in r.stderr
 
 
 def test_installs_off_and_calls_after_close() -> None:
@@ -128,3 +142,41 @@ def test_memory_past_the_limit_is_a_memory_limit_error() -> None:
             'import { readFileSync } from "node:fs"; console.log(readFileSync("kept.txt", "utf8"));'
         )
         assert out.stdout == "still here\n"
+
+
+def test_a_network_handler_answers_the_guest_in_place_of_the_network() -> None:
+    from trapezium import HttpRequest, HttpResponse
+
+    seen: list[HttpRequest] = []
+
+    def handler(request: HttpRequest) -> HttpResponse:
+        seen.append(request)
+        if request.url == "https://api.example.com/v1/orders?status=open":
+            return HttpResponse(headers=[("content-type", "application/json")], body='{"n": 2}')
+        if request.url == "https://api.example.com/echo":
+            return HttpResponse(status=201, status_text="Created", body=request.body)
+        raise LookupError(f"no recorded response for {request.url}")
+
+    sb = Sandbox(
+        **{**HOST, "network": {"mode": "allowlist", "allow": ["api.example.com:443"]}},
+        network_handler=handler,
+    )
+    r = sb.run_js(
+        "const r = await fetch('https://api.example.com/v1/orders?status=open');"
+        "console.log(r.status, r.headers.get('content-type'), (await r.json()).n);"
+        "const p = await fetch('https://api.example.com/echo', { method: 'POST', body: 'hi' });"
+        "console.log(p.status, p.statusText, await p.text());"
+        "for (const u of ['https://api.example.com/none', 'https://evil.example.net/']) {"
+        "  try { await fetch(u) } catch (e) { console.log(e.cause.message) } }"
+    )
+    assert r.stdout.splitlines() == [
+        "200 application/json 2",
+        "201 Created hi",
+        "the network handler raised LookupError: no recorded response for "
+        "https://api.example.com/none",
+        "evil.example.net:443 isn't in network.allow (network_denied)",
+    ], r.stderr
+    assert sb.shell("curl -s 'https://api.example.com/v1/orders?status=open'").stdout == '{"n": 2}'
+    post = next(q for q in seen if q.url.endswith("/echo"))
+    assert (post.method, post.body) == ("POST", b"hi")
+    assert all("evil" not in q.url for q in seen), "refused requests never reach the handler"

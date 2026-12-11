@@ -15,6 +15,7 @@ fn options(assets: Assets) -> WorkerOptions {
         require_lockdown: false,
         clock: std::sync::Arc::new(trapezium_testkit::FakeClock::new()),
         memory_mb: 0,
+        network: trapezium_core::net::Network::default(),
     }
 }
 

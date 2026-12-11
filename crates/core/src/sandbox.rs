@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
+use crate::net::{HttpTransport, Network, Transport};
 use serde::Serialize;
 use trapezium_ipc::{LockdownReport, PythonSetup, Reply, ShellRequest, ShellResult};
 use trapezium_pkg::pyodide::{Lock, LockPackage};
@@ -26,9 +27,7 @@ use trapezium_vfs::{Kind, Limits, Vfs, VfsError};
 use crate::assets::Assets;
 use crate::calls::strip_types;
 use crate::clock::{Clock, FixedClock, SystemClock};
-use crate::config::{
-    Backend, Config, IsolationLevel, IsolationMode, NetworkMode, Packages as PackagesConfig,
-};
+use crate::config::{Backend, Config, IsolationLevel, IsolationMode, Packages as PackagesConfig};
 use crate::worker::{EvalOutcome, Worker, WorkerError, WorkerOptions};
 
 /// The Pyodide release the engine is built for (`scripts/fetch-pyodide.mjs` fetches it).
@@ -275,6 +274,8 @@ pub struct Sandbox {
     runtime: Runtime,
     clock: Arc<dyn Clock>,
     fetch: Arc<dyn Fetch + Send + Sync>,
+    /// Makes guest HTTP requests once the network policy permits them.
+    transport: Arc<dyn Transport>,
     /// `None` only after [`Sandbox::close`], or while a failed worker is being replaced.
     worker: Option<Worker>,
     python_started: bool,
@@ -326,6 +327,21 @@ impl Sandbox {
         runtime: Runtime,
         fetch: Arc<dyn Fetch + Send + Sync>,
     ) -> Result<Self, SandboxError> {
+        Self::with_transport(config, runtime, fetch, Arc::new(HttpTransport::new()))
+    }
+
+    /// [`Sandbox::with_fetch`] with the transport guest HTTP requests go through once the network
+    /// policy permits them (tests serve responses).
+    ///
+    /// # Errors
+    ///
+    /// As [`Sandbox::new`].
+    pub fn with_transport(
+        config: Config,
+        runtime: Runtime,
+        fetch: Arc<dyn Fetch + Send + Sync>,
+        transport: Arc<dyn Transport>,
+    ) -> Result<Self, SandboxError> {
         check_supported(&config)?;
         let clock: Arc<dyn Clock> = if config.deterministic {
             Arc::new(FixedClock::default())
@@ -346,6 +362,7 @@ impl Sandbox {
             runtime,
             clock,
             fetch,
+            transport,
             worker: None,
             python_started: false,
             python_stale: false,
@@ -907,6 +924,7 @@ impl Sandbox {
             require_lockdown: self.config.isolation.minimum == IsolationLevel::Locked,
             clock: Arc::clone(&self.clock),
             memory_mb: self.config.limits.memory_mb,
+            network: Network::with_transport(&self.config.network, Arc::clone(&self.transport)),
         });
         match worker {
             Ok(worker) => Ok(worker),
@@ -1161,9 +1179,6 @@ fn check_supported(config: &Config) -> Result<(), SandboxError> {
     if !config.fs.mounts.is_empty() {
         return unsupported("fs.mounts", "mounting host directories");
     }
-    if config.network.mode != NetworkMode::Off {
-        return unsupported("network.mode", "network access for guest code");
-    }
     if !config.runtimes.python.preload.is_empty() {
         return unsupported("runtimes.python.preload", "preloading Python packages");
     }
@@ -1322,10 +1337,11 @@ mod tests {
 
     #[test]
     fn unsupported_options_fail_loudly() {
-        let config = crate::config::resolve(r#"{"network": {"mode": "on"}}"#).unwrap();
+        let config =
+            crate::config::resolve(r#"{"runtimes": {"python": {"preload": ["numpy"]}}}"#).unwrap();
         let err = check_supported(&config).unwrap_err();
         assert_eq!(err.code, ErrorCode::UnsupportedOption);
-        assert_eq!(err.path, "network.mode");
+        assert_eq!(err.path, "runtimes.python.preload");
         assert!(check_supported(&Config::default()).is_ok());
     }
 
