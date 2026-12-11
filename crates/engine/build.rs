@@ -13,7 +13,7 @@
 
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::{env, fs};
 
 /// The Deno extension crates the engine includes.
@@ -24,18 +24,17 @@ const SKIP: &[&str] = &["tests", "benches", "examples", "target", "node_modules"
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let output = Command::new(cargo)
-        .args([
-            "metadata",
-            "--format-version",
-            "1",
-            "--offline",
-            "--manifest-path",
-        ])
-        .arg(manifest.join("Cargo.toml"))
-        .output()
-        .expect("run cargo metadata");
+    let manifest = manifest.join("Cargo.toml");
+    let target = env::var("TARGET").expect("TARGET");
+    // Only the target's packages: a build downloads no others, and offline metadata needs them all.
+    // Offline first; a build that skipped some (another member's dev-dependencies) lets cargo
+    // fetch them.
+    let output = metadata(&manifest, &target, true);
+    let output = if output.status.success() {
+        output
+    } else {
+        metadata(&manifest, &target, false)
+    };
     assert!(
         output.status.success(),
         "cargo metadata failed: {}",
@@ -77,6 +76,27 @@ fn main() {
     code.push_str("];\n");
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("deno_sources.rs");
     fs::write(out, code).expect("write deno_sources.rs");
+}
+
+/// `cargo metadata` for the packages built for `target`.
+fn metadata(manifest: &Path, target: &str, offline: bool) -> Output {
+    let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let mut command = Command::new(cargo);
+    command.args([
+        "metadata",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        target,
+    ]);
+    if offline {
+        command.arg("--offline");
+    }
+    command
+        .arg("--manifest-path")
+        .arg(manifest)
+        .output()
+        .expect("run cargo metadata")
 }
 
 /// Every `.js` / `.ts` file under `dir` (type declarations aside).
