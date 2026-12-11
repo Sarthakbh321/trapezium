@@ -4,6 +4,7 @@
 //! [`AssetSource`], guest files and modules from [`HostCalls`] (the host's VFS), and guest output
 //! is captured into [`Output`]. See ADR 0004.
 
+mod embed;
 mod fetch;
 mod loader;
 mod ops;
@@ -180,17 +181,18 @@ impl Engine {
             extensions: vec![
                 // The web platform from Deno's extensions (streams, URL, Blob, encoding, events,
                 // structuredClone, MessageChannel, fetch), loaded by web.js on demand.
-                deno_webidl::deno_webidl::init(),
-                deno_web::deno_web::init(
+                // Their scripts are compiled in (embed.rs), not read from disk.
+                embed::embedded(deno_webidl::deno_webidl::init()),
+                embed::embedded(deno_web::deno_web::init(
                     Arc::new(deno_web::BlobStore::default()),
                     None,
                     false,
                     deno_web::InMemoryBroadcastChannel::default(),
-                ),
-                Extension {
+                )),
+                embed::embedded(Extension {
                     middleware_fn: Some(Box::new(fetch::replace_ops)),
                     ..deno_fetch::deno_fetch::init(deno_fetch::Options::default())
-                },
+                }),
                 Extension {
                     esm_files: Cow::Borrowed(&BOOTSTRAP),
                     lazy_loaded_js_files: Cow::Borrowed(&DENO_STANDINS),

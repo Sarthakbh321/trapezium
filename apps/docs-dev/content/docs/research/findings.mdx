@@ -68,7 +68,7 @@ seccomp profile, unprivileged.
 | Seccomp kills are visible in the kernel audit log (`type=1326`, syscall number) | **Confirmed** | How the allowlist was derived. CI prints them on failure |
 | x86_64 allowlist | **Confirmed** (CI) | Same list. Landlock `full` on the Ubuntu runner kernel |
 | V8 uses memory protection keys (`pkey_*`) for JIT code, only on CPUs with PKU | **Confirmed** (CI, flaky by runner CPU) | `pkey_alloc` / `pkey_mprotect` / `pkey_free` allowed. Not visible on arm64 |
-| deno_core 0.414 reads `esm = [...]` extension files from their absolute build path at startup (no snapshot) | **Confirmed** (kind job) | The bootstrap is compiled in with `ascii_str_include!`. The worker binary needs no files at runtime |
+| deno_core 0.414 reads `esm = [...]` extension files from their absolute build path at startup (no snapshot) | **Confirmed** (kind job; again for deno_web/deno_fetch in the Docker and lockdown jobs) | The bootstrap is compiled in with `ascii_str_include!`. Deno's extension crates use the same macro, so `crates/engine/build.rs` finds them with `cargo metadata` and generates an `ascii_str_include!` for each of their scripts. `embed.rs` swaps these in for the recorded paths, and a unit test fails if any script would still be read from disk. The worker binary needs no files at runtime |
 | `PR_SET_PDEATHSIG` fires when the *thread* that spawned the worker exits | Known Linux behaviour | Bindings must spawn workers from a long-lived thread |
 
 ## Packages and the Node layer (spike)
