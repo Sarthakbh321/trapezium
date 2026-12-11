@@ -187,6 +187,22 @@ fn python_runs_in_the_sandbox_like_a_process() {
     assert_eq!(r.stdout, "ok\n");
     let r = sh(&mut sb, "python -c 'raise ValueError(\"boom\")'");
     assert_eq!(r.exit_code, 1);
+    // Starting a process fails with the documented error, however it's tried, rather than
+    // pretending to work (Pyodide's os.system returns 0).
+    for code in [
+        "import os; os.system('ls')",
+        "import subprocess; subprocess.run(['ls'])",
+        "from multiprocessing import Pool; Pool(2)",
+        "from concurrent.futures import ProcessPoolExecutor; ProcessPoolExecutor()",
+    ] {
+        let r = sh(&mut sb, &format!("python -c \"{code}\""));
+        assert_eq!(r.exit_code, 1, "{code}");
+        assert!(
+            r.stderr.contains("(process_spawn_denied)"),
+            "{code}: {}",
+            r.stderr
+        );
+    }
     assert!(r.stderr.contains("ValueError: boom"), "{}", r.stderr);
     assert!(!r.stderr.contains("runpy"), "{}", r.stderr);
     // The shell started Python; run_python uses the same interpreter, and its own globals.

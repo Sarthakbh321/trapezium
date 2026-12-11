@@ -481,6 +481,7 @@
     "config",
     "cpuUsage",
     "cwd",
+    "dlopen",
     "emitWarning",
     "env",
     "execArgv",

@@ -66,7 +66,19 @@ export function codeError(Kind, code, message) {
   return err;
 }
 
-// What a sandboxed program gets for a capability the sandbox doesn't offer.
-export function unsupported(what) {
+// What a sandboxed program gets for a capability the sandbox doesn't offer. A capability the
+// sandbox denies by design carries its documented error code (`process_spawn_denied`...), named
+// in the message too, so it shows on stderr; anything else is ERR_NOT_SUPPORTED.
+// A native addon (a `.node` file) can't load: the sandbox runs JavaScript only.
+export function nativeAddon(file) {
+  return codeError(
+    Error,
+    "native_addon",
+    `${file} is a native addon, which can't load in the sandbox (native_addon); use a package without native code`,
+  );
+}
+
+export function unsupported(what, code) {
+  if (code) return codeError(Error, code, `${what} is not available in the sandbox (${code})`);
   return codeError(Error, "ERR_NOT_SUPPORTED", `${what} is not available in the sandbox`);
 }

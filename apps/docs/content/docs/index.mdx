@@ -56,6 +56,11 @@ installed in a version that fits are left as they are.
 Errors in the code you run come back as a nonzero `exit_code` (`exitCode`) with the error on
 `stderr`. Problems with the sandbox itself raise `SandboxError`, which has a stable `code`.
 
+What the sandbox doesn't allow fails with a code that says so, on `stderr` and as a JavaScript
+error's `code`: `process_spawn_denied` (`child_process`, `subprocess`, `os.system`,
+`multiprocessing`), `listen_denied` (servers), `network_denied` (network clients) and
+`native_addon` (`.node` addons).
+
 ## Secure by default
 
 No host files, no network, no host env vars, bounded CPU, memory and output. Everything is

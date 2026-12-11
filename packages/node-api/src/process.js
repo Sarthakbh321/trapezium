@@ -1,7 +1,7 @@
 // `process`: an EventEmitter with the fixed facts of the sandbox. Nothing here reads the host.
 import { Buffer } from "node:buffer";
 import { EventEmitter } from "node:events";
-import { CWD, ops } from "./internal.js";
+import { CWD, nativeAddon, ops } from "./internal.js";
 
 const decoder = new TextDecoder();
 
@@ -129,6 +129,9 @@ const process = Object.assign(new EventEmitter(), {
   },
   binding(name) {
     throw new Error(`No such module: ${name}`);
+  },
+  dlopen(_module, filename) {
+    throw nativeAddon(filename);
   },
   stdout: new Output(1),
   stderr: new Output(2),

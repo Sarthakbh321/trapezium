@@ -526,7 +526,7 @@ fn fs_streams_module_and_globals() {
 
 #[test]
 fn unavailable_builtins_load_but_fail_when_used() {
-    let mut e = engine(&[]);
+    let mut e = engine(&[("/workspace/addon/build/addon.node", "\u{7f}ELF")]);
     let v = e
         .eval(
             "t.js",
@@ -539,10 +539,15 @@ fn unavailable_builtins_load_but_fail_when_used() {
                     ["worker_threads", (m) => new m.Worker("x.js")],
                     ["vm", (m) => m.runInNewContext("1")],
                     ["crypto", (m) => m.createCipheriv("aes-128-cbc", "k", "iv")],
+                    ["http", (m) => m.createServer().listen(3000)],
+                    ["module", (m) => m.createRequire("/workspace/x.js")("./addon/build/addon.node")],
+                    ["process", (m) => m.default.dlopen({}, "/workspace/addon/build/addon.node")],
                 ]) {
                     const m = await import(`node:${name}`);
                     try { use(m); out.push("ran"); } catch (e) { out.push(e.code); }
                 }
+                // What a denial says, for an agent reading stderr.
+                try { (await import("node:child_process")).spawn("ls"); } catch (e) { out.push(e.message); }
                 const { isMainThread } = await import("node:worker_threads");
                 const { STATUS_CODES } = await import("node:http");
                 return [out, isMainThread, STATUS_CODES[404]];
@@ -550,7 +555,25 @@ fn unavailable_builtins_load_but_fail_when_used() {
                 .into(),
         )
         .unwrap();
-    assert_eq!(v, json!([vec!["ERR_NOT_SUPPORTED"; 6], true, "Not Found"]));
+    assert_eq!(
+        v,
+        json!([
+            [
+                "process_spawn_denied",
+                "network_denied",
+                "network_denied",
+                "process_spawn_denied",
+                "ERR_NOT_SUPPORTED",
+                "ERR_NOT_SUPPORTED",
+                "listen_denied",
+                "native_addon",
+                "native_addon",
+                "node:child_process spawn() is not available in the sandbox (process_spawn_denied)"
+            ],
+            true,
+            "Not Found"
+        ])
+    );
 }
 
 #[test]

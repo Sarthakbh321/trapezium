@@ -1,0 +1,49 @@
+---
+title: "0020: What the sandbox denies by design fails with a documented error code"
+description: Starting processes, listening, network access and native addons fail in guest code with a documented code (process_spawn_denied, listen_denied, network_denied, native_addon) as the JS error's code and in the message. Pyodide's ways of starting processes all raise process_spawn_denied. Scripts report errors as exit codes, so the workload runner reads the code from stderr.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+The workload corpus documents how each unsupported task must fail: `command_not_found`,
+`no_compatible_wheel`, `native_addon`, `process_spawn_denied`, `listen_denied`, `network_denied`.
+Only `no_compatible_wheel` existed. The Node API layer's stubs all threw `ERR_NOT_SUPPORTED`
+([ADR 0015](/docs/decisions/0015-node-api-layer)), the same as for features that are merely
+missing (`vm`, brotli). Pyodide failed some ways of starting a process deep inside
+(`multiprocessing`'s semaphores) and let `os.system` return 0 having run nothing, so an agent would
+believe the command ran.
+
+These failures happen inside guest code or a script, which report errors as an exception and a
+nonzero exit, not as a sandbox error: a script's failing command is an exit code, as in bash.
+
+## Decision
+- **Denials carry the documented code.** In JavaScript, a stub for something the sandbox denies by
+  design throws an `Error` whose `code` is the documented one, named in the message too
+  ("node:child_process spawn() is not available in the sandbox (process_spawn_denied)"):
+  `child_process`, `cluster.fork` and `worker_threads.Worker` are `process_spawn_denied`; servers
+  (`createServer`, `Server`) are `listen_denied`; clients, sockets and DNS are `network_denied`.
+  Features that are only missing keep `ERR_NOT_SUPPORTED`.
+- **Native addons.** `require` of a `.node` file and `process.dlopen` throw `native_addon` before
+  anything loads.
+- **Python can't start processes, and says so.** `subprocess.Popen`, `os.system`/`popen`/`fork`/
+  `exec*`/`spawn*`, `multiprocessing` processes, pools and managers, and `ProcessPoolExecutor` raise
+  `PermissionError` with `process_spawn_denied` in the message. Only functions Pyodide has are
+  replaced, so feature checks (`hasattr(os, "fork")`) don't change. `multiprocessing` and
+  `concurrent.futures` are patched when first imported, keeping them off Python's start.
+- **Scripts keep bash's conventions.** An unknown command is exit 127 with "command not found"
+  (`command_not_found`); an install error ends with its code in parentheses.
+- **The runner reads them.** An `unsupported` step fails as documented when the sandbox raises the
+  code, or the step exits nonzero with the code on stderr (exit 127 for `command_not_found`).
+
+## Alternatives
+- **New `SandboxError` codes, raised from `run_js` and `shell`.** Guest code can catch and handle
+  these errors, and a script's failing command must not end the whole script; raising would
+  break both.
+- **Node's style of code (`ERR_PROCESS_SPAWN_DENIED`).** The documented names are shared by both
+  runtimes and the shell, and match the sandbox's own error codes.
+
+## Consequences
+- An agent reading stderr learns why a call failed and which capability it needs.
+- `network_denied` is what guest network access gives while `network.mode` is `off`; the network
+  work replaces those stubs with host-checked clients.

@@ -20,6 +20,7 @@
     "0016-memory-limit",
     "0017-cjs-named-exports",
     "0018-node-and-package-commands",
-    "0019-untimed-python-start-in-scripts"
+    "0019-untimed-python-start-in-scripts",
+    "0020-denied-capabilities-name-their-error"
   ]
 }

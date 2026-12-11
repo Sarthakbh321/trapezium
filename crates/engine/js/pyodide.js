@@ -334,6 +334,82 @@ def _print_traceback(e):
 # Options that change nothing here.
 _IGNORED = {"-u", "-B", "-E", "-s", "-S", "-I", "-q", "-O", "-OO", "-b", "-d", "-v"}
 
+# Guests can't start processes. Pyodide fails some ways of trying deep inside (multiprocessing's
+# semaphores) and lets others pretend to work (os.system returns 0): every way raises the
+# documented error instead, named in the message so it shows on stderr.
+def _spawn_denied(*_args, **_kwargs):
+    import errno
+    raise PermissionError(errno.EPERM, "starting a process isn't possible in the sandbox (process_spawn_denied)")
+
+def _deny_pool(module):
+    init = module.Pool.__init__
+    def __init__(self, *args, **kwargs):
+        if isinstance(self, module.ThreadPool):
+            return init(self, *args, **kwargs)
+        self._state = module.CLOSE
+        _spawn_denied()
+    module.Pool.__init__ = __init__
+
+def _deny_executor(module):
+    def __init__(self, *args, **kwargs):
+        _spawn_denied()
+    module.ProcessPoolExecutor.__init__ = __init__
+
+# Modules patched when first imported, to keep them off the start-up path.
+_ON_IMPORT = {
+    "multiprocessing.process": lambda m: setattr(m.BaseProcess, "start", _spawn_denied),
+    "multiprocessing.context": lambda m: setattr(m.BaseContext, "Manager", _spawn_denied),
+    "multiprocessing.pool": _deny_pool,
+    "concurrent.futures.process": _deny_executor,
+}
+
+class _PatchOnImport:
+    def find_spec(self, name, path=None, target=None):
+        patch = _ON_IMPORT.get(name)
+        if patch is None:
+            return None
+        import importlib.util
+        sys.meta_path.remove(self)
+        try:
+            spec = importlib.util.find_spec(name)
+        finally:
+            sys.meta_path.insert(0, self)
+        if spec is None or spec.loader is None:
+            return spec
+        spec.loader = _PatchingLoader(spec.loader, patch)
+        return spec
+
+class _PatchingLoader:
+    def __init__(self, loader, patch):
+        self.loader, self.patch = loader, patch
+
+    def create_module(self, spec):
+        return self.loader.create_module(spec)
+
+    def exec_module(self, module):
+        self.loader.exec_module(module)
+        self.patch(module)
+
+def _deny_processes():
+    import os, subprocess
+    for name in (
+        "system", "popen", "fork", "forkpty", "posix_spawn", "posix_spawnp",
+        "execv", "execve", "execvp", "execvpe", "execl", "execle", "execlp", "execlpe",
+        "spawnv", "spawnve", "spawnvp", "spawnvpe", "spawnl", "spawnle", "spawnlp", "spawnlpe",
+    ):
+        if hasattr(os, name):
+            setattr(os, name, _spawn_denied)
+
+    class Popen(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            self._child_created = False
+            _spawn_denied()
+
+    subprocess.Popen = Popen
+    sys.meta_path.insert(0, _PatchOnImport())
+
+_deny_processes()
+
 def run_command(request):
     """\`python ...\` from the shell: request is JSON {argv, stdin, cwd, env}. Returns the exit code."""
     import builtins, io, json, os, runpy

@@ -3,16 +3,60 @@
 import { EventEmitter } from "node:events";
 import { unsupported } from "./internal.js";
 
-function thrower(name) {
+// What the sandbox denies by design, as `module name` (`module *` for the whole module), and the
+// documented error each throws. Everything else a stub lists is just not implemented.
+const DENIED = {
+  process_spawn_denied: [
+    "child_process *",
+    "cluster fork",
+    "cluster setupPrimary",
+    "cluster setupMaster",
+    "worker_threads Worker",
+  ],
+  listen_denied: [
+    "http createServer",
+    "http Server",
+    "http2 createServer",
+    "http2 createSecureServer",
+    "net createServer",
+    "net Server",
+    "tls createServer",
+    "tls Server",
+  ],
+  network_denied: [
+    "http request",
+    "http get",
+    "http Agent",
+    "http ClientRequest",
+    "http2 connect",
+    "net connect",
+    "net createConnection",
+    "net Socket",
+    "tls connect",
+    "tls TLSSocket",
+    "dgram *",
+    "dns *",
+    "dns/promises *",
+  ],
+};
+
+function deniedCode(module, name) {
+  for (const [code, entries] of Object.entries(DENIED)) {
+    if (entries.includes(`${module} ${name}`) || entries.includes(`${module} *`)) return code;
+  }
+  return undefined;
+}
+
+function thrower(module, name) {
   return () => {
-    throw unsupported(name);
+    throw unsupported(`node:${module} ${name}()`, deniedCode(module, name));
   };
 }
 
-function notAvailableClass(name) {
+function notAvailableClass(module, name) {
   return class {
     constructor() {
-      throw unsupported(name);
+      throw unsupported(`node:${module} ${name}`, deniedCode(module, name));
     }
   };
 }
@@ -20,8 +64,8 @@ function notAvailableClass(name) {
 // A module whose listed functions and classes all throw when used.
 export function stub(module, { functions = [], classes = [], values = {} } = {}) {
   const out = { ...values };
-  for (const fn of functions) out[fn] = thrower(`node:${module} ${fn}()`);
-  for (const cls of classes) out[cls] = notAvailableClass(`node:${module} ${cls}`);
+  for (const fn of functions) out[fn] = thrower(module, fn);
+  for (const cls of classes) out[cls] = notAvailableClass(module, cls);
   return out;
 }
 

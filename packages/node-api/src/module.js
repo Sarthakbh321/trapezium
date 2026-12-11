@@ -1,7 +1,7 @@
 // `require`, CommonJS loading and the `module` built-in. Resolution and loading are host calls
 // (Node's algorithm on the host, over the VFS); TypeScript arrives type-stripped.
 import path from "node:path";
-import { core, hostError, ops } from "./internal.js";
+import { core, hostError, nativeAddon, ops } from "./internal.js";
 import { builtin, builtinNames, isBuiltin } from "./registry.js";
 import { fileURLToPath } from "./url.js";
 
@@ -25,6 +25,7 @@ export function makeRequire(fromPath) {
   const require = (specifier) => {
     const resolved = resolve(specifier);
     if (resolved.startsWith("node:")) return builtin(resolved.slice(5));
+    if (resolved.endsWith(".node")) throw nativeAddon(resolved);
     return requireCjs(resolved);
   };
   require.resolve = (specifier) => {

@@ -2281,7 +2281,15 @@ function codeError(Kind, code, message) {
   err.code = code;
   return err;
 }
-function unsupported(what) {
+function nativeAddon(file) {
+  return codeError(
+    Error,
+    "native_addon",
+    `${file} is a native addon, which can't load in the sandbox (native_addon); use a package without native code`
+  );
+}
+function unsupported(what, code) {
+  if (code) return codeError(Error, code, `${what} is not available in the sandbox (${code})`);
   return codeError(Error, "ERR_NOT_SUPPORTED", `${what} is not available in the sandbox`);
 }
 var ops, core, CWD, MESSAGES, ERRNO;
@@ -2472,6 +2480,9 @@ var init_process = __esm({
       },
       binding(name) {
         throw new Error(`No such module: ${name}`);
+      },
+      dlopen(_module, filename) {
+        throw nativeAddon(filename);
       },
       stdout: new Output(1),
       stderr: new Output(2),
@@ -24971,6 +24982,7 @@ function makeRequire(fromPath) {
   const require2 = (specifier) => {
     const resolved = resolve(specifier);
     if (resolved.startsWith("node:")) return builtin(resolved.slice(5));
+    if (resolved.endsWith(".node")) throw nativeAddon(resolved);
     return requireCjs(resolved);
   };
   require2.resolve = (specifier) => {
@@ -25133,22 +25145,62 @@ init_stream();
 init_globals();
 var import_node_events2 = __toESM(require_events(), 1);
 init_internal();
-function thrower(name) {
+var DENIED = {
+  process_spawn_denied: [
+    "child_process *",
+    "cluster fork",
+    "cluster setupPrimary",
+    "cluster setupMaster",
+    "worker_threads Worker"
+  ],
+  listen_denied: [
+    "http createServer",
+    "http Server",
+    "http2 createServer",
+    "http2 createSecureServer",
+    "net createServer",
+    "net Server",
+    "tls createServer",
+    "tls Server"
+  ],
+  network_denied: [
+    "http request",
+    "http get",
+    "http Agent",
+    "http ClientRequest",
+    "http2 connect",
+    "net connect",
+    "net createConnection",
+    "net Socket",
+    "tls connect",
+    "tls TLSSocket",
+    "dgram *",
+    "dns *",
+    "dns/promises *"
+  ]
+};
+function deniedCode(module, name) {
+  for (const [code, entries] of Object.entries(DENIED)) {
+    if (entries.includes(`${module} ${name}`) || entries.includes(`${module} *`)) return code;
+  }
+  return void 0;
+}
+function thrower(module, name) {
   return () => {
-    throw unsupported(name);
+    throw unsupported(`node:${module} ${name}()`, deniedCode(module, name));
   };
 }
-function notAvailableClass(name) {
+function notAvailableClass(module, name) {
   return class {
     constructor() {
-      throw unsupported(name);
+      throw unsupported(`node:${module} ${name}`, deniedCode(module, name));
     }
   };
 }
 function stub(module, { functions = [], classes = [], values = {} } = {}) {
   const out = { ...values };
-  for (const fn of functions) out[fn] = thrower(`node:${module} ${fn}()`);
-  for (const cls of classes) out[cls] = notAvailableClass(`node:${module} ${cls}`);
+  for (const fn of functions) out[fn] = thrower(module, fn);
+  for (const cls of classes) out[cls] = notAvailableClass(module, cls);
   return out;
 }
 var STATUS_CODES = {

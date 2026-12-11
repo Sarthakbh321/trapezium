@@ -10,7 +10,9 @@ run in order, and the files it leaves behind are re-read on the host by independ
 
 - By default only ``supported`` workloads run, and any that doesn't pass fails the run (the gate).
 - ``--all`` also runs ``gap`` and ``unsupported`` ones, to see what the gaps still block and
-  whether ``unsupported`` ones fail with their documented error. They never fail the run.
+  whether ``unsupported`` ones fail with their documented error: the sandbox raises it, or the
+  step exits nonzero naming it on stderr (exit 127 for ``command_not_found``). They never fail
+  the run.
 - ``FILTER`` keeps workloads whose id contains any of the given strings.
 
 ``sh`` steps run through ``Sandbox.shell``. A step the API can't drive yet (``snapshot``,
@@ -154,7 +156,14 @@ def run_step(sb: Sandbox, n: int, step: dict[str, Any], outcome: Outcome) -> Non
     if result.stderr:
         outcome.log.append(excerpt("stderr", result.stderr))
     if expected_error is not None:
-        raise CheckFailed(f"step {n} ({kind}): expected error `{expected_error}`, but it ran")
+        if failed_with(expected_error, result.exit_code, result.stderr):
+            return
+        reason = (
+            f": exit {result.exit_code}, {error_line(result.stderr)}" if result.exit_code else ""
+        )
+        raise CheckFailed(
+            f"step {n} ({kind}): expected error `{expected_error}`, but it ran{reason}"
+        )
     want_exit = step.get("exit") if step.get("exit") is not None else 0
     if result.exit_code != want_exit:
         reason = error_line(result.stderr)
@@ -164,6 +173,17 @@ def run_step(sb: Sandbox, n: int, step: dict[str, Any], outcome: Outcome) -> Non
             problem = match(step[stream], getattr(result, stream))
             if problem:
                 raise CheckFailed(f"step {n} ({kind}) {stream}: {problem}")
+
+
+def failed_with(error: str, exit_code: int, stderr: str) -> bool:
+    """Whether a step that ran failed with the documented ``error``. Guest code and scripts report
+    errors as a nonzero exit with the code on stderr (a JS error's ``code``, a Python exception's
+    message, an install error's ``(code)``); an unknown command is bash's exit 127."""
+    if exit_code == 0:
+        return False
+    if error == "command_not_found":
+        return exit_code == 127 and "command not found" in stderr
+    return re.search(rf"\b{re.escape(error)}\b", stderr) is not None
 
 
 def error_line(stderr: str) -> str:
