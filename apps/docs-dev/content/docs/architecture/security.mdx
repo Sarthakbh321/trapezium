@@ -17,7 +17,8 @@ installed by the guest. Assume it is actively hostile and knows our source.
 - No read or write to the host filesystem.
 - No network from guest code.
 - No host env vars.
-- No process spawning on the host.
+- No process spawning on the host. A process guest code starts is a new worker, locked down like
+  the first ([ADR 0023](/docs/decisions/0023-processes-are-new-workers)), never a host process.
 - Bounded CPU time, memory, output and VFS size.
 
 **Out of scope (documented, not defended):**
@@ -84,6 +85,17 @@ refuses to use it unless config says otherwise.
   WebSocket and servers are refused (`network_denied`, `listen_denied`).
 - **Package installs:** happen on the host with a separate allowlist (default: the npm registry, PyPI and
   the Pyodide package index). The guest chooses package *names* only. Responses are hash-verified.
+
+## Processes
+
+- **Guest processes** (`child_process`, Python's `subprocess`, `os.system`) are a host call
+  ([ADR 0023](/docs/decisions/0023-processes-are-new-workers)). The host starts a new worker with
+  the same lockdown, the same `isolation.minimum` and the same network policy, and runs the
+  command in its shell. No host program runs; native executables in the VFS are refused
+  (`process_spawn_denied`).
+- **Bounds:** the child's time counts against the run that started it, each child worker has
+  `limits.memory_mb`, and processes nest at most 8 deep, so nesting can use at most 8 × the memory
+  limit at once. Processes run one at a time.
 
 ## Change rules for security-critical code
 

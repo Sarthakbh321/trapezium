@@ -20,6 +20,6 @@ steps:
   - sh: npm test
     stdout:
       contains: ["1 passed"]
-# vitest runs tests in a pool of worker threads or child processes; the shell has to provide one.
+# vitest runs tests in a pool of worker threads or forked processes that exchange messages with it.
 expect:
-  gap: [child-process, node-builtins]
+  gap: [process-ipc]

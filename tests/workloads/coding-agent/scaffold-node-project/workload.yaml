@@ -26,6 +26,6 @@ steps:
   - sh: cd slugify && npm run build && npm test
     stdout:
       contains: ["# pass 2", "# fail 0"]
-# node --test runs each test file in a child process.
+# npm init / npm pkg, and node's test runner (node:test, node --test).
 expect:
-  gap: [npm-cli, child-process]
+  gap: [npm-cli, node-builtins]

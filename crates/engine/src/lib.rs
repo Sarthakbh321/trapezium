@@ -8,6 +8,7 @@ mod embed;
 mod fetch;
 mod loader;
 mod ops;
+mod process;
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -28,6 +29,7 @@ pub(crate) type SharedCalls = Rc<dyn HostCalls>;
 /// The guest's working directory: `process.cwd()`, and where `Engine::eval` code resolves imports.
 pub const GUEST_CWD: &str = "/workspace";
 pub use ops::Output;
+pub use process::{ProcessOutput, ProcessRequest, Processes};
 
 /// Errors from running guest code.
 #[derive(Debug, thiserror::Error)]
@@ -127,6 +129,7 @@ deno_core::extension!(
         ops::op_trz_resolve,
         ops::op_trz_random_fill,
         ops::op_trz_write,
+        process::op_trz_spawn,
     ],
     esm_entry_point = BOOTSTRAP_SPECIFIER,
     options = { assets: SharedAssets, calls: SharedCalls },
@@ -149,6 +152,15 @@ impl Engine {
         calls: impl HostCalls + 'static,
     ) -> Result<Self, EngineError> {
         Self::with_heap_limit(assets, calls, None)
+    }
+
+    /// Let guest code start processes (`child_process`, Python's `subprocess`) through
+    /// `processes`. Without, they fail with `not_supported`.
+    pub fn set_processes(&mut self, processes: Rc<dyn Processes>) {
+        self.runtime
+            .op_state()
+            .borrow_mut()
+            .put::<process::SharedProcesses>(processes);
     }
 
     /// [`Engine::new`], with the JS heap capped at `heap_limit` bytes. Guest code that reaches the

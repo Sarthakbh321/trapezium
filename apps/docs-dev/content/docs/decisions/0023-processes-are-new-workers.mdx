@@ -1,0 +1,90 @@
+---
+title: "0023: A process guest code starts is a new worker running its command in the shell"
+description: child_process, Python's subprocess and os.system run commands as processes. Each is a host call; the host starts a new locked-down worker over the same files, runs the command in its shell to completion and returns its output. Native programs and Python's own processes stay denied.
+---
+
+**Status:** Accepted · 2026-12-11. Amends [ADR 0020](/docs/decisions/0020-denied-capabilities-name-their-error)
+(which denied `child_process` and `subprocess`) and builds on
+[ADR 0018](/docs/decisions/0018-node-and-package-commands).
+
+## Context
+Code that agents run starts processes all the time:
+- build scripts calling `execSync("npm run build")` or `git`;
+- test runners, which run each test file as a child process;
+- Python calling `subprocess.run([sys.executable, "-m", "pip", ...])` or `os.system`.
+
+[ADR 0020](/docs/decisions/0020-denied-capabilities-name-their-error) made these fail with
+`process_spawn_denied`. The shell ([ADR 0013](/docs/decisions/0013-shell-in-the-worker),
+[ADR 0018](/docs/decisions/0018-node-and-package-commands)) already runs everything a process
+would: `node` in a fresh engine, `python`, `npm`, `npx`, `pip` and its own commands. The workload
+corpus had this as the `child-process` gap.
+
+A first attempt ran each process as a new shell inside the worker, on the shell thread. It works
+until the process runs `node`, which covers `npm run` and `npx` too. The process was started from
+inside a V8 op, so the parent engine's scope is still open on the worker's main thread. rusty_v8
+doesn't allow a scope of a second isolate on that thread while the first's is open. A locked-down
+worker can't start threads either.
+
+## Decision
+- **A process is a host call that runs in a new worker.** `child_process` and Python's
+  `subprocess` send `Call::Spawn` (protocol 11) with the script, working directory, environment,
+  an optional time limit and stdin. The host starts a new worker, which is locked down like any
+  other, and runs the script in its shell as a `ShellRequest`, with stdin. It replies with the exit
+  code and output (`Reply::Spawned`).
+  - The child gets the parent's files and assets. They are copy-on-write values and the parent
+    waits, so the child's changes are handed back when it ends, however it ends.
+  - Installs in the child are recorded like the parent's.
+  - `python` in a child boots Pyodide in that worker and loads the Pyodide packages installed so
+    far.
+  - Processes nest (a child's `node` can start processes) up to 8 deep.
+- **Limits are per process.**
+  - **Time:** a child's limit is its own `timeout`, else what's left of the run that started it.
+    Its time counts against that run.
+  - **Memory:** each child worker has `limits.memory_mb`, as a real process has its own memory.
+    The depth cap bounds the total.
+- **The script.**
+  - `spawn`/`execFile` quote the program and arguments; `exec`, `shell: true` and `os.system` pass
+    the line to the shell.
+  - The runtime's own path (`process.execPath`, `sys.executable`) runs `node` / `python3`.
+- **`child_process`** is a module of ours in the Node API layer, as Node documents it:
+  - Sync functions run when called and return or throw as Node's do. `ENOENT` is a missing
+    program; `status` and `stderr` are on a failed command's error; `stdio: "inherit"` writes to
+    the parent's output; stderr goes to the parent by default for `execSync`/`execFileSync`; there
+    are `maxBuffer` and `timeout`.
+  - `spawn`, `exec` and `execFile` run on the next turn of the event loop, once anything written to
+    stdin has ended, and then emit `spawn`, data, `exit` and `close`.
+  - `util.promisify(exec)` resolves with `{ stdout, stderr }`.
+- **Python** gets a `subprocess.Popen` over the same call. `run`, `call`, `check_call`,
+  `check_output`, `communicate`, pipes, `PIPE`/`DEVNULL`/`STDOUT`/files, `timeout`
+  (`TimeoutExpired`), `CalledProcessError` and `FileNotFoundError` all work as CPython's. So do
+  `os.system` and `os.popen`, which uses `Popen`.
+- **What stays denied, with `process_spawn_denied`:**
+  - A native program (ELF, Mach-O, PE or WebAssembly) named by path: only scripts and the sandbox's
+    commands run.
+  - `fork()` (an IPC channel), `worker_threads.Worker`, `cluster.fork`.
+  - Python's `multiprocessing` processes, pools and managers, `ProcessPoolExecutor`, and
+    `os.fork`/`exec*`/`spawn*`. These need a second interpreter sharing the first's objects.
+
+  A missing program is `ENOENT` / `FileNotFoundError`, as in Node and CPython, with
+  `(command_not_found)` in the message.
+
+## Alternatives
+- **A new shell in the worker per process.** Cheaper, but `node` in it would need a V8 isolate on
+  a thread that has none open. That means a pool of threads started before lockdown, one per
+  nesting level, with every host call relayed through the waiting parents. The depth would be
+  capped by the pool, and `python` couldn't run in a child (the parent's interpreter is busy).
+- **Run the child's `node` in the parent's engine.** State and the module cache would leak between
+  processes, and a synchronous call can't wait on code in the same isolate.
+- **Keep denying.** Build scripts, test runners and `pip` via `subprocess` were the commonest
+  remaining failures.
+
+## Consequences
+- `execSync("npm test")`, `subprocess.run([sys.executable, "-m", "pip", "install", ...])` and
+  `os.system("ls")` work. The output arrives when the process ends, not streamed.
+- Each process starts a worker: tens of milliseconds, more when it runs `python` (Pyodide boots in
+  that worker). A pre-warmed pool (phase 4b) applies here too.
+- Processes run one at a time. Tools whose pools run alongside the parent and message it (vitest,
+  jest, tinypool) still can't run: the new `process-ipc` gap.
+- The workloads that expected `process_spawn_denied` from `child_process` now get the error for
+  what they actually hit: a native program (esbuild's binary) or a missing one (Chrome for
+  puppeteer). Python's `multiprocessing` is unchanged.

@@ -87,9 +87,51 @@ pub struct InstallRequest<'a> {
     pub upgrade: bool,
 }
 
-/// Answers a shell script's [`Call::Install`] with [`Reply::Installed`], given the VFS and the
-/// assets (where Pyodide's packages go).
-pub type Installer<'a> = dyn FnMut(&mut Vfs, &mut Assets, &InstallRequest<'_>) -> Reply + 'a;
+/// A process guest code starts ([`Call::Spawn`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpawnRequest {
+    pub script: String,
+    pub cwd: String,
+    pub env: Vec<(String, String)>,
+    pub stdin: Vec<u8>,
+    /// Its time limit: the request's own, or what's left of the run that started it, whichever
+    /// is shorter (`None` when neither limits it).
+    pub timeout: Option<Duration>,
+}
+
+/// What a process did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SpawnOutcome {
+    pub exit_code: i32,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    /// It ran past its time limit and was stopped.
+    pub timed_out: bool,
+}
+
+/// What a worker's requests get from the sandbox beyond its files: installs and processes. Given
+/// the VFS and the assets (where Pyodide's packages go), which either may change.
+pub trait Services {
+    /// Answer a script's [`Call::Install`] with [`Reply::Installed`].
+    fn install(
+        &mut self,
+        vfs: &mut Vfs,
+        assets: &mut Assets,
+        request: &InstallRequest<'_>,
+    ) -> Reply;
+
+    /// Run a process guest code started ([`Call::Spawn`]) to completion.
+    ///
+    /// # Errors
+    ///
+    /// Why it couldn't run at all.
+    fn spawn(
+        &mut self,
+        vfs: &mut Vfs,
+        assets: &mut Assets,
+        request: SpawnRequest,
+    ) -> Result<SpawnOutcome, String>;
+}
 
 /// The result of running guest code.
 #[derive(Clone, Debug, PartialEq)]
@@ -223,12 +265,26 @@ impl Worker {
     ///
     /// Channel and protocol errors. Guest errors are in [`EvalOutcome::result`].
     pub fn eval(&mut self, name: &str, code: &str) -> Result<EvalOutcome, WorkerError> {
+        self.eval_with(name, code, None)
+    }
+
+    /// [`Worker::eval`], with installs and processes served by `services`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Worker::eval`].
+    pub fn eval_with(
+        &mut self,
+        name: &str,
+        code: &str,
+        services: Option<&mut dyn Services>,
+    ) -> Result<EvalOutcome, WorkerError> {
         let id = self.next_id();
         let msg = HostMsg::Eval {
             id,
             name: name.to_owned(),
         };
-        self.run(id, &msg, code.as_bytes())
+        self.run_with(id, &msg, code.as_bytes(), services)
     }
 
     /// Run the module at `path` in the VFS (JS or TS, ESM or CommonJS) as the main module.
@@ -254,12 +310,26 @@ impl Worker {
     ///
     /// Channel and protocol errors. Guest errors are in [`EvalOutcome::result`].
     pub fn run_code(&mut self, path: &str, code: &str) -> Result<EvalOutcome, WorkerError> {
+        self.run_code_with(path, code, None)
+    }
+
+    /// [`Worker::run_code`], with installs and processes served by `services`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Worker::run_code`].
+    pub fn run_code_with(
+        &mut self,
+        path: &str,
+        code: &str,
+        services: Option<&mut dyn Services>,
+    ) -> Result<EvalOutcome, WorkerError> {
         let id = self.next_id();
         let msg = HostMsg::RunCode {
             id,
             path: path.to_owned(),
         };
-        self.run(id, &msg, code.as_bytes())
+        self.run_with(id, &msg, code.as_bytes(), services)
     }
 
     /// Run a script in the worker's shell session. [`EvalOutcome::result`] is a
@@ -269,15 +339,49 @@ impl Worker {
     ///
     /// Channel and protocol errors.
     ///
-    /// The script's installs ([`Call::Install`]) are answered by `install`.
+    /// The script's installs and processes are served by `services`.
     pub fn shell(
         &mut self,
         request: &ShellRequest,
-        install: &mut Installer<'_>,
+        services: &mut dyn Services,
+    ) -> Result<EvalOutcome, WorkerError> {
+        self.shell_with_stdin(request, &[], services)
+    }
+
+    /// [`Worker::shell`], with `stdin` for the script's commands to read.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Worker::shell`].
+    pub fn shell_with_stdin(
+        &mut self,
+        request: &ShellRequest,
+        stdin: &[u8],
+        services: &mut dyn Services,
     ) -> Result<EvalOutcome, WorkerError> {
         let id = self.next_id();
-        let body = serde_json::to_vec(request).map_err(IpcError::Header)?;
-        self.run_with(id, &HostMsg::Shell { id }, &body, Some(install))
+        let mut body = serde_json::to_vec(request).map_err(IpcError::Header)?;
+        body.extend_from_slice(stdin);
+        let msg = HostMsg::Shell {
+            id,
+            stdin_bytes: stdin.len() as u64,
+        };
+        self.run_with(id, &msg, &body, Some(services))
+    }
+
+    /// The assets the worker may read (Pyodide's packages included).
+    #[must_use]
+    pub fn assets(&self) -> &Assets {
+        &self.assets
+    }
+
+    /// Stop the worker and keep its filesystem and assets.
+    #[must_use]
+    pub fn into_parts(mut self) -> (Vfs, Assets) {
+        (
+            std::mem::take(&mut self.vfs),
+            std::mem::take(&mut self.assets),
+        )
     }
 
     fn next_id(&mut self) -> u64 {
@@ -297,12 +401,12 @@ impl Worker {
         id: u64,
         msg: &HostMsg,
         body: &[u8],
-        install: Option<&mut Installer<'_>>,
+        services: Option<&mut dyn Services>,
     ) -> Result<EvalOutcome, WorkerError> {
         let memory = (self.memory_mb > 0).then(|| self.memory_mb.saturating_mul(1 << 20));
         let watchdog = (self.timeout.is_some() || memory.is_some())
             .then(|| Watchdog::start(Arc::clone(&self.child), self.timeout, memory));
-        let result = self.serve(id, msg, body, install, watchdog.as_ref());
+        let result = self.serve(id, msg, body, services, watchdog.as_ref());
         match watchdog.map(Watchdog::stop) {
             Some(Some(Stopped::Timeout(limit))) => Err(WorkerError::Timeout(limit)),
             Some(Some(Stopped::Memory)) => Err(WorkerError::MemoryLimit(self.memory_mb)),
@@ -315,7 +419,7 @@ impl Worker {
         id: u64,
         msg: &HostMsg,
         body: &[u8],
-        mut install: Option<&mut Installer<'_>>,
+        mut services: Option<&mut dyn Services>,
         watchdog: Option<&Watchdog>,
     ) -> Result<EvalOutcome, WorkerError> {
         write_frame(&mut self.tx, msg, body)?;
@@ -368,6 +472,63 @@ impl Worker {
                     };
                     write_frame(&mut self.tx, &HostMsg::Reply { id: req, result }, &body)?;
                 }
+                WorkerMsg::Call {
+                    id: req,
+                    call:
+                        Call::Spawn {
+                            script,
+                            cwd,
+                            env,
+                            timeout_ms,
+                        },
+                } => {
+                    let now = Instant::now();
+                    let left = self.timeout.map(|limit| {
+                        (limit + untimed.at(now).min(PYTHON_START_LIMIT))
+                            .saturating_sub(now.saturating_duration_since(started))
+                            .max(Duration::from_millis(1))
+                    });
+                    let own = timeout_ms.map(Duration::from_millis);
+                    let request = SpawnRequest {
+                        script,
+                        cwd,
+                        env,
+                        stdin: frame.body,
+                        timeout: match (own, left) {
+                            (Some(a), Some(b)) => Some(a.min(b)),
+                            (a, b) => a.or(b),
+                        },
+                    };
+                    self.vfs.set_now(epoch_ms(self.clock.wall()));
+                    // The child's time counts against this run, as a real child's would.
+                    let outcome = match services.as_mut() {
+                        Some(s) => s.spawn(&mut self.vfs, &mut self.assets, request),
+                        None => Err("processes can't be started here".to_owned()),
+                    };
+                    let (result, body) = match outcome {
+                        Ok(out) => {
+                            let stdout_bytes = out.stdout.len() as u64;
+                            let mut body = out.stdout;
+                            body.extend_from_slice(&out.stderr);
+                            (
+                                Ok(Reply::Spawned {
+                                    exit_code: out.exit_code,
+                                    stdout_bytes,
+                                    timed_out: out.timed_out,
+                                }),
+                                body,
+                            )
+                        }
+                        Err(message) => (
+                            Err(trapezium_ipc::CallError {
+                                code: trapezium_ipc::ErrorCode::Invalid,
+                                message,
+                            }),
+                            Vec::new(),
+                        ),
+                    };
+                    write_frame(&mut self.tx, &HostMsg::Reply { id: req, result }, &body)?;
+                }
                 WorkerMsg::AssetRequest { id: req, path } => {
                     let found = self.assets.read(&path);
                     let reply = HostMsg::Asset {
@@ -385,7 +546,7 @@ impl Worker {
                             cwd,
                             upgrade,
                         },
-                } if install.is_some() => {
+                } if services.is_some() => {
                     self.vfs.set_now(epoch_ms(self.clock.wall()));
                     let request = InstallRequest {
                         npm: &npm,
@@ -393,8 +554,8 @@ impl Worker {
                         cwd: &cwd,
                         upgrade,
                     };
-                    let reply = match install.as_mut() {
-                        Some(f) => f(&mut self.vfs, &mut self.assets, &request),
+                    let reply = match services.as_mut() {
+                        Some(s) => s.install(&mut self.vfs, &mut self.assets, &request),
                         None => continue,
                     };
                     let reply = HostMsg::Reply {

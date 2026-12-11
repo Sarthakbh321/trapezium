@@ -23,6 +23,7 @@
     "0019-untimed-python-start-in-scripts",
     "0020-denied-capabilities-name-their-error",
     "0021-zip-and-unzip",
-    "0022-guest-network"
+    "0022-guest-network",
+    "0023-processes-are-new-workers"
   ]
 }

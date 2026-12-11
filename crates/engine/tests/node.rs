@@ -594,8 +594,11 @@ fn unavailable_builtins_load_but_fail_when_used() {
                     const m = await import(`node:${name}`);
                     try { use(m); out.push("ran"); } catch (e) { out.push(e.code); }
                 }
-                // What a denial says, for an agent reading stderr.
-                try { (await import("node:child_process")).spawn("ls"); } catch (e) { out.push(e.message); }
+                // What a denial says, for an agent reading stderr. (This engine has no processes;
+                // in a worker they're new workers.) spawn reports it as an "error" event, as Node
+                // reports a process that can't start.
+                const cp = await import("node:child_process");
+                out.push(await new Promise((resolve) => cp.spawn("ls").on("error", (e) => resolve(e.message))));
                 const { isMainThread } = await import("node:worker_threads");
                 const { STATUS_CODES } = await import("node:http");
                 return [out, isMainThread, STATUS_CODES[404]];

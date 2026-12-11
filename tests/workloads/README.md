@@ -76,23 +76,24 @@ workload with a `snapshot` or `restore` step is reported as _blocked_ until the 
   it must fail fast, never hang or crash. Everything in `expected-unsupported/` is this.
 - `{gap: [...]}`: planned but missing. Lists what it waits for:
 
-| Gap                 | Missing                                                                                                        | Planned                 |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `shell`             | The built-in shell                                                                                             | Done (phase 2)          |
-| `shell-installs`    | `pip install` / `npm install` from the shell                                                                   | Done (phase 2)          |
-| `package-bins`      | Running a package's `bin` (`npx tsc`, `npm test`)                                                              | Done (phase 2)          |
-| `child-process`     | `child_process` / `subprocess` routed to the sandbox's shell                                                   | Phase 2, with the shell |
-| `pyodide-build`     | A feature Pyodide's own build of a package leaves out (polars without Parquet)                                 | Upstream (Pyodide)      |
-| `node-builtins`     | Node modules beyond the spike's fs/path/buffer/process/url/util (`events`, `stream`, `zlib`, `module`, `http`) | Mostly done (phase 2)   |
-| `cjs-named-exports` | `import { x } from "cjs-package"`                                                                              | Done (phase 2)          |
-| `wasi`              | WebAssembly commands through `node:wasi` (TypeScript 7.1's `tsc.wasm` in place of its native `tsc`)            | After TypeScript 7.1    |
-| `network`           | Guest `fetch`/`requests` through the host allowlist                                                            | Done (ADR 0022)         |
-| `snapshots`         | Snapshot and restore of a sandbox                                                                              | Phase 2                 |
-| `shell-commands`    | Commands bashkit lacks that agents use (`zcat`)                                                                | With the shell          |
-| `npm-cli`           | npm commands beyond install/run/test/start/exec (`npm init -y`, `npm pkg set`)                                 | Phase 2                 |
-| `python-bins`       | A pip package's own command (`pyflakes`, `black`) on `PATH`; `python -m` works                                 | Phase 2                 |
-| `git`               | `git` in scripts (bashkit has it behind a feature)                                                             | Phase 2                 |
-| `sqlite-cli`        | The `sqlite3` command (bashkit has it behind a feature; Python's `sqlite3` works)                              | Phase 2                 |
+| Gap                 | Missing                                                                                                        | Planned               |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `shell`             | The built-in shell                                                                                             | Done (phase 2)        |
+| `shell-installs`    | `pip install` / `npm install` from the shell                                                                   | Done (phase 2)        |
+| `package-bins`      | Running a package's `bin` (`npx tsc`, `npm test`)                                                              | Done (phase 2)        |
+| `child-process`     | `child_process` / `subprocess` run as processes in the sandbox                                                 | Done (ADR 0023)       |
+| `process-ipc`       | Processes or threads that run alongside their parent and message it (`fork`, `worker_threads`): test pools     | Later                 |
+| `pyodide-build`     | A feature Pyodide's own build of a package leaves out (polars without Parquet)                                 | Upstream (Pyodide)    |
+| `node-builtins`     | Node modules beyond the spike's fs/path/buffer/process/url/util (`events`, `stream`, `zlib`, `module`, `http`) | Mostly done (phase 2) |
+| `cjs-named-exports` | `import { x } from "cjs-package"`                                                                              | Done (phase 2)        |
+| `wasi`              | WebAssembly commands through `node:wasi` (TypeScript 7.1's `tsc.wasm` in place of its native `tsc`)            | After TypeScript 7.1  |
+| `network`           | Guest `fetch`/`requests` through the host allowlist                                                            | Done (ADR 0022)       |
+| `snapshots`         | Snapshot and restore of a sandbox                                                                              | Phase 2               |
+| `shell-commands`    | Commands bashkit lacks that agents use (`zcat`)                                                                | With the shell        |
+| `npm-cli`           | npm commands beyond install/run/test/start/exec (`npm init -y`, `npm pkg set`)                                 | Phase 2               |
+| `python-bins`       | A pip package's own command (`pyflakes`, `black`) on `PATH`; `python -m` works                                 | Phase 2               |
+| `git`               | `git` in scripts (bashkit has it behind a feature)                                                             | Phase 2               |
+| `sqlite-cli`        | The `sqlite3` command (bashkit has it behind a feature; Python's `sqlite3` works)                              | Phase 2               |
 
 Documented errors used by `unsupported` workloads
 ([ADR 0020](../../apps/docs-dev/content/docs/decisions/0020-denied-capabilities-name-their-error.mdx)):

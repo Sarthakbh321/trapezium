@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -58,9 +58,10 @@ pub enum HostMsg {
     /// is read from the VFS for it; `path` only places it, so relative imports and `node_modules`
     /// resolve from its directory. Each call needs a new `path` (modules are cached by name).
     RunCode { id: u64, path: String },
-    /// Run the body (a JSON [`ShellRequest`]) in the worker's shell session. Answered by
-    /// [`WorkerMsg::EvalDone`] whose result is a [`ShellResult`] and whose output is the script's.
-    Shell { id: u64 },
+    /// Run a [`ShellRequest`] in the worker's shell session. Body = the request as JSON, then the
+    /// script's stdin (its last `stdin_bytes` bytes). Answered by [`WorkerMsg::EvalDone`] whose
+    /// result is a [`ShellResult`] and whose output is the script's.
+    Shell { id: u64, stdin_bytes: u64 },
     /// Reply to [`WorkerMsg::AssetRequest`]. Body = the bytes when `found`.
     Asset { id: u64, found: bool },
     /// Reply to [`WorkerMsg::Call`]. Body: see [`Reply`].
@@ -168,6 +169,17 @@ pub enum Call {
         /// Follow redirects on the host, each hop checked against the policy, as `fetch` and
         /// `XMLHttpRequest` do. `false` returns a redirect to the guest (`curl` without `-L`).
         follow: bool,
+    },
+    /// A process guest code starts (`child_process`, `subprocess`): `script` run to completion by
+    /// the shell of a new worker, which the host starts and stops. The call's body is its stdin.
+    /// Replies [`Reply::Spawned`].
+    Spawn {
+        script: String,
+        cwd: String,
+        /// The whole environment.
+        env: Vec<(String, String)>,
+        /// Its time limit, if shorter than what's left of the run that started it.
+        timeout_ms: Option<u64>,
     },
 }
 
@@ -303,6 +315,14 @@ pub enum Reply {
         /// The URL that answered (after redirects).
         url: String,
         headers: Vec<(String, String)>,
+    },
+    /// The result of [`Call::Spawn`]. Body = stdout, then stderr.
+    Spawned {
+        exit_code: i32,
+        /// How many bytes of the body are stdout.
+        stdout_bytes: u64,
+        /// It ran past its time limit and was stopped.
+        timed_out: bool,
     },
 }
 
@@ -546,7 +566,13 @@ mod tests {
             },
         };
         let body = serde_json::to_vec(&request).unwrap();
-        roundtrip(HostMsg::Shell { id: 3 }, &body);
+        roundtrip(
+            HostMsg::Shell {
+                id: 3,
+                stdin_bytes: 0,
+            },
+            &body,
+        );
         assert_eq!(
             serde_json::from_slice::<ShellRequest>(&body).unwrap(),
             request

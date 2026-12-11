@@ -12,6 +12,7 @@ const {
   op_trz_fs_utimes,
   op_trz_fs_write,
   op_trz_http,
+  op_trz_spawn,
 } = globalThis.Deno.core.ops;
 
 // Boot Pyodide from the engine's assets. Pyodide and Emscripten pick their environment from the
@@ -393,6 +394,23 @@ let python = null;
 // Runs guest code in `__main__` (so names persist between runs, like a notebook) with top-level
 // `await`, and turns the outcome into an exit code: `sys.exit(n)` gives `n`, an uncaught exception
 // prints its traceback (without our frames) to stderr and gives 1.
+// A process Python starts (subprocess, os.system): run to completion in a new worker by the host
+// (ADR 0023). Returns { stdout, stderr, status, timedOut }, or throws why it couldn't run.
+function hostSpawn(script, cwd, env, timeoutMs, stdin) {
+  try {
+    return op_trz_spawn(
+      { script, cwd, env: env.toJs(), timeoutMs: timeoutMs ?? undefined },
+      stdin ? stdin.toJs() : new Uint8Array(0),
+    );
+  } catch (e) {
+    const match = /^\[([a-z_]+)\] ([\s\S]*)$/.exec(e?.message ?? "");
+    if (match?.[1] === "not_supported") {
+      throw new Error("starting a process isn't possible here (process_spawn_denied)");
+    }
+    throw new Error(match ? match[2] : String(e?.message ?? e));
+  }
+}
+
 const RUNNER = `
 import sys, traceback, __main__
 from pyodide.code import eval_code_async
@@ -444,12 +462,12 @@ def _print_traceback(e):
 # Options that change nothing here.
 _IGNORED = {"-u", "-B", "-E", "-s", "-S", "-I", "-q", "-O", "-OO", "-b", "-d", "-v"}
 
-# Guests can't start processes. Pyodide fails some ways of trying deep inside (multiprocessing's
-# semaphores) and lets others pretend to work (os.system returns 0): every way raises the
-# documented error instead, named in the message so it shows on stderr.
+# Python's own processes (multiprocessing, process pools) need a second interpreter sharing this
+# one's objects, which the sandbox can't start: they raise the documented error, named in the
+# message so it shows on stderr.
 def _spawn_denied(*_args, **_kwargs):
     import errno
-    raise PermissionError(errno.EPERM, "starting a process isn't possible in the sandbox (process_spawn_denied)")
+    raise PermissionError(errno.EPERM, "starting a Python process isn't possible in the sandbox (process_spawn_denied)")
 
 def _deny_pool(module):
     init = module.Pool.__init__
@@ -511,25 +529,197 @@ class _PatchingLoader:
         self.loader.exec_module(module)
         self.patch(module)
 
-def _deny_processes():
-    import os, subprocess
+# subprocess and os.system run commands in the sandbox's shell: each process is run to completion
+# in a new worker by the host (ADR 0023), with the commands a script has (python, node, npm, pip,
+# the shell's own). Output arrives when the process ends.
+def _processes():
+    import errno, io, os, shlex, subprocess
+
+    if not sys.executable:
+        sys.executable = "/usr/bin/python3"
+
+    def program(args, shell):
+        if isinstance(args, (str, bytes, os.PathLike)):
+            args = [args]
+        args = [os.fsdecode(a) for a in args]
+        if args and args[0] == sys.executable:
+            args[0] = "python3"
+        if shell:
+            return args, " ".join(args)
+        return args, shlex.join(args)
+
+    def as_bytes(data, encoding, errors):
+        if data is None:
+            return b""
+        if isinstance(data, str):
+            return data.encode(encoding or "utf-8", errors or "strict")
+        return bytes(data)
+
+    class _Pipe(io.BytesIO):
+        """A process's stdin: it runs once this is closed (or at communicate/wait)."""
+        def __init__(self, proc):
+            super().__init__()
+            self._proc = proc
+
+        def close(self):
+            if not self.closed:
+                data = self.getvalue()
+                super().close()
+                self._proc._run(data)
+
+    class Popen:
+        def __init__(self, args, bufsize=-1, executable=None, stdin=None, stdout=None, stderr=None,
+                     preexec_fn=None, close_fds=True, shell=False, cwd=None, env=None,
+                     universal_newlines=None, startupinfo=None, creationflags=0, restore_signals=True,
+                     start_new_session=False, pass_fds=(), *, user=None, group=None, extra_groups=None,
+                     encoding=None, errors=None, text=None, umask=-1, pipesize=-1,
+                     process_group=None, _trz_timeout=None):
+            self.argv, self._script = program(args, shell)
+            self.args = args
+            self._shell = shell
+            self._cwd = os.fspath(cwd) if cwd is not None else os.getcwd()
+            self._env = [(str(k), str(v)) for k, v in (os.environ if env is None else env).items()]
+            self.text_mode = bool(text or universal_newlines or encoding or errors)
+            self._encoding, self._errors = encoding, errors
+            self._modes = (stdin, stdout, stderr)
+            self._timeout = _trz_timeout
+            self.pid = 0
+            self.returncode = None
+            self.stdin = self.stdout = self.stderr = None
+            self._out = self._err = b""
+            self._timed_out = False
+            if stdin == subprocess.PIPE:
+                self.stdin = _Pipe(self)
+                if self.text_mode:
+                    self.stdin = io.TextIOWrapper(self.stdin, encoding=encoding or "utf-8", errors=errors, write_through=True)
+            else:
+                data = b""
+                if stdin not in (None, subprocess.DEVNULL) and hasattr(stdin, "read"):
+                    data = as_bytes(stdin.read(), encoding, errors)
+                self._run(data)
+
+        def _decode(self, data):
+            if not self.text_mode:
+                return data
+            text = data.decode(self._encoding or "utf-8", self._errors or "strict")
+            return text.replace("\\r\\n", "\\n")
+
+        def _run(self, data):
+            if self.returncode is not None:
+                return
+            name = self.argv[0] if self.argv else ""
+            if not self._shell and "/" in name:
+                try:
+                    with open(os.path.join(self._cwd, name), "rb") as f:
+                        head = f.read(4)
+                except OSError:
+                    head = b""
+                if head.startswith((b"\\x7fELF", b"\\xcf\\xfa\\xed\\xfe", b"\\xce\\xfa\\xed\\xfe", b"\\xca\\xfe\\xba\\xbe", b"MZ", b"\\x00asm")):
+                    self.returncode = 255
+                    raise PermissionError(errno.EPERM, f"{name} is a native program, which can't run in the sandbox (process_spawn_denied)")
+            timeout_ms = None if self._timeout is None else max(1, int(self._timeout * 1000))
+            r = host_spawn(self._script, self._cwd, self._env, timeout_ms, data or None)
+            out, err = bytes(r.stdout.to_bytes()), bytes(r.stderr.to_bytes())
+            if not self._shell and r.status == 127 and (
+                f"{name}: command not found".encode() in err
+                or f"{name}: No such file or directory".encode() in err
+            ):
+                self.returncode = 255
+                raise FileNotFoundError(errno.ENOENT, "No such file or directory (command_not_found)", name)
+            self._timed_out = bool(r.timedOut)
+            self.returncode = -9 if self._timed_out else r.status
+            _, mode_out, mode_err = self._modes
+            if mode_err == subprocess.STDOUT:
+                out, err = out + err, b""
+            for data, mode, target, attr in ((out, mode_out, sys.stdout, "_out"), (err, mode_err, sys.stderr, "_err")):
+                if mode == subprocess.PIPE:
+                    setattr(self, attr, data)
+                    stream = io.BytesIO(data)
+                    if self.text_mode:
+                        stream = io.StringIO(self._decode(data))
+                    if attr == "_out":
+                        self.stdout = stream
+                    else:
+                        self.stderr = stream
+                elif mode is None:
+                    if data:
+                        target.write(data.decode("utf-8", "replace"))
+                elif mode not in (subprocess.DEVNULL, subprocess.STDOUT) and hasattr(mode, "write"):
+                    try:
+                        mode.write(data)
+                    except TypeError:
+                        mode.write(data.decode("utf-8", "replace"))
+
+        def communicate(self, input=None, timeout=None):
+            if timeout is not None and self._timeout is None:
+                self._timeout = timeout
+            if self.returncode is None:
+                self._run(as_bytes(input, self._encoding, self._errors))
+            if self._timed_out:
+                raise subprocess.TimeoutExpired(self.args, self._timeout, self._out, self._err)
+            out = self._decode(self._out) if self._modes[1] == subprocess.PIPE else None
+            err = self._decode(self._err) if self._modes[2] == subprocess.PIPE else None
+            return out, err
+
+        def wait(self, timeout=None):
+            if self.returncode is None:
+                self.communicate(timeout=timeout)
+            if self._timed_out:
+                raise subprocess.TimeoutExpired(self.args, self._timeout)
+            return self.returncode
+
+        def poll(self):
+            return self.returncode
+
+        def send_signal(self, sig):
+            pass
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            if self.stdin is not None and not self.stdin.closed:
+                self.stdin.close()
+            if self.returncode is None:
+                try:
+                    self.wait()
+                except subprocess.TimeoutExpired:
+                    pass
+
+        def __repr__(self):
+            return f"<Popen: returncode: {self.returncode} args: {self.args!r}>"
+
+    run = subprocess.run
+    def _run(*args, timeout=None, **kwargs):
+        return run(*args, timeout=timeout, _trz_timeout=timeout, **kwargs)
+    _run.__doc__ = run.__doc__
+
+    def system(command):
+        try:
+            p = Popen(command, shell=True)
+        except OSError:
+            return 127 << 8
+        return (p.returncode & 0xFF) << 8 if p.returncode >= 0 else 9
+
+    subprocess.Popen = Popen
+    subprocess.run = _run
+    os.system = system
     for name in (
-        "system", "popen", "fork", "forkpty", "posix_spawn", "posix_spawnp",
+        "fork", "forkpty", "posix_spawn", "posix_spawnp",
         "execv", "execve", "execvp", "execvpe", "execl", "execle", "execlp", "execlpe",
         "spawnv", "spawnve", "spawnvp", "spawnvpe", "spawnl", "spawnle", "spawnlp", "spawnlpe",
     ):
         if hasattr(os, name):
             setattr(os, name, _spawn_denied)
-
-    class Popen(subprocess.Popen):
-        def __init__(self, *args, **kwargs):
-            self._child_created = False
-            _spawn_denied()
-
-    subprocess.Popen = Popen
     sys.meta_path.insert(0, _PatchOnImport())
 
-_deny_processes()
+_processes()
 
 def run_command(request):
     """\`python ...\` from the shell: request is JSON {argv, stdin, cwd, env}. Returns the exit code."""
@@ -619,6 +809,7 @@ export async function startPython({ sitePackages, writable, cwd }) {
   pyodide.runPython(RUNNER, { globals: module.__dict__ });
   module.USER_DIRS = pyodide.toPy(writable.map((dir) => `${dir.replace(/\/$/, "")}/`));
   module.XMLHttpRequest = HostXMLHttpRequest;
+  module.host_spawn = hostSpawn;
   const sys = pyodide.pyimport("sys");
   sys.modules.set("_trapezium", module);
   pyodide.runPython(

@@ -4,7 +4,8 @@
 // Pure-JS modules are vendored npm ports of Node's own (events, buffer, readable-stream, util,
 // assert, string_decoder, path, url, querystring, punycode, zlib over pako, hashes from
 // @noble/hashes). Anything that would touch the OS is ours, over the engine's ops: `fs` over the
-// host's VFS, `process` and `os` with fixed values, and stubs for processes, threads and sockets.
+// host's VFS, `process` and `os` with fixed values, `child_process` over the sandbox's shell, and
+// stubs for threads and sockets.
 // See ADR 0015.
 
 import assert from "node:assert";
@@ -15,6 +16,7 @@ import path from "node:path";
 import punycode from "node:punycode";
 import querystring from "node:querystring";
 import { StringDecoder } from "node:string_decoder";
+import childProcess from "./child_process.js";
 import crypto from "./crypto.js";
 import fs from "./fs.js";
 import * as httpClient from "./http.js";
@@ -211,7 +213,7 @@ const MODULES = {
   "assert/strict": () => assert.strict,
   async_hooks: () => asyncHooks,
   buffer: () => bufferModule,
-  child_process: stubs.childProcess,
+  child_process: () => childProcess,
   cluster: stubs.cluster,
   console: () => ({ ...globalThis.console, Console }),
   constants: () => ({ ...os.constants, ...fs.constants, ...zlib.constants }),

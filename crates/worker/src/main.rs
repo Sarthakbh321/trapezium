@@ -10,7 +10,9 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use trapezium_engine::{AssetSource, Engine, EngineError, HostCalls};
+use trapezium_engine::{
+    AssetSource, Engine, EngineError, HostCalls, ProcessOutput, ProcessRequest, Processes,
+};
 use trapezium_ipc::{
     Call, CallError, ErrorCode, Frame, HostMsg, IpcError, LockdownReport, PROTOCOL_VERSION, Reply,
     ShellRequest, WorkerMsg, read_frame, write_frame,
@@ -82,6 +84,41 @@ impl HostCalls for IpcHost {
             }) if got == id => result.map(|reply| (reply, body)),
             Ok(frame) => Err(broken(&format!("unexpected {:?}", frame.msg))),
             Err(e) => Err(broken(&e)),
+        }
+    }
+}
+
+/// Processes guest code starts are host calls: the host runs each in a new worker (ADR 0023).
+impl Processes for IpcHost {
+    fn run(&self, request: ProcessRequest, stdin: &[u8]) -> Result<ProcessOutput, String> {
+        let call = Call::Spawn {
+            script: request.script,
+            cwd: request.cwd,
+            env: request.env,
+            timeout_ms: request.timeout_ms.filter(|ms| *ms > 0),
+        };
+        match self.call(call, stdin) {
+            Ok((
+                Reply::Spawned {
+                    exit_code,
+                    stdout_bytes,
+                    timed_out,
+                },
+                mut body,
+            )) => {
+                let split = usize::try_from(stdout_bytes)
+                    .unwrap_or(usize::MAX)
+                    .min(body.len());
+                let stderr = body.split_off(split);
+                Ok(ProcessOutput {
+                    stdout: body,
+                    stderr,
+                    exit_code,
+                    timed_out,
+                })
+            }
+            Ok((other, _)) => Err(format!("unexpected reply {other:?}")),
+            Err(e) => Err(e.message),
         }
     }
 }
@@ -163,6 +200,8 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
     engine.eval("trapezium:warmup", "new Date(0).toString()".to_owned())?;
     // The shell's thread: none can be created once the worker is locked down.
     let shell = ShellThread::spawn().map_err(WorkerError::Shell)?;
+    // Guest code's processes run in new workers the host starts.
+    engine.set_processes(Rc::new(host.clone()));
     let report = lockdown(memory_mb);
     channel.borrow_mut().send(
         &WorkerMsg::Ready {
@@ -230,9 +269,16 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                     return Ok(());
                 }
             }
-            HostMsg::Shell { id } => {
-                let done = match serde_json::from_slice::<ShellRequest>(&frame.body) {
-                    Ok(request) => shell::run(&shell, &request, &host, &mut engine, heap_limit, id),
+            HostMsg::Shell { id, stdin_bytes } => {
+                let split = usize::try_from(stdin_bytes)
+                    .ok()
+                    .and_then(|n| frame.body.len().checked_sub(n))
+                    .unwrap_or(0);
+                let (json, stdin) = frame.body.split_at(split);
+                let done = match serde_json::from_slice::<ShellRequest>(json) {
+                    Ok(request) => {
+                        shell::run(&shell, &request, stdin, &host, &mut engine, heap_limit, id)
+                    }
                     Err(e) => WorkerMsg::EvalDone {
                         id,
                         result: Err(format!("malformed shell request: {e}")),

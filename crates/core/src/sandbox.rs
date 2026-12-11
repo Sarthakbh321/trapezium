@@ -28,7 +28,10 @@ use crate::assets::Assets;
 use crate::calls::strip_types;
 use crate::clock::{Clock, FixedClock, SystemClock};
 use crate::config::{Backend, Config, IsolationLevel, IsolationMode, Packages as PackagesConfig};
-use crate::worker::{EvalOutcome, Worker, WorkerError, WorkerOptions};
+use crate::worker::{
+    EvalOutcome, InstallRequest, Services, SpawnOutcome, SpawnRequest, Worker, WorkerError,
+    WorkerOptions,
+};
 
 /// The Pyodide release the engine is built for (`scripts/fetch-pyodide.mjs` fetches it).
 pub const PYODIDE_VERSION: &str = "314.0.8";
@@ -49,6 +52,13 @@ pub(crate) const PYTHON_START_LIMIT: Duration = Duration::from_secs(120);
 /// How long past `limits.timeout_s` a script's worker is killed, if the script hasn't stopped
 /// itself by then.
 const SHELL_GRACE: Duration = Duration::from_secs(2);
+
+/// How many processes guest code may have started and still be waiting on, one inside another.
+/// Each is a worker process with its own memory limit, so this bounds what nesting can use.
+const MAX_PROCESS_DEPTH: usize = 8;
+
+/// A process's time limit when nothing else limits it.
+const PROCESS_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Why a sandbox call failed (`SandboxError.code` in Python and TypeScript).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
@@ -442,8 +452,15 @@ impl Sandbox {
             (format!("{cwd}/[run-{}].mjs", self.runs), code.to_owned())
         };
         let timeout = self.timeout();
-        let outcome = self.with_worker(timeout, |w| w.run_code(&path, &code))?;
-        Ok(RunOutcome::from_eval(outcome, |_| 0))
+        let mut installed = Vec::new();
+        let mut services = self.services(&mut installed);
+        let outcome = self.with_worker(timeout, |w| {
+            w.run_code_with(&path, &code, Some(&mut services))
+        });
+        for done in installed {
+            self.record(done);
+        }
+        Ok(RunOutcome::from_eval(outcome?, |_| 0))
     }
 
     fn run_python(&mut self, code: &str) -> Result<RunOutcome, SandboxError> {
@@ -455,8 +472,16 @@ impl Sandbox {
             self.python_stale
         );
         let timeout = self.timeout();
-        let outcome = self.with_worker(timeout, |w| w.eval("[python].js", &script))?;
+        let mut installed = Vec::new();
+        let mut services = self.services(&mut installed);
+        let outcome = self.with_worker(timeout, |w| {
+            w.eval_with("[python].js", &script, Some(&mut services))
+        });
         self.python_stale = false;
+        for done in installed {
+            self.record(done);
+        }
+        let outcome = outcome?;
         Ok(RunOutcome::from_eval(outcome, |value| {
             value
                 .as_i64()
@@ -558,62 +583,14 @@ impl Sandbox {
         // The worker stops the script at the limit itself; killing it is the backstop for a
         // command that doesn't return (Python in an endless loop).
         let limit = self.timeout() + SHELL_GRACE;
-        let installer = self.installer();
-        let mut have: Vec<String> = self
-            .pyodide_packages
-            .iter()
-            .map(|p| p.name.clone())
-            .collect();
         let mut installed: Vec<InstallDone> = Vec::new();
         let base = if self.python_started {
             self.pyodide_loaded
         } else {
             0
         };
-        let outcome = self.with_worker(limit, |w| {
-            w.shell(&request, &mut |vfs, assets, call| match installer.install(
-                vfs,
-                call.cwd,
-                call.npm,
-                call.pypi,
-                &have,
-                call.upgrade,
-            ) {
-                Ok(done) => {
-                    for p in &done.pyodide {
-                        assets.insert(
-                            format!("{PYODIDE_ASSETS}/{}", p.file_name),
-                            Arc::clone(&p.bytes),
-                        );
-                        have.push(p.name.clone());
-                    }
-                    let reply = Reply::Installed {
-                        packages: done
-                            .installed
-                            .iter()
-                            .map(|p| format!("{}-{}", p.name, p.version))
-                            .collect(),
-                        satisfied: done
-                            .satisfied
-                            .iter()
-                            .map(|p| format!("{}=={}", p.name, p.version))
-                            .collect(),
-                        load: done.pyodide.iter().map(|p| p.name.clone()).collect(),
-                        refresh: done.python_changed,
-                        error: None,
-                    };
-                    installed.push(done);
-                    reply
-                }
-                Err(e) => Reply::Installed {
-                    packages: Vec::new(),
-                    satisfied: Vec::new(),
-                    load: Vec::new(),
-                    refresh: false,
-                    error: Some(format!("{} ({})", e.message, code_name(e.code))),
-                },
-            })
-        });
+        let mut services = self.services(&mut installed);
+        let outcome = self.with_worker(limit, |w| w.shell(&request, &mut services));
         // What the script installed stays installed, whatever happened after.
         for done in installed {
             self.record(done);
@@ -744,6 +721,40 @@ impl Sandbox {
             fetch: Arc::clone(&self.fetch),
             pyodide: self.runtime.pyodide.clone(),
             now: epoch_ms(self.clock.wall()),
+        }
+    }
+
+    /// Installs and processes for one request. Installs are collected in `installed`, for
+    /// [`Sandbox::record`] once the request is done.
+    fn services<'a>(&self, installed: &'a mut Vec<InstallDone>) -> RequestServices<'a> {
+        let python_unavailable = self.python_unavailable().map(|e| e.message);
+        RequestServices {
+            installer: self.installer(),
+            have: self
+                .pyodide_packages
+                .iter()
+                .map(|p| p.name.clone())
+                .collect(),
+            installed,
+            depth: 0,
+            options: WorkerOptions {
+                program: self.runtime.worker.clone(),
+                assets: Assets::new(),
+                vfs: Vfs::default(),
+                require_lockdown: self.config.isolation.minimum == IsolationLevel::Locked,
+                clock: Arc::clone(&self.clock),
+                memory_mb: self.config.limits.memory_mb,
+                network: Network::with_transport(&self.config.network, Arc::clone(&self.transport)),
+            },
+            python_unavailable,
+            writable: std::iter::once(self.config.fs.cwd.clone())
+                .chain(SCRATCH_DIRS.iter().map(|d| (*d).to_owned()))
+                .collect(),
+            output_bytes: self.config.limits.output_bytes,
+            fixed_epoch: self
+                .config
+                .deterministic
+                .then(|| i64::try_from(epoch_ms(self.clock.wall()) / 1000).unwrap_or(i64::MAX)),
         }
     }
 
@@ -1046,6 +1057,155 @@ struct Installer {
     fetch: Arc<dyn Fetch + Send + Sync>,
     pyodide: Option<PathBuf>,
     now: u64,
+}
+
+/// What one request's guest code gets beyond its files: installs from scripts, and processes,
+/// each a new worker running the process's script in its shell over the same files (ADR 0023).
+struct RequestServices<'a> {
+    installer: Installer,
+    /// Pyodide's packages installed so far, by name: what a process's Python loads.
+    have: Vec<String>,
+    installed: &'a mut Vec<InstallDone>,
+    /// Processes started and not yet finished, one inside another.
+    depth: usize,
+    /// How to start a process's worker (its files and assets are the caller's at the time).
+    options: WorkerOptions,
+    python_unavailable: Option<String>,
+    /// Python's writable mounts.
+    writable: Vec<String>,
+    output_bytes: u64,
+    fixed_epoch: Option<i64>,
+}
+
+impl Services for RequestServices<'_> {
+    fn install(&mut self, vfs: &mut Vfs, assets: &mut Assets, call: &InstallRequest<'_>) -> Reply {
+        match self
+            .installer
+            .install(vfs, call.cwd, call.npm, call.pypi, &self.have, call.upgrade)
+        {
+            Ok(done) => {
+                for p in &done.pyodide {
+                    assets.insert(
+                        format!("{PYODIDE_ASSETS}/{}", p.file_name),
+                        Arc::clone(&p.bytes),
+                    );
+                    self.have.push(p.name.clone());
+                }
+                let reply = Reply::Installed {
+                    packages: done
+                        .installed
+                        .iter()
+                        .map(|p| format!("{}-{}", p.name, p.version))
+                        .collect(),
+                    satisfied: done
+                        .satisfied
+                        .iter()
+                        .map(|p| format!("{}=={}", p.name, p.version))
+                        .collect(),
+                    load: done.pyodide.iter().map(|p| p.name.clone()).collect(),
+                    refresh: done.python_changed,
+                    error: None,
+                };
+                self.installed.push(done);
+                reply
+            }
+            Err(e) => Reply::Installed {
+                packages: Vec::new(),
+                satisfied: Vec::new(),
+                load: Vec::new(),
+                refresh: false,
+                error: Some(format!("{} ({})", e.message, code_name(e.code))),
+            },
+        }
+    }
+
+    fn spawn(
+        &mut self,
+        vfs: &mut Vfs,
+        assets: &mut Assets,
+        request: SpawnRequest,
+    ) -> Result<SpawnOutcome, String> {
+        if self.depth >= MAX_PROCESS_DEPTH {
+            return Err(format!(
+                "too many processes inside one another (at most {MAX_PROCESS_DEPTH})"
+            ));
+        }
+        let python = match &self.python_unavailable {
+            Some(why) => PythonSetup {
+                unavailable: Some(why.clone()),
+                ..PythonSetup::default()
+            },
+            None => {
+                vfs.create_dir_all(pypi::SITE_PACKAGES)
+                    .map_err(|e| e.to_string())?;
+                PythonSetup {
+                    unavailable: None,
+                    start: Some(serde_json::json!({
+                        "sitePackages": pypi::SITE_PACKAGES,
+                        "writable": self.writable,
+                        "cwd": request.cwd,
+                    })),
+                    load: self.have.clone(),
+                    invalidate_caches: false,
+                }
+            }
+        };
+        let timeout = request.timeout.unwrap_or(PROCESS_TIMEOUT);
+        let shell = ShellRequest {
+            script: request.script,
+            cwd: request.cwd,
+            env: request.env,
+            timeout_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
+            output_bytes: self.output_bytes,
+            fixed_epoch: self.fixed_epoch,
+            python,
+        };
+        let mut child = Worker::spawn(WorkerOptions {
+            vfs: vfs.clone(),
+            assets: assets.clone(),
+            ..self.options.clone()
+        })
+        .map_err(|e| format!("the process couldn't start: {e}"))?;
+        // The child's shell stops the script at its limit; killing it is the backstop.
+        child.set_timeout(Some(timeout + SHELL_GRACE));
+        self.depth += 1;
+        let ran = child.shell_with_stdin(&shell, &request.stdin, self);
+        self.depth -= 1;
+        // What it changed stays changed, however it ended.
+        let (child_vfs, child_assets) = child.into_parts();
+        *vfs = child_vfs;
+        *assets = child_assets;
+        match ran {
+            Ok(outcome) => {
+                let result: ShellResult = match &outcome.result {
+                    Ok(value) => serde_json::from_value(value.clone())
+                        .map_err(|e| format!("bad shell result: {e}"))?,
+                    Err(message) => return Err(message.clone()),
+                };
+                Ok(SpawnOutcome {
+                    exit_code: result.exit_code,
+                    stdout: outcome.stdout.into_bytes(),
+                    stderr: outcome.stderr.into_bytes(),
+                    timed_out: result.timed_out,
+                })
+            }
+            Err(WorkerError::Timeout(_)) => Ok(SpawnOutcome {
+                exit_code: 124,
+                timed_out: true,
+                ..SpawnOutcome::default()
+            }),
+            Err(WorkerError::MemoryLimit(mb)) => Ok(SpawnOutcome {
+                exit_code: 137,
+                stderr: format!(
+                    "the process used more than {mb} MiB of memory (limits.memory_mb) and was \
+                     stopped\n"
+                )
+                .into_bytes(),
+                ..SpawnOutcome::default()
+            }),
+            Err(e) => Err(format!("the process failed: {e}")),
+        }
+    }
 }
 
 /// What an install did.

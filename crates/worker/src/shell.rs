@@ -3,6 +3,7 @@
 //! each in a fresh engine, its `pip` / `npm` installs with the host's installer
 //! (`Call::Install`), and `npx` / `npm run` by handing over to the package's command.
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use trapezium_engine::{Engine, HostCalls};
@@ -64,6 +65,7 @@ const PIP_IGNORED: &[&str] = &[
 pub(crate) fn run(
     shell: &ShellThread,
     request: &ShellRequest,
+    stdin: &[u8],
     host: &IpcHost,
     engine: &mut Engine,
     heap_limit: Option<usize>,
@@ -89,7 +91,7 @@ pub(crate) fn run(
         untimed: Duration::ZERO,
     };
     let mut result = ShellResult::default();
-    let (stdout, stderr) = match shell.run(&request.script, &options, &mut served) {
+    let (stdout, stderr) = match shell.run(&request.script, stdin, &options, &mut served) {
         Ok(output) => {
             result.exit_code = output.exit_code;
             (output.stdout, output.stderr)
@@ -593,6 +595,7 @@ impl Served<'_> {
                 Ok(engine) => engine,
                 Err(e) => return failed(1, &format!("node: failed to start: {e}\n")),
             };
+        engine.set_processes(Rc::new(self.host.clone()));
         let setup = serde_json::json!({
             "argv": argv,
             "env": call.env,

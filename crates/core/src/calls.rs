@@ -82,6 +82,11 @@ pub fn serve(vfs: &mut Vfs, call: Call, body: &[u8]) -> Result<(Reply, Vec<u8>),
             ErrorCode::NetworkDenied,
             "no network access here",
         )),
+        // Served by the sandbox, which starts a worker for each process (`Worker` serving).
+        Call::Spawn { .. } => Err(CallError::new(
+            ErrorCode::Invalid,
+            "processes can't be started here",
+        )),
         call => serve_read(vfs, call),
     }
 }
@@ -137,7 +142,8 @@ fn serve_read(vfs: &Vfs, call: Call) -> Result<(Reply, Vec<u8>), CallError> {
         | Call::Truncate { .. }
         | Call::SetTimes { .. }
         | Call::Install { .. }
-        | Call::Http { .. } => Err(CallError::new(ErrorCode::Invalid, "not a read")),
+        | Call::Http { .. }
+        | Call::Spawn { .. } => Err(CallError::new(ErrorCode::Invalid, "not a read")),
     }
 }
 

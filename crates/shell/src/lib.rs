@@ -26,8 +26,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use bashkit::{
-    Bash, Builtin, BuiltinContext, BuiltinRegistry, Error, ExecResult, ExecutionLimits,
-    ExecutionPlan, LimitExceeded, NetworkAllowlist, SessionLimits, SubCommand, async_trait,
+    Bash, Builtin, BuiltinContext, BuiltinRegistry, Error, ExecOptions, ExecResult,
+    ExecutionLimits, ExecutionPlan, LimitExceeded, NetworkAllowlist, SessionLimits, SubCommand,
+    async_trait,
 };
 use trapezium_ipc::{Call, CallError, Reply};
 
@@ -174,6 +175,8 @@ impl Link {
 
 struct Request {
     script: String,
+    /// What the script's commands read from stdin when nothing else feeds them.
+    stdin: Vec<u8>,
     options: ShellOptions,
     jobs: Sender<Job>,
     done: SyncSender<Result<Output, ShellError>>,
@@ -235,6 +238,7 @@ impl ShellThread {
     pub fn run(
         &self,
         script: &str,
+        stdin: &[u8],
         options: &ShellOptions,
         host: &mut dyn Host,
     ) -> Result<Output, ShellError> {
@@ -246,6 +250,7 @@ impl ShellThread {
             .ok_or_else(gone)?
             .send(Request {
                 script: script.to_owned(),
+                stdin: stdin.to_vec(),
                 options: options.clone(),
                 jobs,
                 done,
@@ -299,7 +304,12 @@ fn serve_requests(runtime: &tokio::runtime::Runtime, incoming: &Receiver<Request
         let untimed = Arc::clone(&s.untimed);
         let limit = s.options.timeout;
         let run = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            runtime.block_on(timed(limit, &untimed, s.bash.exec(&request.script)))
+            let options = ExecOptions::new().stdin(request.stdin);
+            runtime.block_on(timed(
+                limit,
+                &untimed,
+                s.bash.exec_with_options(&request.script, options),
+            ))
         }));
         // Hang up: the serving loop ends once no request can arrive.
         s.link.set(None);

@@ -7,7 +7,6 @@ import { core, unsupported } from "./internal.js";
 // documented error each throws. Everything else a stub lists is just not implemented.
 const DENIED = {
   process_spawn_denied: [
-    "child_process *",
     "cluster fork",
     "cluster setupPrimary",
     "cluster setupMaster",
@@ -74,12 +73,6 @@ export const net = () =>
       isIPv4: (s) => /^\d+\.\d+\.\d+\.\d+$/.test(s),
       isIPv6: (s) => String(s).includes(":"),
     },
-  });
-
-export const childProcess = () =>
-  stub("child_process", {
-    functions: ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"],
-    classes: ["ChildProcess"],
   });
 
 // Message ports in this isolate are the engine's (deno_web's); only threads are missing.

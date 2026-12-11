@@ -197,6 +197,7 @@ pub enum Gap {
     ShellInstalls,
     PackageBins,
     ChildProcess,
+    ProcessIpc,
     PyodideBuild,
     NodeBuiltins,
     CjsNamedExports,
@@ -211,11 +212,12 @@ pub enum Gap {
 }
 
 impl Gap {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 16] = [
         Self::Shell,
         Self::ShellInstalls,
         Self::PackageBins,
         Self::ChildProcess,
+        Self::ProcessIpc,
         Self::PyodideBuild,
         Self::NodeBuiltins,
         Self::CjsNamedExports,
@@ -235,6 +237,7 @@ impl Gap {
             Self::ShellInstalls => "shell-installs",
             Self::PackageBins => "package-bins",
             Self::ChildProcess => "child-process",
+            Self::ProcessIpc => "process-ipc",
             Self::PyodideBuild => "pyodide-build",
             Self::NodeBuiltins => "node-builtins",
             Self::CjsNamedExports => "cjs-named-exports",

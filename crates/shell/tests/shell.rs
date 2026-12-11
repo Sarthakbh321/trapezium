@@ -76,7 +76,7 @@ struct Session {
 
 impl Session {
     fn run(&self, host: &mut TestHost, script: &str) -> Result<Output, ShellError> {
-        self.thread.run(script, &self.options, host)
+        self.thread.run(script, &[], &self.options, host)
     }
 }
 

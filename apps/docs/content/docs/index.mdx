@@ -53,6 +53,15 @@ sb.shell("cd src && python report.py --format csv < data.csv > out.csv")
 `pip install` and `npm install` in a script use the same installer as `install`. Packages already
 installed in a version that fits are left as they are.
 
+Code can start processes: `child_process` in JavaScript, `subprocess` and `os.system` in Python.
+Each runs its command like a script line, in a fresh process with its own directory, environment and
+stdin, over the same files, and its output comes back when it ends:
+
+```python
+sb.run_python('import subprocess; print(subprocess.check_output(["npm", "test"], text=True))')
+sb.run_js('import { execSync } from "node:child_process"; console.log(execSync("ls src").toString())')
+```
+
 Errors in the code you run come back as a nonzero `exit_code` (`exitCode`) with the error on
 `stderr`. Problems with the sandbox itself raise `SandboxError`, which has a stable `code`.
 
@@ -90,7 +99,7 @@ sb = Sandbox(network={"mode": "allowlist", "allow": ["api.example.com:443"]}, ne
 In TypeScript it's `Sandbox.create({ network: {...}, networkHandler: async (request) => ({ body: "..." }) })`.
 
 What the sandbox doesn't allow fails with a code that says so, on `stderr` and as a JavaScript
-error's `code`: `process_spawn_denied` (`child_process`, `subprocess`, `os.system`,
+error's `code`: `process_spawn_denied` (native programs, `fork`, `worker_threads`,
 `multiprocessing`), `listen_denied` (servers), `network_denied` (requests the network policy refuses) and
 `native_addon` (`.node` addons).
 

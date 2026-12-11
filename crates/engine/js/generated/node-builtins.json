@@ -57,6 +57,7 @@
   ],
   "child_process": [
     "ChildProcess",
+    "_forkChild",
     "exec",
     "execFile",
     "execFileSync",

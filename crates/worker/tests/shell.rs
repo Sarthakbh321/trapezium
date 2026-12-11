@@ -195,11 +195,8 @@ fn python_runs_in_the_sandbox_like_a_process() {
         "python -c 'raise SystemExit(False)'; echo $?; python -c 'import sys; sys.exit(True)'; echo $?",
     );
     assert_eq!(r.stdout, "0\n1\n");
-    // Starting a process fails with the documented error, however it's tried, rather than
-    // pretending to work (Pyodide's os.system returns 0).
+    // Python's own processes fail with the documented error rather than pretending to work.
     for code in [
-        "import os; os.system('ls')",
-        "import subprocess; subprocess.run(['ls'])",
         "from multiprocessing import Pool; Pool(2)",
         "from concurrent.futures import ProcessPoolExecutor; ProcessPoolExecutor()",
     ] {
@@ -490,4 +487,113 @@ fn npx_and_npm_run_use_the_packages_commands() {
     assert_eq!(r.stdout, "  cli q\n  cli r\n", "{}", r.stderr);
     let r = sh(&mut sb, "npx fixture-missing");
     assert_eq!(r.exit_code, 1);
+}
+
+#[test]
+fn child_process_runs_commands_in_a_new_shell() {
+    let mut sb = sandbox(None, json!({}));
+    sb.fs_write("sub/data.txt", b"from a file\n".to_vec())
+        .unwrap();
+    sb.fs_write("bin/tool", b"\x7fELF\x02\x01\x01".to_vec())
+        .unwrap();
+    sb.fs_write(
+        "spawn.js",
+        br#"const cp = require("child_process");
+const { promisify } = require("util");
+// Sync: a shell line, a program with arguments (quoted, not split), stdin, cwd and env.
+console.log(cp.execSync("echo $GREETING && cat data.txt | tr a-z A-Z", {
+  cwd: "sub", env: { GREETING: "hi" }, encoding: "utf8" }).trim());
+const r = cp.spawnSync("printf", ["%s|", "a b", "c"], { encoding: "utf8" });
+console.log(r.status, r.stdout);
+console.log(cp.execFileSync("cat", { input: "piped\n" }).toString().trim());
+// Failure: exit codes, a missing program, a missing command in a shell line.
+try { cp.execSync("echo oops >&2; exit 3", { stdio: "pipe" }); } catch (e) { console.log("status", e.status, e.stderr.toString().trim()); }
+console.log(cp.spawnSync("no-such-program").error.code);
+console.log(cp.spawnSync("no-such-program", { shell: true }).status);
+try { cp.execFileSync("./bin/tool"); } catch (e) { console.log(e.code); }
+// A nested node process, which can start processes in turn.
+console.log(cp.execSync(`node -e "console.log(require('child_process').execSync('echo deep').toString().trim())"`).toString().trim());
+// Async: spawn with stdin and events, exec with a callback, promisified execFile.
+const child = cp.spawn("sort");
+let out = "";
+child.stdout.on("data", (c) => (out += c));
+child.on("close", (code) => {
+  console.log("sorted", code, JSON.stringify(out));
+  cp.exec("echo $0 done; exit 2", (err, stdout) => {
+    console.log("exec", err.code, stdout.trim());
+    promisify(cp.execFile)("echo", ["promised"]).then(({ stdout }) => console.log(stdout.trim()));
+  });
+});
+child.stdin.write("b\n");
+child.stdin.end("a\n");
+"#
+        .to_vec(),
+    )
+    .unwrap();
+    let r = sh(&mut sb, "node spawn.js");
+    assert_eq!(
+        r.stdout,
+        "hi\nFROM A FILE\n0 a b|c|\npiped\nstatus 3 oops\nENOENT\n127\nprocess_spawn_denied\ndeep\nsorted 0 \"a\\nb\\n\"\nexec 2 bash done\npromised\n",
+        "{}",
+        r.stderr
+    );
+    assert_eq!(r.exit_code, 0, "{}", r.stderr);
+
+    // From run_js too: the engine's code starts processes in the same shell.
+    let r = sb
+        .run(
+            Language::Javascript,
+            "import cp from 'node:child_process'; cp.execSync('mkdir -p made && echo x > made/f.txt'); console.log(cp.execSync('ls made').toString().trim())",
+        )
+        .unwrap();
+    assert_eq!(r.stdout, "f.txt\n", "{}", r.stderr);
+    assert_eq!(sb.fs_read("made/f.txt").unwrap(), b"x\n");
+}
+
+#[test]
+fn python_starts_processes_in_the_shell() {
+    let Some(pyodide) = pyodide_dir() else {
+        return;
+    };
+    let mut sb = sandbox(Some(pyodide), json!({}));
+    sb.fs_write("bin/tool", b"\x7fELF\x02\x01\x01".to_vec())
+        .unwrap();
+    let r = sb
+        .run(
+            Language::Python,
+            r#"import os, subprocess, sys
+r = subprocess.run(["echo", "hi there"], capture_output=True, text=True)
+print(r.returncode, repr(r.stdout))
+print(subprocess.check_output("echo $X | tr a-z A-Z", shell=True, env={"X": "abc"}).decode().strip())
+print(subprocess.run(["cat"], input=b"piped", capture_output=True).stdout)
+try:
+    subprocess.run(["no-such-program"])
+except FileNotFoundError as e:
+    import errno
+    print("missing", e.errno == errno.ENOENT)
+try:
+    subprocess.run(["./bin/tool"])
+except PermissionError as e:
+    print("native", "(process_spawn_denied)" in str(e))
+try:
+    subprocess.run("echo bad >&2; exit 3", shell=True, check=True, capture_output=True)
+except subprocess.CalledProcessError as e:
+    print("failed", e.returncode, e.stderr)
+print("status", os.system("echo from system; exit 2") >> 8)
+print(subprocess.run([sys.executable, "-c", "print(6 * 7)"], capture_output=True, text=True).stdout.strip())
+p = subprocess.Popen(["node", "-e", "let s = ''; process.stdin.on('data', (d) => (s += d)); process.stdin.on('end', () => console.log(s.toUpperCase()))"],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+print(p.communicate("shout")[0].strip(), p.returncode)
+with open("made.txt", "w") as f:
+    subprocess.run(["echo", "to a file"], stdout=f)
+print(open("made.txt").read().strip())
+"#,
+        )
+        .unwrap();
+    assert_eq!(
+        r.stdout,
+        "0 'hi there\\n'\nABC\nb'piped'\nmissing True\nnative True\nfailed 3 b'bad\\n'\nfrom system\nstatus 2\n42\nSHOUT 0\nto a file\n",
+        "{}",
+        r.stderr
+    );
 }

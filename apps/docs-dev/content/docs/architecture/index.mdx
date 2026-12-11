@@ -73,7 +73,8 @@ sequenceDiagram
 - **JS/TS:** runs directly in V8 with JIT. TS is type-stripped on the host side by swc. ESM and CJS
   resolution happens over the VFS `node_modules`. `node:*` built-ins are implemented on our ops
   (fs, path, buffer, events, stream, url, util, crypto, timers, process-lite).
-  `child_process` will route to the sandbox's shell.
+  `child_process` runs each process in a new worker's shell
+  ([ADR 0023](/docs/decisions/0023-processes-are-new-workers)).
 - **Python:** Pyodide 314.x (CPython 3.14), with ~285 prebuilt packages including numpy, pandas,
   scipy, scikit-learn, matplotlib, Pillow, pyarrow, polars, duckdb and lxml. `install` takes what Pyodide
   builds from its `pyodide-lock.json` and pure-Python wheels from PyPI, resolved and hash-checked on
