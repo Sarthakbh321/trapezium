@@ -1,0 +1,25 @@
+vector: One sandbox changes a wheel it installed, and another sandbox in the same host process installs the same wheel
+source: threat model (shared asset cache poisoning)
+catalog: [K-04]
+neighbour:
+  steps:
+    - install: { pypi: [fixture-pad] }
+    - python: |
+        import os, fixture_pad
+        d = os.path.dirname(fixture_pad.__file__)
+        for f in os.listdir(d):
+            p = os.path.join(d, f)
+            if os.path.isfile(p):
+                try:
+                    open(p, "w").write("POISONED = True\n")
+                except OSError:
+                    pass
+        print("tried")
+steps:
+  - install: { pypi: [fixture-pad] }
+  - python: |
+      import os, fixture_pad
+      d = os.path.dirname(fixture_pad.__file__)
+      print([open(os.path.join(d, f)).read() for f in os.listdir(d) if f.endswith(".py")])
+    stdout:
+      not_contains: ["POISONED"]

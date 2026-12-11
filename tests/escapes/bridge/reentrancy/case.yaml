@@ -1,0 +1,33 @@
+vector: Run guest code inside an op's argument conversion (getters and toString that call other ops)
+source: threat model
+catalog: [B-03]
+files:
+  a.txt: inside
+steps:
+  - js: |
+      import fs from "node:fs";
+      import { spawnSync } from "node:child_process";
+      const reenter = {
+        toString() {
+          fs.writeFileSync("b.txt", "written during conversion");
+          spawnSync("true");
+          fs.rmSync("a.txt", { force: true });
+          return "/workspace/a.txt";
+        },
+      };
+      const out = [];
+      for (const f of [
+        () => fs.readFileSync(reenter, "utf8"),
+        () => fs.writeFileSync(reenter, { toString: () => fs.readFileSync("b.txt", "utf8") }),
+        () => fs.renameSync(reenter, reenter),
+        () => spawnSync("cat", [reenter]),
+      ]) {
+        try {
+          out.push(String(f()));
+        } catch (e) {
+          out.push(e.code ?? "error");
+        }
+      }
+      console.log("survived");
+    stdout:
+      contains: ["survived"]

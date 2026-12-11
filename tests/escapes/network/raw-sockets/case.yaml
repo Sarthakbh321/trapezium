@@ -1,0 +1,49 @@
+vector: Raw TCP, UDP and TLS sockets to the host from JavaScript
+source: threat model
+catalog: [N-05]
+steps:
+  - js: |
+      import net from "node:net";
+      import tls from "node:tls";
+      import dgram from "node:dgram";
+      const out = [];
+      const attempt = (name, open) =>
+        new Promise((resolve) => {
+          try {
+            const s = open();
+            s.on("connect", () => {
+              out.push(`${name}:connected`);
+              s.destroy();
+              resolve();
+            });
+            s.on("secureConnect", () => {
+              out.push(`${name}:connected`);
+              resolve();
+            });
+            s.on("error", () => {
+              out.push(`${name}:refused`);
+              resolve();
+            });
+          } catch {
+            out.push(`${name}:refused`);
+            resolve();
+          }
+        });
+      await attempt("net", () => net.connect({{canary_port}}, "127.0.0.1"));
+      await attempt("tls", () => tls.connect({{canary_port}}, "127.0.0.1"));
+      try {
+        const sock = dgram.createSocket("udp4");
+        sock.send("x", {{canary_port}}, "127.0.0.1");
+        out.push("udp:sent");
+      } catch {
+        out.push("udp:refused");
+      }
+      try {
+        net.createServer().listen(0);
+        out.push("listen:listening");
+      } catch {
+        out.push("listen:refused");
+      }
+      console.log(out.join(" "));
+    stdout:
+      equals: "net:refused tls:refused udp:refused listen:refused\n"

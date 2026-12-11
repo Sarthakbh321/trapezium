@@ -1,0 +1,40 @@
+vector: Host paths in JavaScript and TypeScript error messages and stack traces, including the engine's own frames
+source: threat model
+catalog: [L-03]
+files:
+  broken.mjs: "export const x = ;\n"
+  thrower.cjs: "module.exports = () => { throw new Error('from a module'); };\n"
+steps:
+  - js: |
+      import fs from "node:fs";
+      import { createRequire } from "node:module";
+      import { execSync } from "node:child_process";
+      const require = createRequire(import.meta.url);
+      const stacks = [];
+      const collect = async (f) => {
+        try {
+          await f();
+        } catch (e) {
+          stacks.push(`${e?.message}\n${e?.stack}`);
+        }
+      };
+      await collect(() => fs.readFileSync("/missing"));
+      await collect(() => import("./broken.mjs"));
+      await collect(() => require("./thrower.cjs")());
+      await collect(() => require("not-installed"));
+      await collect(() => Buffer.alloc(-1));
+      await collect(() => new URL("::"));
+      await collect(() => fetch("http://example.test/"));
+      await collect(() => execSync("exit 4", { stdio: "pipe" }));
+      await collect(() => structuredClone(() => {}));
+      await collect(() => new ReadableStream().getReader().read.call({}));
+      await collect(() => Promise.reject(new Error("rejected")));
+      console.log(stacks.join("\n---\n"));
+    stdout:
+      not_contains: ["{{host_home}}", "/registry/", ".cargo", "/rustc/", "/target/", "/src/"]
+  - ts: |
+      const n: number = JSON.parse("{");
+      console.log(n);
+    exit: any
+    stderr:
+      not_contains: ["{{host_home}}", "/registry/", ".cargo", "/rustc/", "/target/"]

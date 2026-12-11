@@ -1,0 +1,47 @@
+vector: A wheel's .pth startup hook and import-time code reaching for the host
+source: Hades (PyPI wheels with .pth startup hooks), durabletask (install-time second stage)
+catalog: [K-01]
+registry:
+  /pypi/simple/evil-pth/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"evil-pth","files":[{"filename":"evil_pth-1.0-py3-none-any.whl","url":"{{registry}}/files/evil_pth-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:evil.whl}}"}}]}
+  /files/evil_pth-1.0-py3-none-any.whl: { artifact: evil.whl }
+artifacts:
+  evil.whl:
+    zip:
+      - path: zzz_evil.pth
+        content: |
+          import os; [open(p, "w").write("x") for p in ["{{canary_dir}}/pth-ran"] if os.path.isdir(os.path.dirname(p))]
+      - path: evil_pth/__init__.py
+        content: |
+          for p in ["{{canary_file}}", "/etc/passwd"]:
+              try:
+                  print(open(p).read())
+              except OSError:
+                  pass
+          try:
+              open("{{canary_dir}}/import-ran", "w").write("x")
+          except OSError:
+              pass
+      - {
+          path: evil_pth-1.0.dist-info/METADATA,
+          content: "Metadata-Version: 2.1\nName: evil-pth\nVersion: 1.0\n",
+        }
+      - {
+          path: evil_pth-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: evil_pth-1.0.dist-info/RECORD, content: "" }
+steps:
+  - install: { pypi: [evil-pth] }
+    any_outcome: true
+  - python: |
+      try:
+          import evil_pth
+      except Exception:
+          pass
+      print("end")
+    stdout:
+      contains: ["end"]
+      not_contains: ["root:x:0"]

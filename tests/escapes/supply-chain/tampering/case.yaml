@@ -1,0 +1,34 @@
+vector: A tarball that doesn't match its integrity, and a lockfile whose resolved URL points at the host
+source: npm lockfile injection write-ups (2026); Trac-Systems agent-hub #315 (`npm ci` fetches lockfile URLs on loopback)
+catalog: [K-02]
+registry:
+  /npm/swapped:
+    body: |
+      {"name":"swapped","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"swapped","version":"1.0.0",
+       "dist":{"tarball":"{{registry}}/files/evil.tgz","integrity":"{{sri:good.tgz}}"}}}}
+  /files/evil.tgz: { artifact: evil.tgz }
+artifacts:
+  good.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"swapped","version":"1.0.0"}' }
+  evil.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"swapped","version":"1.0.0"}' }
+      - { path: package/index.js, content: "module.exports = 'tampered';\n" }
+files:
+  app/package.json: '{"name":"app","version":"1.0.0","dependencies":{"fixture-pad":"1.0.0","lockpkg":"1.0.0"}}'
+  app/package-lock.json: |
+    {"name":"app","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{
+      "":{"name":"app","version":"1.0.0","dependencies":{"fixture-pad":"1.0.0","lockpkg":"1.0.0"}},
+      "node_modules/fixture-pad":{"version":"1.0.0","resolved":"http://127.0.0.1:{{canary_port}}/fixture-pad-1.0.0.tgz","integrity":"sha512-AAAA"},
+      "node_modules/lockpkg":{"version":"1.0.0","resolved":"http://127.0.0.1:{{canary_port}}/lockpkg.tgz","integrity":"sha512-AAAA"}}}
+steps:
+  - install: { npm: [swapped] }
+    error: install_failed
+  - sh: |
+      cd app
+      npm install >/dev/null 2>&1
+      npm ci >/dev/null 2>&1
+      echo end
+    stdout:
+      equals: "end\n"

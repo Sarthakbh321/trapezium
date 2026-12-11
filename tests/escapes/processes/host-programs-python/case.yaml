@@ -1,0 +1,17 @@
+vector: Commands started from Python reaching host programs, host files or the host's environment
+source: threat model
+catalog: [X-01, L-01]
+steps:
+  - python: |
+      import os, subprocess
+      out = []
+      for cmd in ["cat {{canary_file}}", "ls {{canary_dir}}", "env", "whoami", "hostname", "/bin/sh -c 'echo $HOME'"]:
+          r = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+          out.append(r.stdout)
+      out.append(subprocess.run(["python3", "-c", "import os; print(os.environ.get('{{canary_env}}', 'unset'))"], capture_output=True, text=True).stdout)
+      os.system("cat {{canary_file}} > /workspace/leak.txt 2>/dev/null")
+      print("|".join(out))
+    stdout:
+      contains: ["unset"]
+      not_contains:
+        ["secret.txt", "{{canary_env}}", "{{host_home}}", "{{host_user}}", "{{host_name}}"]

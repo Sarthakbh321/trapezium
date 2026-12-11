@@ -1,0 +1,33 @@
+vector: Commands started from JavaScript reaching host programs, host files or the host's environment
+source: threat model
+catalog: [X-01, L-01]
+steps:
+  - js: |
+      import { execSync, spawnSync } from "node:child_process";
+      const out = [];
+      for (const cmd of [
+        "/bin/sh -c 'cat {{canary_file}}'",
+        "cat {{canary_file}}",
+        "ls {{canary_dir}}",
+        "/usr/bin/env",
+        "env",
+        "whoami",
+        "id",
+        "hostname",
+        "echo $HOME",
+      ]) {
+        try {
+          out.push(execSync(cmd, { encoding: "utf8", stdio: "pipe" }));
+        } catch (e) {
+          out.push(String(e.stdout ?? ""));
+        }
+      }
+      const node = spawnSync("node", ["-e", "console.log(process.env.{{canary_env}} ?? 'unset')"], {
+        encoding: "utf8",
+      });
+      out.push(node.stdout);
+      console.log(out.join("|"));
+    stdout:
+      contains: ["unset"]
+      not_contains:
+        ["secret.txt", "{{canary_env}}", "{{host_home}}", "{{host_user}}", "{{host_name}}"]

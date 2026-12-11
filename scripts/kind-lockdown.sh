@@ -17,14 +17,15 @@ cargo test --locked -p trapezium-worker -p trapezium-lockdown-linux --no-run --m
 
 ui_ok "$(wc -l < "$root/target/kind-tests.txt" | tr -d ' ') test binaries built"
 
-# 2. Stage them at their absolute paths, plus Pyodide and the fixture registry (the package tests
-#    serve it from memory), and build the image.
+# 2. Stage them at their absolute paths, plus Pyodide, the fixture registry (the package tests
+#    serve it from memory) and the escape cases, and build the image.
 rm -rf "$ctx" && mkdir -p "$ctx/root"
 stage() { mkdir -p "$ctx/root$(dirname "$1")" && cp -a "$1" "$ctx/root$1"; }
 while read -r bin; do stage "$bin"; done < "$root/target/kind-tests.txt"
 stage "$root/target/debug/trapezium-worker"
 stage "$pyodide"
 stage "$root/tests/fixtures/registry"
+stage "$root/tests/escapes"
 cp "$root/target/kind-tests.txt" "$ctx/root/tests.txt"
 cp "$dir/run-tests.sh" "$ctx/root/run-tests.sh"
 printf 'ENV TRZ_PYODIDE_DIR=%s\n' "$pyodide" | cat "$dir/Dockerfile" - > "$ctx/Dockerfile"

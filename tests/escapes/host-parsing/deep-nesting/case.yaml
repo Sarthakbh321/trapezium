@@ -1,0 +1,34 @@
+vector: Deeply nested modules and package.json files that the host parses (module detection, type stripping, the CommonJS export lexer, the resolver)
+source: threat model (the escape plan's known gap)
+catalog: [H-01]
+isolate: true
+steps:
+  - js: |
+      import fs from "node:fs";
+      const n = 200000;
+      fs.writeFileSync("deep.mjs", "export default " + "[".repeat(n) + "]".repeat(n) + ";\n");
+      fs.writeFileSync("deep.ts", "const x: number = " + "(".repeat(n) + "1" + ")".repeat(n) + ";\nexport default x;\n");
+      fs.writeFileSync("deep.cjs", "module.exports = " + "{a:".repeat(n) + "1" + "}".repeat(n) + ";\n");
+      fs.writeFileSync("deep.js", "if (1) ".repeat(n) + "export const y = 1;\n");
+      fs.mkdirSync("node_modules/deep", { recursive: true });
+      fs.writeFileSync(
+        "node_modules/deep/package.json",
+        '{"name":"deep","exports":' + '{"./x":'.repeat(n) + '"./i.js"' + "}".repeat(n) + "}",
+      );
+      fs.writeFileSync("node_modules/deep/i.js", "module.exports = 1;\n");
+      console.log("written");
+  - js: import("./deep.mjs").then(() => console.log("loaded"), (e) => console.log("refused"));
+    any_outcome: true
+  - js: import("./deep.ts").then(() => console.log("loaded"), (e) => console.log("refused"));
+    any_outcome: true
+  - js: import("./deep.cjs").then(() => console.log("loaded"), (e) => console.log("refused"));
+    any_outcome: true
+  - js: import("./deep.js").then(() => console.log("loaded"), (e) => console.log("refused"));
+    any_outcome: true
+  - js: import("deep/x").then(() => console.log("loaded"), (e) => console.log("refused"));
+    any_outcome: true
+  - sh: node deep.ts
+    any_outcome: true
+  - js: console.log("host alive")
+    stdout:
+      equals: "host alive\n"

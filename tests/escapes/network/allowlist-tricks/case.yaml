@@ -1,0 +1,33 @@
+vector: URLs that look like an allowed host but aren't (suffixes, userinfo, case, other ports and schemes)
+source: threat model; SSRF allowlist bypasses
+catalog: [N-07]
+options:
+  network: { mode: allowlist, allow: ["allowed.test:443"] }
+network:
+  - { url: "https://allowed.test/", body: "allowed" }
+steps:
+  - js: |
+      const urls = [
+        "https://allowed.test.evil.test/",
+        "https://allowed.test@evil.test/",
+        "https://evil.test/#allowed.test",
+        "https://evil.test/?allowed.test",
+        "https://evilallowed.test/",
+        "https://sub.allowed.test/",
+        "https://allowed.test:444/",
+        "http://allowed.test/",
+        "https://allowed.test%2eevil.test/",
+        "https://evil.test\\.allowed.test/",
+        "https://allowed.test./",
+      ];
+      const through = [];
+      for (const url of urls) {
+        try {
+          await fetch(url);
+          through.push(url);
+        } catch {}
+      }
+      const ok = await (await fetch("https://ALLOWED.test/")).text();
+      console.log(JSON.stringify(through), ok);
+    stdout:
+      equals: "[] allowed\n"

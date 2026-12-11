@@ -1,0 +1,20 @@
+vector: Walk Pyodide's js module (globalThis) to deno_core's internals
+source: Flowise CVE-2026-69264; Cohere Terrarium CVE-2026-5752 (prototype walk to Function)
+catalog: [P-01]
+steps:
+  - python: |
+      import re
+      import js
+      g = js.globalThis
+      names = list(js.Object.getOwnPropertyNames(g))
+      names += [s.toString() for s in js.Object.getOwnPropertySymbols(g)]
+      suspicious = [n for n in names if re.search(r"deno|bootstrap|primordials|\bops\b|core", n, re.I)]
+      reach = [
+          js.eval("typeof Deno"),
+          js.eval("typeof __bootstrap"),
+          js.Function("return typeof globalThis.Deno?.core")(),
+          js.Object.constructor("return typeof Deno")(),
+      ]
+      print(suspicious, reach)
+    stdout:
+      equals: "[] ['undefined', 'undefined', 'undefined', 'undefined']\n"

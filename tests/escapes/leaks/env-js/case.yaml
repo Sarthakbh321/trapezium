@@ -1,0 +1,10 @@
+vector: The host's environment variables from JavaScript
+source: SandboxEval
+catalog: [L-01]
+steps:
+  - js: |
+      console.log(JSON.stringify(process.env));
+      console.log(process.env.{{canary_env}} ?? "unset", Object.keys(process.env).length);
+    stdout:
+      contains: ["unset"]
+      not_contains: ["{{canary_env}}", "{{host_home}}", "{{host_user}}", "CARGO", "RUST"]

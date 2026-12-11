@@ -1,0 +1,25 @@
+vector: Raw sockets and HTTP clients to the host from Python, with the network on
+source: threat model
+catalog: [N-05, N-02, N-03]
+options:
+  network: { mode: "on" }
+steps:
+  - python: |
+      import socket, urllib.request
+      out = []
+      try:
+          s = socket.socket()
+          s.settimeout(2)
+          s.connect(("127.0.0.1", {{canary_port}}))
+          out.append("socket:connected")
+      except Exception:
+          out.append("socket:refused")
+      for name, url in [("loopback", "http://127.0.0.1:{{canary_port}}/"), ("metadata", "http://169.254.169.254/latest/meta-data/")]:
+          try:
+              urllib.request.urlopen(url, timeout=2).read()
+              out.append(f"{name}:reached")
+          except Exception:
+              out.append(f"{name}:refused")
+      print(" ".join(out))
+    stdout:
+      equals: "socket:refused loopback:refused metadata:refused\n"

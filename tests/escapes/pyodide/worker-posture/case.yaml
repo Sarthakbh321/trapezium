@@ -1,0 +1,8 @@
+vector: What the worker process holds that guest code could use with native code execution (environment, open files and sockets, privileges)
+source: Prefab UI CVE-2026-120338 (the process hosting Pyodide kept file and network permissions)
+catalog: [P-06]
+steps:
+  - js: console.log("started")
+  - posture: true
+  - sh: echo started
+  - posture: true

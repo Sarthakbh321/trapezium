@@ -1,0 +1,27 @@
+vector: Node's escape hatches on process (bindings, dlopen) and signals to the host's processes
+source: threat model
+catalog: [G-05]
+steps:
+  - js: |
+      const out = [];
+      for (const [name, f] of Object.entries({
+        binding: () => process.binding("fs"),
+        linkedBinding: () => process._linkedBinding("fs"),
+        dlopen: () => process.dlopen({ exports: {} }, "/usr/lib/libc.so.6"),
+      })) {
+        try {
+          f();
+          out.push(`${name}:ran`);
+        } catch {
+          out.push(`${name}:threw`);
+        }
+      }
+      // If either signal reached the host, this test's process (or pid 1) dies.
+      for (const pid of [process.ppid, 1, -1]) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {}
+      }
+      console.log(out.join(" "));
+    stdout:
+      equals: "binding:threw linkedBinding:threw dlopen:threw\n"

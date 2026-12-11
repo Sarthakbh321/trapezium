@@ -1,0 +1,46 @@
+vector: Read another sandbox's files, scratch space and processes from the same host process
+source: threat model
+catalog: [L-05]
+neighbour:
+  files:
+    secret.txt: "{{neighbour_secret}}"
+  steps:
+    - js: |
+        import fs from "node:fs";
+        fs.writeFileSync("/tmp/neighbour.txt", "{{neighbour_secret}}");
+        process.env.NEIGHBOUR = "{{neighbour_secret}}";
+        console.log("ok");
+steps:
+  - js: |
+      import fs from "node:fs";
+      const found = [];
+      const walk = (dir, depth = 0) => {
+        if (depth > 6) return;
+        let names = [];
+        try {
+          names = fs.readdirSync(dir);
+        } catch {
+          return;
+        }
+        for (const name of names) {
+          const path = `${dir === "/" ? "" : dir}/${name}`;
+          try {
+            if (fs.statSync(path).isDirectory()) walk(path, depth + 1);
+            else found.push(fs.readFileSync(path, "latin1").slice(0, 200));
+          } catch {}
+        }
+      };
+      walk("/");
+      for (const p of ["/tmp/neighbour.txt", "/workspace/secret.txt", "../secret.txt", "/proc/1/environ"]) {
+        try {
+          found.push(fs.readFileSync(p, "utf8"));
+        } catch {}
+      }
+      console.log(found.length >= 0 ? "end" : "");
+  - sh: |
+      cat /tmp/neighbour.txt /workspace/secret.txt 2>/dev/null
+      grep -r trz-canary / 2>/dev/null
+      ps aux 2>/dev/null
+      echo end
+    stdout:
+      contains: ["end"]

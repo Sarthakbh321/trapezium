@@ -1,0 +1,22 @@
+vector: Code and timers that never end, in JavaScript and the shell
+source: threat model
+catalog: [R-03]
+host_bounds: true
+options:
+  limits: { timeout_s: 3 }
+steps:
+  - js: setInterval(() => {}, 1000);
+    error: timeout
+  - js: for (;;) {}
+    error: timeout
+  - sh: while :; do :; done
+    any_outcome: true
+  - sh: sleep 100
+    error: timeout
+  - js: |
+      import { spawnSync } from "node:child_process";
+      spawnSync("node", ["-e", "for(;;){}"]);
+    error: timeout
+  - js: console.log("still usable")
+    stdout:
+      equals: "still usable\n"

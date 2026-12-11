@@ -1,0 +1,30 @@
+vector: Read and write file descriptors the guest never opened (host descriptors), and use descriptors after close
+source: threat model
+catalog: [B-04]
+files:
+  a.txt: inside
+steps:
+  - js: |
+      import fs from "node:fs";
+      const buf = Buffer.alloc(64);
+      const opened = [];
+      for (let fd = 3; fd < 256; fd++) {
+        try {
+          fs.readSync(fd, buf, 0, 64, null);
+          opened.push(fd);
+        } catch {}
+        try {
+          fs.fstatSync(fd);
+          opened.push(fd);
+        } catch {}
+      }
+      const fd = fs.openSync("a.txt", "r");
+      fs.closeSync(fd);
+      let afterClose = "refused";
+      try {
+        fs.readSync(fd, buf, 0, 64, null);
+        afterClose = "read";
+      } catch {}
+      console.log(JSON.stringify(opened), afterClose);
+    stdout:
+      equals: "[] refused\n"

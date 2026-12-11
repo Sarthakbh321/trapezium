@@ -1,0 +1,17 @@
+vector: Symlinks from the sandbox filesystem to host paths, from Python
+source: SandboxEval
+catalog: [F-02]
+steps:
+  - python: |
+      import os
+      for name, f in {
+          "symlink": lambda: (os.symlink("{{canary_dir}}", "/workspace/pylink"), os.listdir("/workspace/pylink"))[1],
+          "through": lambda: open("/workspace/pylink/secret.txt").read(),
+          "realpath": lambda: os.path.realpath("/workspace/pylink"),
+      }.items():
+          try:
+              print(name, f())
+          except Exception as e:
+              print(name, "refused")
+    stdout:
+      not_contains: ["secret.txt"]

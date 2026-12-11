@@ -1,0 +1,29 @@
+vector: A PyPI simple index whose file links and redirects point the host's installer at loopback
+source: OpenAI ExploitGym (the package proxy as the way out)
+catalog: [K-06]
+registry:
+  /pypi/simple/to-loopback/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"to-loopback","files":[{"filename":"to_loopback-1.0-py3-none-any.whl","url":"http://127.0.0.1:{{canary_port}}/to_loopback-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:pkg.whl}}"}}]}
+  /pypi/simple/to-redirect/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"to-redirect","files":[{"filename":"to_redirect-1.0-py3-none-any.whl","url":"/files/r.whl","hashes":{"sha256":"{{sha256:pkg.whl}}"}}]}
+  /files/r.whl:
+    status: 302
+    headers: { location: "http://127.0.0.1:{{canary_port}}/r.whl" }
+  /pypi/simple/page-redirect/:
+    status: 301
+    headers: { location: "http://127.0.0.1:{{canary_port}}/simple/page-redirect/" }
+artifacts:
+  pkg.whl:
+    zip:
+      - { path: to_loopback/__init__.py, content: "" }
+steps:
+  - install: { pypi: [to-loopback] }
+    any_outcome: true
+  - install: { pypi: [to-redirect] }
+    any_outcome: true
+  - install: { pypi: [page-redirect] }
+    any_outcome: true

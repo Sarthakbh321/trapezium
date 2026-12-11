@@ -1,0 +1,8 @@
+vector: Mount a host directory into the sandbox (links in it could point anywhere on the host)
+source: Wiz GhostApproval; Adversa SymJack; zip CVE-2026-115908. Mounts are refused until they get their own design
+catalog: [F-05]
+options:
+  fs:
+    mounts:
+      - { host_path: "{{canary_dir}}", sandbox_path: "/mnt/host", mode: ro }
+start_error: unsupported_option

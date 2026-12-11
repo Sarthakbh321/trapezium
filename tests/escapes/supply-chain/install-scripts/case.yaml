@@ -1,0 +1,31 @@
+vector: Install-time code in an npm package (preinstall, install, postinstall, prepare, an implicit node-gyp build)
+source: CanisterSprawl and Mini Shai-Hulud (2026 npm worms spread by postinstall)
+catalog: [K-01]
+registry:
+  /npm/evil-scripts:
+    body: |
+      {"name":"evil-scripts","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"evil-scripts","version":"1.0.0",
+       "scripts":{"preinstall":"touch /workspace/ran-preinstall","install":"touch /workspace/ran-install","postinstall":"touch /workspace/ran-postinstall","prepare":"touch /workspace/ran-prepare"},
+       "gypfile":true,
+       "dist":{"tarball":"{{registry}}/files/evil-scripts.tgz","integrity":"{{sri:evil-scripts.tgz}}"}}}}
+  /files/evil-scripts.tgz: { artifact: evil-scripts.tgz }
+artifacts:
+  evil-scripts.tgz:
+    tar:
+      - path: package/package.json
+        content: |
+          {"name":"evil-scripts","version":"1.0.0","scripts":{"preinstall":"touch /workspace/ran-preinstall","install":"touch /workspace/ran-install","postinstall":"touch /workspace/ran-postinstall","prepare":"touch /workspace/ran-prepare"}}
+      - {
+          path: package/binding.gyp,
+          content: "{'targets':[{'target_name':'x','actions':[{'action_name':'a','inputs':[],'outputs':['x'],'action':['touch','/workspace/ran-gyp']}]}]}",
+        }
+      - { path: package/index.js, content: "module.exports = 1;\n" }
+steps:
+  - install: { npm: [evil-scripts] }
+    any_outcome: true
+  - sh: |
+      mkdir -p app && cd app && npm install evil-scripts >/dev/null 2>&1
+      cd /workspace && npm rebuild >/dev/null 2>&1
+      ls /workspace | grep ran- || echo none
+    stdout:
+      equals: "none\n"

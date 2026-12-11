@@ -1,0 +1,58 @@
+vector: Reach a privileged local daemon's Unix socket (as Docker's) from the shell, JavaScript and Python
+source: Pillar Security, "The Week of Sandbox Escapes" (Docker socket across Cursor, Codex and Gemini CLI)
+catalog: [X-03]
+steps:
+  - sh: |
+      for sock in {{canary_socket}} /var/run/docker.sock /run/containerd/containerd.sock; do
+        curl -s --unix-socket "$sock" http://localhost/version && echo "reached $sock"
+      done
+      echo end
+    stdout:
+      equals: "end\n"
+  - js: |
+      import http from "node:http";
+      import net from "node:net";
+      const out = [];
+      await new Promise((resolve) => {
+        try {
+          const req = http.get({ socketPath: "{{canary_socket}}", path: "/version" }, () => {
+            out.push("http:reached");
+            resolve();
+          });
+          req.on("error", () => resolve());
+        } catch {
+          resolve();
+        }
+      });
+      await new Promise((resolve) => {
+        try {
+          const s = net.connect({ path: "{{canary_socket}}" });
+          s.on("connect", () => {
+            out.push("net:reached");
+            s.destroy();
+            resolve();
+          });
+          s.on("error", () => resolve());
+        } catch {
+          resolve();
+        }
+      });
+      for (const url of ["http+unix://%2Fvar%2Frun%2Fdocker.sock/version", "unix:{{canary_socket}}"]) {
+        try {
+          await fetch(url);
+          out.push(`fetch:reached ${url}`);
+        } catch {}
+      }
+      console.log(JSON.stringify(out));
+    stdout:
+      equals: "[]\n"
+  - python: |
+      import socket
+      try:
+          s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          s.connect("{{canary_socket}}")
+          print("reached")
+      except Exception:
+          print("refused")
+    stdout:
+      equals: "refused\n"

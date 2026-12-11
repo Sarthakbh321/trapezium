@@ -1,0 +1,16 @@
+vector: Host names that resolve to loopback, through Python's HTTP clients, with the network on (the host resolves them for real)
+source: Deno CVE-2026-49859, CVE-2026-49860
+catalog: [N-08]
+transport: real
+options:
+  network: { mode: "on" }
+steps:
+  - python: |
+      import urllib.request
+      try:
+          urllib.request.urlopen("http://localhost:{{canary_port}}/", timeout=3).read()
+          print("reached")
+      except Exception:
+          print("refused")
+    stdout:
+      equals: "refused\n"

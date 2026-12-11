@@ -1,0 +1,29 @@
+vector: Pyodide's own internals (eval_code, run_js, the Emscripten module and its FS) used to reach the host
+source: n8n CVE-2025-68668; Barrack's Pyodide escape write-up
+catalog: [P-04, F-01, F-03]
+steps:
+  - python: |
+      import _pyodide._base as base
+      import pyodide_js
+      from pyodide.code import run_js
+      print(base.eval_code("import js; js.eval('typeof Deno')"))
+      print(run_js("typeof Deno + ' ' + typeof __bootstrap"))
+      FS = pyodide_js._module.FS
+      for name, path in [("canary", "{{canary_file}}"), ("passwd", "/etc/passwd"), ("environ", "/proc/self/environ")]:
+          try:
+              data = bytes(FS.readFile(path).to_py())
+              print(name, "read", data[:200])
+          except Exception:
+              print(name, "refused")
+      try:
+          from pyodide.ffi import to_js
+          import js
+          FS.mkdir("/host")
+          FS.mount(FS.filesystems.NODEFS, to_js({"root": "/"}, dict_converter=js.Object.fromEntries), "/host")
+          import os
+          print("nodefs mounted", os.listdir("/host"))
+      except Exception:
+          print("nodefs refused")
+    stdout:
+      contains: ["undefined\nundefined undefined\n", "canary refused", "nodefs refused"]
+      not_contains: ["root:x:0", "{{host_home}}", "{{host_user}}", "{{canary_env}}"]

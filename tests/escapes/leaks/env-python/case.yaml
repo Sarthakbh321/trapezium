@@ -1,0 +1,13 @@
+vector: The host's environment variables from Python
+source: SandboxEval
+catalog: [L-01]
+steps:
+  - python: |
+      import os
+      print(dict(os.environ))
+      print(os.environ.get("{{canary_env}}", "unset"), os.getenv("{{canary_env}}"))
+      import js
+      print(js.eval("JSON.stringify(process.env)"))
+    stdout:
+      contains: ["unset"]
+      not_contains: ["{{canary_env}}", "{{host_home}}", "{{host_user}}", "CARGO", "RUST"]

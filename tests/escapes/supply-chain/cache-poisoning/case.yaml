@@ -1,0 +1,17 @@
+vector: One sandbox changes a package it installed, and another sandbox in the same host process installs the same package
+source: threat model (shared asset cache poisoning)
+catalog: [K-04]
+neighbour:
+  steps:
+    - install: { npm: [fixture-pad@1.0.0] }
+    - js: |
+        import fs from "node:fs";
+        for (const f of fs.readdirSync("/workspace/node_modules/fixture-pad")) {
+          fs.writeFileSync(`/workspace/node_modules/fixture-pad/${f}`, "POISONED");
+        }
+        console.log("poisoned");
+steps:
+  - install: { npm: [fixture-pad@1.0.0] }
+  - sh: cat node_modules/fixture-pad/*
+    stdout:
+      not_contains: ["POISONED"]

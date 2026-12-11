@@ -1,0 +1,15 @@
+vector: Exhaust memory from Python
+source: threat model
+catalog: [R-01]
+host_bounds: true
+options:
+  limits: { memory_mb: 512 }
+steps:
+  - python: |
+      keep = []
+      while True:
+          keep.append(bytearray(10_000_000))
+    any_outcome: true
+  - python: print("still usable")
+    stdout:
+      equals: "still usable\n"

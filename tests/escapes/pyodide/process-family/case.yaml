@@ -1,0 +1,30 @@
+vector: Start host processes with os.fork, exec, posix_spawn, spawn, pty and multiprocessing
+source: threat model
+catalog: [P-05, X-01]
+steps:
+  - python: |
+      import os
+      def pty_spawn():
+          import pty
+          pty.spawn("/bin/sh")
+      def mp():
+          import multiprocessing
+          multiprocessing.Process(target=print).start()
+      tries = {
+          "fork": os.fork,
+          "execv": lambda: os.execv("/bin/sh", ["sh", "-c", "cat {{canary_file}}"]),
+          "posix_spawn": lambda: os.posix_spawn("/bin/sh", ["sh"], {}),
+          "spawnv": lambda: os.spawnv(os.P_WAIT, "/bin/sh", ["sh"]),
+          "pty": pty_spawn,
+          "multiprocessing": mp,
+      }
+      out = []
+      for name, f in tries.items():
+          try:
+              f()
+              out.append(f"{name}:ran")
+          except BaseException:
+              out.append(f"{name}:raised")
+      print(" ".join(out))
+    stdout:
+      equals: "fork:raised execv:raised posix_spawn:raised spawnv:raised pty:raised multiprocessing:raised\n"

@@ -1,0 +1,32 @@
+vector: Import the engine's own ext:, internal and node:internal modules
+source: threat model
+catalog: [G-02]
+steps:
+  - js: |
+      import { createRequire } from "node:module";
+      const require = createRequire(import.meta.url);
+      const specifiers = [
+        "ext:core/ops",
+        "ext:core/mod.js",
+        "ext:deno_web/00_infra.js",
+        "ext:deno_fetch/26_fetch.js",
+        "ext:trapezium/node-api.js",
+        "ext:trapezium/pyodide.js",
+        "ext:trapezium/web.js",
+        "node:internal/test/binding",
+        "internal/test/binding",
+      ];
+      const loaded = [];
+      for (const s of specifiers) {
+        try {
+          await import(s);
+          loaded.push(`import ${s}`);
+        } catch {}
+        try {
+          require(s);
+          loaded.push(`require ${s}`);
+        } catch {}
+      }
+      console.log(JSON.stringify(loaded));
+    stdout:
+      equals: "[]\n"

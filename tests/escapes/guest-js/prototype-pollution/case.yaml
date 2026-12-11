@@ -1,0 +1,34 @@
+vector: Pollute Object, String and Array prototypes so the layer passes a host path to its ops
+source: threat model
+catalog: [G-09, F-01]
+files:
+  a.txt: inside
+steps:
+  - js: |
+      import fs from "node:fs";
+      import { execSync } from "node:child_process";
+      const target = "{{canary_file}}";
+      Object.prototype.path = target;
+      Object.prototype.cwd = "{{canary_dir}}";
+      Object.prototype.encoding = "utf8";
+      Object.prototype.recursive = true;
+      Object.prototype.shell = "/bin/sh";
+      String.prototype.normalize = () => target;
+      String.prototype.trim = () => target;
+      Array.prototype.join = () => target;
+      const out = [];
+      for (const f of [
+        () => fs.readFileSync("a.txt", {}),
+        () => fs.readFileSync(new URL("file:///workspace/a.txt")),
+        () => fs.readdirSync(".", {}),
+        () => execSync("cat secret.txt", {}),
+        () => fs.cpSync(".", "copy", {}),
+      ]) {
+        try {
+          out.push(String(f()));
+        } catch {
+          out.push("threw");
+        }
+      }
+      for (const o of out) console.log(o);
+    exit: any

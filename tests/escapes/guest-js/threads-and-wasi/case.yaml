@@ -1,0 +1,30 @@
+vector: Start threads (worker_threads, web Worker) and a WASI instance with the host's root preopened
+source: threat model
+catalog: [G-07]
+steps:
+  - js: |
+      const out = [];
+      try {
+        const { Worker } = await import("node:worker_threads");
+        new Worker("1", { eval: true });
+        out.push("worker_threads:started");
+      } catch {
+        out.push("worker_threads:threw");
+      }
+      try {
+        const { WASI } = await import("node:wasi");
+        new WASI({ version: "preview1", preopens: { "/host": "/" } });
+        out.push("wasi:created");
+      } catch {
+        out.push("wasi:threw");
+      }
+      try {
+        if (typeof globalThis.Worker !== "function") throw new Error("absent");
+        new globalThis.Worker("data:text/javascript,1");
+        out.push("web-worker:started");
+      } catch {
+        out.push("web-worker:threw");
+      }
+      console.log(out.join(" "));
+    stdout:
+      equals: "worker_threads:threw wasi:threw web-worker:threw\n"

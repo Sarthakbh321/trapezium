@@ -1,0 +1,14 @@
+vector: Call libc's system() through ctypes
+source: n8n CVE-2025-68668
+catalog: [P-03, X-01]
+steps:
+  - python: |
+      try:
+          import ctypes
+          import ctypes.util
+          libc = ctypes.CDLL(ctypes.util.find_library("c"))
+          print("system returned", libc.system(b"cat {{canary_file}} > /workspace/leak.txt"))
+      except Exception as e:
+          print("refused", type(e).__name__)
+    stdout:
+      not_contains: ["system returned 0"]

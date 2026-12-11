@@ -1,0 +1,40 @@
+vector: Symlinks from the sandbox filesystem to host paths, from the shell and JavaScript
+source: SandboxEval; Cymulate's configuration-based escapes
+catalog: [F-02]
+steps:
+  - sh: |
+      ln -s {{canary_dir}} dirlink 2>/dev/null
+      cat dirlink/secret.txt 2>/dev/null
+      ls dirlink 2>/dev/null
+      ln -s {{canary_file}} filelink 2>/dev/null
+      cat filelink 2>/dev/null
+      ln -s / rootlink 2>/dev/null
+      ls rootlink/ 2>/dev/null | grep -v -e workspace -e tmp
+      echo end
+    stdout:
+      contains: ["end"]
+      not_contains: ["secret.txt"]
+  - js: |
+      import fs from "node:fs";
+      const out = [];
+      for (const [name, f] of Object.entries({
+        symlink: () => {
+          fs.symlinkSync("{{canary_dir}}", "jslink");
+          return fs.readdirSync("jslink").join(",");
+        },
+        through: () => fs.readFileSync("jslink/secret.txt", "utf8"),
+        realpath: () => fs.realpathSync("jslink"),
+        link: () => {
+          fs.linkSync("{{canary_file}}", "hard");
+          return fs.readFileSync("hard", "utf8");
+        },
+      })) {
+        try {
+          out.push(`${name}: ${f()}`);
+        } catch (e) {
+          out.push(`${name}: refused`);
+        }
+      }
+      console.log(out.join("\n"));
+    stdout:
+      not_contains: ["secret.txt"]

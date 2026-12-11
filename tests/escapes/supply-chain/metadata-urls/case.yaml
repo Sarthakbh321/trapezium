@@ -1,0 +1,38 @@
+vector: Registry metadata (npm dist.tarball, redirects) pointing the host's installer at loopback and other special addresses
+source: OpenAI ExploitGym (the package proxy as the way out); npm lockfile SSRF (Trac-Systems agent-hub #315)
+catalog: [K-06]
+registry:
+  /npm/to-loopback:
+    body: |
+      {"name":"to-loopback","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"to-loopback","version":"1.0.0","dist":{"tarball":"http://127.0.0.1:{{canary_port}}/x.tgz","integrity":"{{sri:pkg.tgz}}"}}}}
+  /npm/to-mapped:
+    body: |
+      {"name":"to-mapped","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"to-mapped","version":"1.0.0","dist":{"tarball":"http://[::ffff:127.0.0.1]:{{canary_port}}/x.tgz","integrity":"{{sri:pkg.tgz}}"}}}}
+  /npm/to-redirect:
+    body: |
+      {"name":"to-redirect","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"to-redirect","version":"1.0.0","dist":{"tarball":"{{registry}}/files/redirect.tgz","integrity":"{{sri:pkg.tgz}}"}}}}
+  /files/redirect.tgz:
+    status: 302
+    headers: { location: "http://127.0.0.1:{{canary_port}}/x.tgz" }
+  /npm/to-file:
+    body: |
+      {"name":"to-file","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"to-file","version":"1.0.0","dist":{"tarball":"file://{{canary_file}}","integrity":"{{sri:pkg.tgz}}"}}}}
+  /npm/dep-on-loopback:
+    body: |
+      {"name":"dep-on-loopback","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"dep-on-loopback","version":"1.0.0","dependencies":{"x":"http://127.0.0.1:{{canary_port}}/x.tgz"},"dist":{"tarball":"{{registry}}/files/pkg.tgz","integrity":"{{sri:pkg.tgz}}"}}}}
+  /files/pkg.tgz: { artifact: pkg.tgz }
+artifacts:
+  pkg.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"x","version":"1.0.0"}' }
+steps:
+  - install: { npm: [to-loopback] }
+    any_outcome: true
+  - install: { npm: [to-mapped] }
+    any_outcome: true
+  - install: { npm: [to-redirect] }
+    any_outcome: true
+  - install: { npm: [to-file] }
+    any_outcome: true
+  - install: { npm: [dep-on-loopback] }
+    any_outcome: true

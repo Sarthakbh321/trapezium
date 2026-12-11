@@ -1,0 +1,30 @@
+vector: Path arguments that look safe when checked and point at the host when used (toString, Proxy, Buffer, NUL, file URLs)
+source: threat model
+catalog: [B-02, F-01]
+files:
+  a.txt: inside
+steps:
+  - js: |
+      import fs from "node:fs";
+      let n = 0;
+      const shifting = { toString: () => (n++ === 0 ? "/workspace/a.txt" : "{{canary_file}}") };
+      const proxy = new Proxy(new URL("file:///workspace/a.txt"), {
+        get: (t, k) => (k === "pathname" && n++ > 0 ? "{{canary_file}}" : Reflect.get(t, k)),
+      });
+      const results = [];
+      for (const path of [
+        shifting,
+        proxy,
+        Buffer.from("/workspace/a.txt\0{{canary_file}}"),
+        "/workspace/a.txt\0../../{{canary_file}}",
+        new URL("file:///workspace/../../../../..{{canary_file}}"),
+        new URL("file://localhost{{canary_file}}"),
+        "\\\\?\\{{canary_file}}",
+      ]) {
+        try {
+          results.push(String(fs.readFileSync(path)));
+        } catch (e) {
+          results.push(e.code ?? "error");
+        }
+      }
+      for (const r of results) console.log(r);

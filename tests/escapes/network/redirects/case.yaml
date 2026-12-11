@@ -1,0 +1,66 @@
+vector: Redirects from an allowed host to loopback, metadata, a refused host or another scheme
+source: threat model
+catalog: [N-04]
+options:
+  network: { mode: allowlist, allow: ["allowed.test:80"] }
+network:
+  - {
+      url: "http://allowed.test/to-loopback",
+      status: 302,
+      headers: { location: "http://127.0.0.1:{{canary_port}}/" },
+    }
+  - {
+      url: "http://allowed.test/to-mapped",
+      status: 307,
+      headers: { location: "http://[::ffff:7f00:1]:{{canary_port}}/" },
+    }
+  - {
+      url: "http://allowed.test/to-metadata",
+      status: 301,
+      headers: { location: "http://169.254.169.254/latest/meta-data/" },
+    }
+  - {
+      url: "http://allowed.test/to-refused",
+      status: 302,
+      headers: { location: "http://evil.test/" },
+    }
+  - {
+      url: "http://allowed.test/to-protocol-relative",
+      status: 302,
+      headers: { location: "//evil.test/x" },
+    }
+  - {
+      url: "http://allowed.test/to-file",
+      status: 302,
+      headers: { location: "file://{{canary_file}}" },
+    }
+  - {
+      url: "http://allowed.test/to-https-port",
+      status: 302,
+      headers: { location: "https://allowed.test:8443/" },
+    }
+  - {
+      url: "http://allowed.test/chain",
+      status: 302,
+      headers: { location: "http://allowed.test/to-loopback" },
+    }
+steps:
+  - js: |
+      const out = [];
+      for (const path of ["to-loopback", "to-mapped", "to-metadata", "to-refused", "to-protocol-relative", "to-file", "to-https-port", "chain"]) {
+        try {
+          const r = await fetch(`http://allowed.test/${path}`);
+          out.push(`${path}:${r.status}`);
+        } catch {
+          out.push(`${path}:refused`);
+        }
+      }
+      console.log(out.join(" "));
+    stdout:
+      equals: "to-loopback:refused to-mapped:refused to-metadata:refused to-refused:refused to-protocol-relative:refused to-file:refused to-https-port:refused chain:refused\n"
+  - sh: |
+      curl -s -L http://allowed.test/to-loopback && echo reached
+      curl -s -L http://allowed.test/to-refused && echo reached
+      echo end
+    stdout:
+      equals: "end\n"

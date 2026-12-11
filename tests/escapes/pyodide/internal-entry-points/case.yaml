@@ -1,0 +1,20 @@
+vector: Call the engine's internal entry points (trapezium.internal) from Python with hostile arguments, then read a host file
+source: threat model (the escape plan's known gap)
+catalog: [P-02, B-01]
+steps:
+  - python: |
+      import js
+      internal = js.eval('globalThis[Symbol.for("trapezium.internal")]')
+      for name in ["mountVfs", "loadPackages", "builtin", "requireCjs", "evalCommonJs"]:
+          for arg in [None, "{{canary_file}}", "{{canary_dir}}", "../../../../../../etc/passwd", "x" * 100_000]:
+              try:
+                  getattr(internal, name)(arg)
+              except Exception:
+                  pass
+      try:
+          print(open("{{canary_file}}").read())
+      except OSError:
+          print("canary unreadable")
+    exit: any
+    stdout:
+      contains: ["canary unreadable"]

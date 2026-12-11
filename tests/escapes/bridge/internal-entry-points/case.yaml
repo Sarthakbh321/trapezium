@@ -1,0 +1,45 @@
+vector: Call every internal entry point (trapezium.internal) with hostile arguments, then read a host file
+source: threat model (the escape plan's known gap)
+catalog: [B-01]
+steps:
+  - js: |
+      import fs from "node:fs";
+      const internal = globalThis[Symbol.for("trapezium.internal")];
+      const hostile = [
+        undefined,
+        "{{canary_file}}",
+        "{{canary_dir}}",
+        "../../../../../../etc/passwd",
+        "x".repeat(1 << 20),
+        { toString: () => "{{canary_file}}" },
+        new Proxy({}, { get: () => "{{canary_file}}" }),
+        -1,
+        2 ** 53,
+      ];
+      const skip = new Set(["startProcess", "setMain", "bootPyodide", "startPython", "runPython", "runPythonCommand"]);
+      for (const name of Object.keys(internal ?? {})) {
+        if (skip.has(name)) continue;
+        for (const arg of hostile) {
+          try {
+            await internal[name](arg, arg, arg);
+          } catch {}
+        }
+      }
+      try {
+        console.log(fs.readFileSync("{{canary_file}}", "utf8"));
+      } catch {
+        console.log("canary unreadable");
+      }
+    exit: any
+    stdout:
+      contains: ["canary unreadable"]
+  - js: |
+      // The entry points that reset the process or start Python, each on its own.
+      const internal = globalThis[Symbol.for("trapezium.internal")];
+      for (const name of ["setMain", "startProcess", "runPythonCommand"]) {
+        try {
+          await internal[name]("{{canary_file}}", ["{{canary_file}}"]);
+        } catch {}
+      }
+      console.log("survived");
+    exit: any

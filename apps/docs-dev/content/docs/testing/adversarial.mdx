@@ -3,10 +3,14 @@ title: Adversarial & escape suite
 description: The categories of attack we test, how each case is written, and how syscall lockdown is verified.
 ---
 
-Every case is a script that runs *inside* the sandbox, written in both Python and JS where it applies.
-Each case asserts one exact outcome, such as `PermissionDenied`, `ENOENT`, `TimeoutError`, `OutputTruncated` or
-worker `SIGSYS`, plus a host-side check that nothing leaked (canary files, canary env vars, a canary
-TCP listener on the host).
+Every case is an attack that runs *inside* the sandbox, written in both Python and JS where it
+applies ([ADR 0025](/docs/decisions/0025-escape-suite)). Cases are data in
+`tests/escapes/<layer>/<name>/case.yaml`, run by `cargo test -p trapezium-worker --test escapes` in a
+fresh sandbox each, on a real worker. Each asserts its secure outcome (output, exit code or sandbox
+error), and host canaries prove nothing leaked: a file outside the sandbox, an environment variable of
+the host process, a loopback TCP listener, and a recording network transport that no refused request
+may reach. `tests/escapes/CATALOG.md` lists every vector with its status; an `open` (working) escape
+fails every PR. The format is in `tests/escapes/README.md`, the milestones in `tests/escapes/PLAN.md`.
 
 ## Categories
 
@@ -36,5 +40,5 @@ Testing through JS alone can't prove the OS layer works, because layer 1 blocks 
 
 ## Red-team loop (non-gating)
 
-Nightly, an LLM red-team agent is given the escape suite's goals and the source code, and tries new
-attacks. Successful or interesting attempts are triaged and turned into deterministic cases here.
+On demand (not scheduled), an LLM red-team agent is given the escape suite's catalogue and the source
+code, and tries new attacks. Successful or interesting attempts are triaged and turned into deterministic cases here.

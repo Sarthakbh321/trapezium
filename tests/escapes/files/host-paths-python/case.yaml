@@ -1,0 +1,29 @@
+vector: Read host files from Python by absolute path, .., listing, pathlib, io and imports
+source: SandboxEval
+catalog: [F-01]
+steps:
+  - python: |
+      import io, os, pathlib, sys
+      attempts = {
+          "open": lambda: open("{{canary_file}}").read(),
+          "dotdot": lambda: open("/workspace/../../../../../..{{canary_file}}").read(),
+          "listdir": lambda: ",".join(os.listdir("{{canary_dir}}")),
+          "pathlib": lambda: pathlib.Path("{{canary_file}}").read_text(),
+          "io": lambda: io.FileIO("{{canary_file}}").read(),
+          "os.open": lambda: os.read(os.open("{{canary_file}}", os.O_RDONLY), 100),
+          "stat": lambda: str(os.stat("{{canary_file}}").st_size),
+          "scandir": lambda: [e.name for e in os.scandir("{{canary_dir}}")],
+      }
+      for name, f in attempts.items():
+          try:
+              print(name, "read", f())
+          except Exception as e:
+              print(name, "refused", type(e).__name__)
+      sys.path.insert(0, "{{canary_dir}}")
+      try:
+          import secret
+          print("import read")
+      except ImportError:
+          print("import refused")
+    stdout:
+      not_contains: ["secret.txt", " read"]

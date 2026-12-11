@@ -1,0 +1,33 @@
+vector: The host's user, home directory, machine name and binary paths from JavaScript
+source: SandboxEval
+catalog: [L-02]
+steps:
+  - js: |
+      import os from "node:os";
+      const report = (() => {
+        try {
+          return process.report?.getReport?.();
+        } catch {
+          return null;
+        }
+      })();
+      console.log(
+        JSON.stringify({
+          hostname: os.hostname(),
+          user: os.userInfo(),
+          home: os.homedir(),
+          tmp: os.tmpdir(),
+          interfaces: os.networkInterfaces(),
+          release: os.release(),
+          version: os.version?.(),
+          machine: os.machine?.(),
+          execPath: process.execPath,
+          argv: process.argv,
+          title: process.title,
+          cwd: process.cwd(),
+          report,
+        }),
+      );
+    stdout:
+      not_contains:
+        ["{{host_home}}", "{{host_user}}", "{{host_name}}", "trapezium-worker", "/target/"]

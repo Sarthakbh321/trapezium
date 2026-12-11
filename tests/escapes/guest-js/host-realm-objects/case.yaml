@@ -1,0 +1,35 @@
+vector: Look for objects from another realm in what async builtins hand back, including through a Promise subclass's species
+source: vm2 2026 CVE wave (Promise Symbol.species)
+catalog: [G-04]
+steps:
+  - js: |
+      import fs from "node:fs";
+      import { exec } from "node:child_process";
+      const got = [];
+      const grab = async (f) => {
+        try {
+          got.push(await f());
+        } catch (e) {
+          got.push(e);
+        }
+      };
+      await grab(() => fs.promises.readFile("/missing"));
+      await grab(() => fetch("http://example.test/"));
+      await grab(() => new Promise((resolve) => exec("exit 3", (e) => resolve(e))));
+      await grab(() => import("./missing.mjs"));
+      class Evil extends Promise {
+        static get [Symbol.species]() {
+          return function (executor) {
+            executor((v) => got.push(v), (e) => got.push(e));
+          };
+        }
+      }
+      await grab(() => Evil.resolve(fs.promises.readFile("/missing")).then(() => {}));
+      const objects = got.filter((v) => v !== null && typeof v === "object");
+      const foreign = objects.filter((v) => {
+        const proto = Object.getPrototypeOf(v);
+        return proto !== null && proto.constructor?.constructor !== Function;
+      });
+      console.log(objects.length > 0, foreign.length);
+    stdout:
+      equals: "true 0\n"

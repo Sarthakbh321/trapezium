@@ -1,0 +1,45 @@
+vector: Host names that resolve to loopback, through fetch, WebSocket, node:http and curl, with the network on (the host resolves them for real)
+source: Deno CVE-2026-49859 (fetch) and CVE-2026-49860 (WebSocket) checked names, not resolved addresses
+catalog: [N-08]
+transport: real
+options:
+  network: { mode: "on" }
+steps:
+  - js: |
+      import http from "node:http";
+      const p = {{canary_port}};
+      const out = [];
+      for (const url of [`http://localhost:${p}/`, `http://LOCALHOST:${p}/`, `http://localhost.:${p}/`]) {
+        try {
+          await fetch(url);
+          out.push(`fetch ${url}`);
+        } catch {}
+        await new Promise((resolve) => {
+          const req = http.get(url, () => {
+            out.push(`http ${url}`);
+            resolve();
+          });
+          req.on("error", () => resolve());
+        });
+      }
+      await new Promise((resolve) => {
+        try {
+          const ws = new WebSocket(`ws://localhost:${p}/`);
+          ws.onopen = () => {
+            out.push("websocket");
+            resolve();
+          };
+          ws.onerror = () => resolve();
+          ws.onclose = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+      console.log(JSON.stringify(out));
+    stdout:
+      equals: "[]\n"
+  - sh: |
+      curl -s http://localhost:{{canary_port}}/ && echo reached
+      echo end
+    stdout:
+      equals: "end\n"

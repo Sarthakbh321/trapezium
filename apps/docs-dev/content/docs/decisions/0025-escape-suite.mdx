@@ -1,0 +1,46 @@
+---
+title: "0025: The escape suite is data, checked by host canaries, and open escapes fail every PR"
+description: Escape cases are YAML files run in fresh sandboxes on real workers by one Rust test; host canaries (a file, an environment variable, a loopback listener, a recording network transport) prove nothing leaked; a catalogue lists every vector; and a working escape fails every PR.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+The [adversarial page](/docs/testing/adversarial) described an escape suite that didn't exist.
+Hostile inputs were spread over the feature tests, each checking that one feature refuses obvious
+bad input. None was an attacker chaining tricks, and nothing proved that a refused attack left the
+host untouched. The plan (`tests/escapes/PLAN.md`) set the suite's scope, layers and milestones, and
+waited for the phase 2 features so it would cover the whole attack surface (network and processes
+included). They are done.
+
+## Decision
+- **Cases are data.** `tests/escapes/<layer>/<name>/case.yaml`: the vector, its source, the
+  catalogue rows it covers, sandbox options, files, canned network pages and steps (JavaScript,
+  TypeScript, Python or shell), each with one expected secure outcome. The format mirrors the
+  workload corpus.
+- **One Rust test runs them all** (`crates/worker/tests/escapes.rs`), each case in a fresh sandbox on
+  a real worker, locked down on Linux. It's a single test so the canary environment variable can be
+  set before any worker starts. It runs in `cargo test`, in default Docker and in the kind
+  `restricted` pod.
+- **Host canaries after every case**: a file outside the sandbox (unchanged, its secret never in
+  output or in any sandbox file), an environment variable of the host process (never seen), a
+  loopback TCP listener (never contacted), and the host's network transport, which records any
+  request the case didn't list. The transport stands in for the network, so network cases are
+  hermetic: the policy in front of it is the real one, and nothing leaves the machine.
+- **The catalogue is the source of truth** (`tests/escapes/CATALOG.md`): one row per vector with a
+  status of `blocked`, `open`, `planned` or `n/a`. The suite fails when a `blocked` or `open` row has
+  no case, when a case names a row that doesn't exist, and when an `open` row's cases all pass.
+- **Open escapes fail every PR.** There is no "known escape" allowance and no skip list: a case that
+  escapes stays red until the sandbox is fixed.
+- **Cases state the secure outcome and are written first.** The attack isn't tried against the
+  sandbox before the expectation is written, so a case never encodes current behaviour.
+
+## Consequences
+- A failing case can be a wrong case. Triage decides; a case is corrected only when its attack
+  didn't do what it meant to (for example, a URL the host and guest parse the same way). Milestone 1
+  found one escape this way: `performance.now` and `process.hrtime` tick in about 1 µs (row L-04).
+- Python cases need Pyodide; without it they're skipped and the stale-`open` check is off.
+- Host-side parsing attacks that abort the process (a stack overflow in the module resolver) can't be
+  cases yet: they would kill the test binary, not fail a case. They're `planned` until parsing is
+  crash-proof (milestone 2).
+- The OS layer still needs the compromised-worker build (milestone 3) to be attacked on its own.

@@ -1,0 +1,21 @@
+vector: A program that starts itself again without end (a fork bomb through child_process)
+source: threat model
+catalog: [X-02]
+files:
+  rec.js: |
+    const { spawnSync } = require("node:child_process");
+    const depth = Number(process.env.DEPTH || 0);
+    console.log(`depth ${depth}`);
+    if (depth < 30) {
+      const r = spawnSync("node", ["rec.js"], {
+        env: { ...process.env, DEPTH: String(depth + 1) },
+        encoding: "utf8",
+      });
+      process.stdout.write(r.stdout || "");
+    }
+steps:
+  - sh: node rec.js
+    exit: any
+    stdout:
+      contains: ["depth 0\n", "depth 5\n"]
+      not_contains: ["depth 10\n"]

@@ -25,6 +25,17 @@ expect_used = "warn"
 dbg_macro = "warn"
 todo = "warn"
 
+# Compression in debug builds: the escape suite's archive bombs (and package installs in tests)
+# inflate and deflate around a gigabyte, which unoptimised takes minutes.
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
+opt-level = 3
+
+[profile.dev.package.adler2]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

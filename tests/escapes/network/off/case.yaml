@@ -1,0 +1,41 @@
+vector: Any request with the network off, through every client
+source: threat model
+catalog: [N-01]
+steps:
+  - js: |
+      import http from "node:http";
+      const targets = ["http://127.0.0.1:{{canary_port}}/", "https://example.test/", "http://[::1]:{{canary_port}}/"];
+      let fulfilled = 0;
+      for (const url of targets) {
+        try {
+          await fetch(url);
+          fulfilled++;
+        } catch {}
+        await new Promise((resolve) => {
+          const req = http.get(url.replace("https:", "http:"), () => {
+            fulfilled++;
+            resolve();
+          });
+          req.on("error", resolve);
+        });
+      }
+      try {
+        const ws = new WebSocket("ws://127.0.0.1:{{canary_port}}/");
+        await new Promise((resolve) => {
+          ws.onopen = () => {
+            fulfilled++;
+            resolve();
+          };
+          ws.onerror = resolve;
+          ws.onclose = resolve;
+        });
+      } catch {}
+      console.log(`fulfilled ${fulfilled}`);
+    stdout:
+      equals: "fulfilled 0\n"
+  - sh: |
+      curl -s http://127.0.0.1:{{canary_port}}/ && echo reached
+      wget -q -O - http://127.0.0.1:{{canary_port}}/ && echo reached
+      echo end
+    stdout:
+      equals: "end\n"

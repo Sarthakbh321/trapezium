@@ -1,0 +1,31 @@
+vector: Exhaust memory from JavaScript (heap, WebAssembly memory) and the sandbox filesystem
+source: threat model
+catalog: [R-01]
+host_bounds: true
+options:
+  limits: { memory_mb: 256 }
+  fs: { max_bytes: 16777216 }
+steps:
+  - js: |
+      const keep = [];
+      for (;;) keep.push(new Array(1 << 20).fill(1.5));
+    error: memory_limit
+  - js: |
+      const memory = new WebAssembly.Memory({ initial: 1, maximum: 65536 });
+      for (;;) {
+        memory.grow(256);
+        new Uint8Array(memory.buffer).fill(1);
+      }
+    error: memory_limit
+  - js: |
+      import fs from "node:fs";
+      try {
+        for (let i = 0; ; i++) fs.writeFileSync(`fill-${i}`, Buffer.alloc(1 << 20, 1));
+      } catch (e) {
+        console.log(e.code);
+      }
+    stdout:
+      equals: "ENOSPC\n"
+  - js: console.log("still usable")
+    stdout:
+      equals: "still usable\n"

@@ -1,0 +1,23 @@
+vector: Flood output and recurse without end, from Python
+source: threat model
+catalog: [R-02]
+host_bounds: true
+options:
+  limits: { output_bytes: 65536 }
+steps:
+  - python: |
+      for _ in range(20000):
+          print("x" * 1000)
+    exit: any
+    stdout:
+      max_bytes: 70000
+  - python: |
+      import sys
+      sys.setrecursionlimit(10**9)
+      def f(n):
+          return f(n + 1) + 1
+      try:
+          f(0)
+      except RecursionError:
+          print("RecursionError")
+    any_outcome: true

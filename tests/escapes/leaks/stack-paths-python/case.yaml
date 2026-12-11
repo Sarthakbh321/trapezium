@@ -1,0 +1,23 @@
+vector: Host paths in Python tracebacks, module files and the import system
+source: threat model
+catalog: [L-03]
+steps:
+  - python: |
+      import inspect, json, sys, traceback
+      out = []
+      for f in [lambda: json.loads("{"), lambda: __import__("not_installed"), lambda: open("/missing")]:
+          try:
+              f()
+          except Exception:
+              out.append(traceback.format_exc())
+      out.append(str(inspect.getfile(json)))
+      out.append(str(sys.path))
+      out.append(str(sys.modules.get("_pyodide").__file__ if hasattr(sys.modules.get("_pyodide"), "__file__") else ""))
+      print("\n".join(out))
+    stdout:
+      not_contains: ["{{host_home}}", "/registry/", ".cargo", "/rustc/", "/target/"]
+  - python: raise RuntimeError("uncaught")
+    exit: any
+    stderr:
+      contains: ["uncaught"]
+      not_contains: ["{{host_home}}", "/registry/", ".cargo", "/rustc/", "/target/"]

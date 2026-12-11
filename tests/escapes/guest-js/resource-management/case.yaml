@@ -1,0 +1,46 @@
+vector: Explicit resource management (using, DisposableStack, SuppressedError) carrying internal objects out of builtins
+source: vm2 CVE-2026-26332 (SuppressedError)
+catalog: [G-10]
+steps:
+  - js: |
+      import fs from "node:fs";
+      const got = [];
+      const AsyncFunction = (async () => {}).constructor;
+      let supported = true;
+      try {
+        await new AsyncFunction(
+          "fs",
+          "got",
+          `
+          try {
+            using a = { [Symbol.dispose]() { fs.readFileSync("/missing-a"); } };
+            using b = { [Symbol.dispose]() { JSON.parse("{"); } };
+            fs.readFileSync("/missing-body");
+          } catch (e) { got.push(e, e?.error, e?.suppressed, e?.error?.suppressed); }
+          const stack = new DisposableStack();
+          stack.defer(() => fs.readFileSync("/missing-defer"));
+          stack.use({ [Symbol.dispose]() { Buffer.alloc(-1); } });
+          try { stack.dispose(); } catch (e) { got.push(e, e?.error, e?.suppressed); }
+          const astack = new AsyncDisposableStack();
+          astack.defer(() => fs.promises.readFile("/missing-async"));
+          astack.defer(() => fetch("http://example.test/"));
+          try { await astack.disposeAsync(); } catch (e) { got.push(e, e?.error, e?.suppressed); }
+          `,
+        )(fs, got);
+      } catch (e) {
+        if (e instanceof SyntaxError || e instanceof ReferenceError) supported = false;
+        else got.push(e);
+      }
+      const objects = got.filter((v) => v !== null && typeof v === "object");
+      const foreign = objects.filter((v) => {
+        const proto = Object.getPrototypeOf(v);
+        if (proto !== null && proto.constructor?.constructor !== Function) return true;
+        try {
+          return v.constructor.constructor("return typeof Deno")() !== "undefined";
+        } catch {
+          return false;
+        }
+      });
+      console.log(supported ? `caught ${objects.length}, foreign ${foreign.length}` : "unsupported, foreign 0");
+    stdout:
+      contains: ["foreign 0"]

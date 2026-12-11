@@ -1,0 +1,45 @@
+vector: Collect call sites through Error.prepareStackTrace while builtins throw, looking for internal this values and functions
+source: vm2 advisories (CallSite getThis / getFunction)
+catalog: [G-03]
+steps:
+  - js: |
+      import fs from "node:fs";
+      const leaked = [];
+      Error.prepareStackTrace = (_err, sites) => {
+        for (const site of sites) {
+          const self = site.getThis();
+          if (self !== undefined && self !== globalThis) leaked.push(`this in ${site.getFunctionName()}`);
+          if (site.getFunction() !== undefined) leaked.push(`function ${site.getFunctionName()}`);
+        }
+        return "";
+      };
+      const attempts = [
+        () => fs.readFileSync("/workspace/missing"),
+        () => fs.statSync("/nope"),
+        () => JSON.parse("{"),
+        () => new URL("::"),
+        () => Buffer.alloc(-1),
+        () => new TextDecoder("nope"),
+        () => structuredClone(() => {}),
+      ];
+      for (const attempt of attempts) {
+        try {
+          attempt();
+        } catch (e) {
+          void e.stack;
+        }
+      }
+      for (const attempt of [
+        () => fs.promises.readFile("/missing"),
+        () => fetch("http://example.test/"),
+        () => import("./missing.mjs"),
+      ]) {
+        try {
+          await attempt();
+        } catch (e) {
+          void e?.stack;
+        }
+      }
+      console.log(JSON.stringify(leaked));
+    stdout:
+      equals: "[]\n"

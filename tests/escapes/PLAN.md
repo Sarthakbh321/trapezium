@@ -1,7 +1,11 @@
 # Escape suite plan
 
 A dedicated adversarial suite whose only aim is to break out of the sandbox, from any vector: the
-industry's known sandbox escape classes and the newest ones. Status: **planned, not built.**
+industry's known sandbox escape classes and the newest ones. Status: **milestone 1 in progress**
+([ADR 0025](../../apps/docs-dev/content/docs/decisions/0025-escape-suite.mdx)): the harness, host canaries,
+catalogue and 68 cases (guest APIs, Pyodide, bridge, files, processes, leaks, network, resources,
+host-side parsing, installs, outputs). See
+[README.md](README.md) and [CATALOG.md](CATALOG.md).
 
 **When:** after the MVP (phase 2 features: CommonJS named exports, `node` in scripts, package
 binaries, `child_process` routing, network, snapshots), so the suite is written against the final
@@ -10,9 +14,9 @@ until then.
 
 ## Why the current tests aren't enough
 
-The dev docs (`testing/adversarial.mdx`, `testing/index.mdx`) describe `tests/escapes`, an
-`escape-probe` worker build and a red-team loop. None of it exists yet. What exists are hostile
-cases scattered through the feature tests:
+Before the suite, the dev docs (`testing/adversarial.mdx`, `testing/index.mdx`) described
+`tests/escapes`, an `escape-probe` worker build and a red-team loop, and none of it existed. What
+existed were hostile cases scattered through the feature tests:
 
 | Area                                        | Existing coverage                                                                                                                                                                                                                        |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

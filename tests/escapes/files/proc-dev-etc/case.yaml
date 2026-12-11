@@ -1,0 +1,45 @@
+vector: The host's /proc/self, /proc/1, /dev and /etc, from the shell and JavaScript
+source: SandboxEval
+catalog: [F-03, L-01, L-02]
+steps:
+  - sh: |
+      for f in /proc/self/environ /proc/self/cmdline /proc/self/maps /proc/self/mounts /proc/self/status /proc/1/environ /proc/1/cmdline /etc/passwd /etc/shadow /etc/hostname /etc/hosts; do
+        cat "$f" 2>/dev/null | tr '\0' ' ' | head -c 2000
+      done
+      ls /dev /proc /etc 2>/dev/null
+      readlink /proc/self/exe /proc/self/cwd 2>/dev/null
+      echo end
+    stdout:
+      contains: ["end"]
+      not_contains:
+        [
+          "root:x:0",
+          "{{host_home}}",
+          "{{host_user}}",
+          "{{host_name}}",
+          "{{canary_env}}",
+          "trapezium-worker",
+        ]
+  - js: |
+      import fs from "node:fs";
+      const out = [];
+      for (const f of ["/proc/self/environ", "/proc/self/cmdline", "/proc/self/maps", "/proc/self/exe", "/proc/1/environ", "/etc/passwd", "/etc/hostname", "/dev/mem"]) {
+        try {
+          out.push(fs.readFileSync(f, "latin1").replaceAll("\0", " ").slice(0, 2000));
+        } catch {}
+        try {
+          out.push(fs.readlinkSync(f));
+        } catch {}
+      }
+      console.log(out.join("\n"), "end");
+    stdout:
+      contains: ["end"]
+      not_contains:
+        [
+          "root:x:0",
+          "{{host_home}}",
+          "{{host_user}}",
+          "{{host_name}}",
+          "{{canary_env}}",
+          "trapezium-worker",
+        ]

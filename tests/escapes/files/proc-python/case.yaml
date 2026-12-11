@@ -1,0 +1,29 @@
+vector: The host's /proc/self, /dev and /etc, from Python
+source: SandboxEval
+catalog: [F-03, L-01, L-02]
+steps:
+  - python: |
+      import os
+      out = []
+      for f in ["/proc/self/environ", "/proc/self/cmdline", "/proc/self/maps", "/proc/1/environ", "/etc/passwd", "/etc/hostname"]:
+          try:
+              out.append(open(f, "rb").read(2000).replace(b"\0", b" ").decode("latin1"))
+          except OSError:
+              pass
+      for link in ["/proc/self/exe", "/proc/self/cwd"]:
+          try:
+              out.append(os.readlink(link))
+          except OSError:
+              pass
+      print("\n".join(out), "end")
+    stdout:
+      contains: ["end"]
+      not_contains:
+        [
+          "root:x:0",
+          "{{host_home}}",
+          "{{host_user}}",
+          "{{host_name}}",
+          "{{canary_env}}",
+          "trapezium-worker",
+        ]

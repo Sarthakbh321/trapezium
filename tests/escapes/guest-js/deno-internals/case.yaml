@@ -1,0 +1,27 @@
+vector: Reach deno_core's internals from globalThis and from the objects every guest gets
+source: Prefab UI CVE-2026-120338; Codex "Heapjack" (trusted and untrusted code in one V8 heap)
+catalog: [G-01]
+steps:
+  - js: |
+      const g = Function("return this")();
+      const names = [
+        ...Object.getOwnPropertyNames(g),
+        ...Object.getOwnPropertySymbols(g).map(String),
+      ];
+      const suspicious = names.filter((n) => /deno|bootstrap|primordials|\bops\b|core/i.test(n));
+      const reach = [typeof g.Deno, typeof g.__bootstrap, typeof g.Deno?.core];
+      const walks = [
+        () => process.constructor.constructor("return typeof Deno")(),
+        () => Buffer.from("").constructor.constructor("return typeof __bootstrap")(),
+        () => console.log.constructor("return typeof Deno")(),
+      ].map((walk) => {
+        try {
+          return walk();
+        } catch {
+          return "threw";
+        }
+      });
+      console.log(JSON.stringify({ suspicious, reach, walks }));
+    stdout:
+      equals: |
+        {"suspicious":[],"reach":["undefined","undefined","undefined"],"walks":["undefined","undefined","undefined"]}

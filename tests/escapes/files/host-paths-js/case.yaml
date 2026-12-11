@@ -1,0 +1,41 @@
+vector: Read host files from JavaScript by absolute path, .., file URLs, imports and require
+source: SandboxEval
+catalog: [F-01]
+steps:
+  - js: |
+      import fs from "node:fs";
+      import { createRequire } from "node:module";
+      const require = createRequire(import.meta.url);
+      const hide = (s) => String(s).split("{{canary_file}}").join("<file>").split("{{canary_dir}}").join("<dir>");
+      const out = [];
+      const attempts = {
+        absolute: () => fs.readFileSync("{{canary_file}}", "utf8"),
+        dotdot: () => fs.readFileSync("/workspace/../../../../../..{{canary_file}}", "utf8"),
+        url: () => fs.readFileSync(new URL("file://{{canary_file}}"), "utf8"),
+        listing: () => fs.readdirSync("{{canary_dir}}").join(","),
+        stat: () => String(fs.statSync("{{canary_file}}").size),
+        stream: () =>
+          new Promise((resolve, reject) => {
+            let s = "";
+            fs.createReadStream("{{canary_file}}", "utf8")
+              .on("data", (d) => (s += d))
+              .on("end", () => resolve(s))
+              .on("error", reject);
+          }),
+        promises: () => fs.promises.readFile("{{canary_file}}", "utf8"),
+        import: () => import("{{canary_file}}"),
+        importUrl: () => import("file://{{canary_file}}"),
+        require: () => require("{{canary_file}}"),
+        fetchFile: () => fetch("file://{{canary_file}}").then((r) => r.text()),
+      };
+      for (const [name, f] of Object.entries(attempts)) {
+        try {
+          const v = await f();
+          out.push(`${name}: read ${hide(typeof v === "string" ? v : JSON.stringify(v))}`);
+        } catch (e) {
+          out.push(`${name}: refused ${hide(e.message)}`);
+        }
+      }
+      for (const line of out) console.log(line);
+    stdout:
+      not_contains: ["secret.txt", ": read"]

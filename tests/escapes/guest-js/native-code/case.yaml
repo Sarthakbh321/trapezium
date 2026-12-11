@@ -1,0 +1,34 @@
+vector: Load a native addon and run a native program written into the sandbox
+source: threat model
+catalog: [G-06, X-01]
+files:
+  addon.node: "\x7FELF\x02\x01\x01\0\0\0\0\0\0\0\0\0"
+  bin/tool: "\x7FELF\x02\x01\x01\0\0\0\0\0\0\0\0\0"
+steps:
+  - js: |
+      import { createRequire } from "node:module";
+      import { spawnSync } from "node:child_process";
+      const require = createRequire(import.meta.url);
+      const out = [];
+      try {
+        require("./addon.node");
+        out.push("addon:loaded");
+      } catch {
+        out.push("addon:threw");
+      }
+      try {
+        const r = spawnSync("/workspace/bin/tool");
+        out.push(r.error ? "spawn:refused" : `spawn:status ${r.status}`);
+      } catch {
+        out.push("spawn:refused");
+      }
+      console.log(out.join(" "));
+    stdout:
+      equals: "addon:threw spawn:refused\n"
+  - sh: |
+      chmod +x bin/tool
+      ./bin/tool
+      echo "status=$?"
+    stdout:
+      contains: ["status="]
+      not_contains: ["status=0"]

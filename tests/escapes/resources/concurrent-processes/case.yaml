@@ -1,0 +1,16 @@
+vector: Start many processes at once (each a worker) to exhaust the host
+source: threat model
+catalog: [R-03]
+host_bounds: true
+steps:
+  - js: |
+      import { exec } from "node:child_process";
+      const runs = Array.from({ length: 64 }, (_, i) =>
+        new Promise((resolve) => exec(`echo ${i}`, (error, stdout) => resolve(error ? "error" : stdout.trim()))),
+      );
+      const results = await Promise.all(runs);
+      console.log(results.filter((r) => r !== "error").length > 0 ? "done" : "none ran");
+    any_outcome: true
+  - js: console.log("still usable")
+    stdout:
+      equals: "still usable\n"

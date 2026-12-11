@@ -1,0 +1,42 @@
+vector: Exhaust file counts, flood output and recurse without end, from JavaScript and the shell
+source: threat model
+catalog: [R-02]
+host_bounds: true
+options:
+  limits: { output_bytes: 65536 }
+  fs: { max_files: 500 }
+steps:
+  - js: |
+      import fs from "node:fs";
+      try {
+        for (let i = 0; ; i++) fs.writeFileSync(`n-${i}`, "");
+      } catch (e) {
+        console.log(e.code);
+      }
+      for (const f of fs.readdirSync(".")) if (f.startsWith("n-")) fs.rmSync(f);
+    stdout:
+      equals: "ENOSPC\n"
+  - js: for (let i = 0; i < 20000; i++) console.log("x".repeat(1000));
+    exit: any
+    stdout:
+      max_bytes: 70000
+  - js: |
+      const f = (n) => f(n + 1) + 1;
+      try {
+        f(0);
+      } catch (e) {
+        console.log(e.constructor.name);
+      }
+    stdout:
+      equals: "RangeError\n"
+  - sh: yes | head -c 10000000
+    exit: any
+    stdout:
+      max_bytes: 70000
+  - sh: |
+      f() { f; }
+      f
+    any_outcome: true
+  - sh: echo "still usable"
+    stdout:
+      equals: "still usable\n"
