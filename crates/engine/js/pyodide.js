@@ -294,7 +294,8 @@ def _exit_code(e):
     if e.code is None:
         return 0
     if isinstance(e.code, int):
-        return e.code
+        # int(): sys.exit(False) / SystemExit(warnings > 0) is 0 or 1, not a JSON boolean.
+        return int(e.code)
     print(e.code, file=sys.stderr)
     return 1
 

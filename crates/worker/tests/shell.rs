@@ -187,6 +187,14 @@ fn python_runs_in_the_sandbox_like_a_process() {
     assert_eq!(r.stdout, "ok\n");
     let r = sh(&mut sb, "python -c 'raise ValueError(\"boom\")'");
     assert_eq!(r.exit_code, 1);
+    assert!(r.stderr.contains("ValueError: boom"), "{}", r.stderr);
+    assert!(!r.stderr.contains("runpy"), "{}", r.stderr);
+    // A boolean exit status is 0 or 1, as in Python (pyflakes exits with `warnings > 0`).
+    let r = sh(
+        &mut sb,
+        "python -c 'raise SystemExit(False)'; echo $?; python -c 'import sys; sys.exit(True)'; echo $?",
+    );
+    assert_eq!(r.stdout, "0\n1\n");
     // Starting a process fails with the documented error, however it's tried, rather than
     // pretending to work (Pyodide's os.system returns 0).
     for code in [
@@ -203,13 +211,13 @@ fn python_runs_in_the_sandbox_like_a_process() {
             r.stderr
         );
     }
-    assert!(r.stderr.contains("ValueError: boom"), "{}", r.stderr);
-    assert!(!r.stderr.contains("runpy"), "{}", r.stderr);
     // The shell started Python; run_python uses the same interpreter, and its own globals.
     let r = sb
         .run(Language::Python, "import os; print(os.getcwd())")
         .unwrap();
     assert_eq!(r.stdout, "/workspace\n");
+    let r = sb.run(Language::Python, "raise SystemExit(False)").unwrap();
+    assert_eq!(r.exit_code, 0);
 }
 
 #[test]
