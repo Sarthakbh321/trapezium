@@ -3,7 +3,7 @@
 //! each in a fresh engine, its `pip` / `npm` installs with the host's installer
 //! (`Call::Install`), and `npx` / `npm run` by handing over to the package's command.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use trapezium_engine::{Engine, HostCalls};
 use trapezium_ipc::{Call, CallError, PythonSetup, Reply, ShellRequest, ShellResult, WorkerMsg};
@@ -86,6 +86,7 @@ pub(crate) fn run(
         pending: request.python.load.clone(),
         loaded: 0,
         stale: request.python.invalidate_caches,
+        untimed: Duration::ZERO,
     };
     let mut result = ShellResult::default();
     let (stdout, stderr) = match shell.run(&request.script, &options, &mut served) {
@@ -130,11 +131,17 @@ struct Served<'a> {
     loaded: u32,
     /// Python's import caches are behind what is installed.
     stale: bool,
+    /// Time spent starting Python and loading its packages, which the time limit doesn't count.
+    untimed: Duration,
 }
 
 impl Host for Served<'_> {
     fn call(&mut self, call: Call, body: &[u8]) -> Result<(Reply, Vec<u8>), CallError> {
         self.host.call(call, body)
+    }
+
+    fn untimed(&self) -> Duration {
+        self.untimed
     }
 
     fn command(&mut self, call: CommandCall) -> Option<Outcome> {
@@ -159,6 +166,17 @@ impl Host for Served<'_> {
 }
 
 impl Served<'_> {
+    /// Run `f` (starting Python, loading its packages) off the clock: the time limit doesn't count
+    /// it, as it doesn't when Python starts outside a script. The host caps that time.
+    fn untimed<T>(&mut self, f: impl FnOnce(&mut Engine) -> T) -> T {
+        self.host.notify(&WorkerMsg::Untimed { on: true });
+        let start = Instant::now();
+        let result = f(self.engine);
+        self.untimed = self.untimed.saturating_add(start.elapsed());
+        self.host.notify(&WorkerMsg::Untimed { on: false });
+        result
+    }
+
     fn python(&mut self, call: &CommandCall) -> CommandOutput {
         let name = &call.argv[0];
         if let Some(why) = &self.python.unavailable {
@@ -166,7 +184,7 @@ impl Served<'_> {
         }
         if let Some(options) = self.python.start.as_ref().filter(|_| !self.started) {
             let script = format!("{INTERNAL}.startPython({options})");
-            let started = self.engine.eval("[python-start].js", script);
+            let started = self.untimed(|engine| engine.eval("[python-start].js", script));
             let _ = self.engine.take_output();
             if let Err(e) = started {
                 return failed(1, &format!("{name}: Python failed to start: {e}\n"));
@@ -175,10 +193,8 @@ impl Served<'_> {
         }
         if !self.pending.is_empty() {
             let names = serde_json::Value::from(self.pending.clone());
-            let loaded = self.engine.eval(
-                "[python-load].js",
-                format!("{INTERNAL}.loadPackages({names})"),
-            );
+            let script = format!("{INTERNAL}.loadPackages({names})");
+            let loaded = self.untimed(|engine| engine.eval("[python-load].js", script));
             let _ = self.engine.take_output();
             if let Err(e) = loaded {
                 return failed(1, &format!("{name}: loading packages failed: {e}\n"));

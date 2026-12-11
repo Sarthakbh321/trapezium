@@ -14,7 +14,7 @@ workspace = true
 [dependencies]
 bashkit = { version = "0.23.0", default-features = false, features = ["jq"] }
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["rt"] }
+tokio = { version = "1.54.1", features = ["rt", "time"] }
 trapezium-ipc = { version = "0.0.0", path = "../ipc" }
 
 [dev-dependencies]

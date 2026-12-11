@@ -46,7 +46,7 @@ pub const PYODIDE_ENV: &str = "TRAPEZIUM_PYODIDE_DIR";
 /// Directories guests can always write, besides the working directory.
 const SCRATCH_DIRS: &[&str] = &["/tmp"];
 /// How long starting Python may take, whatever `limits.timeout_s` says.
-const PYTHON_START_LIMIT: Duration = Duration::from_secs(120);
+pub(crate) const PYTHON_START_LIMIT: Duration = Duration::from_secs(120);
 /// How long past `limits.timeout_s` a script's worker is killed, if the script hasn't stopped
 /// itself by then.
 const SHELL_GRACE: Duration = Duration::from_secs(2);

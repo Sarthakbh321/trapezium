@@ -54,6 +54,11 @@ struct IpcHost {
 }
 
 impl IpcHost {
+    /// Tell the host something that needs no answer. A broken channel shows up at the next recv.
+    fn notify(&self, msg: &WorkerMsg) {
+        let _ = self.channel.borrow_mut().send(msg, &[]);
+    }
+
     fn next_id(&self) -> u64 {
         let id = self.next_id.get();
         self.next_id.set(id + 1);

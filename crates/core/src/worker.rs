@@ -21,6 +21,7 @@ use trapezium_vfs::Vfs;
 use crate::assets::{AssetSource, Assets};
 use crate::calls;
 use crate::clock::Clock;
+use crate::sandbox::PYTHON_START_LIMIT;
 
 /// How long a worker gets to exit after `Shutdown` before it's killed.
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(100);
@@ -295,7 +296,7 @@ impl Worker {
         let memory = (self.memory_mb > 0).then(|| self.memory_mb.saturating_mul(1 << 20));
         let watchdog = (self.timeout.is_some() || memory.is_some())
             .then(|| Watchdog::start(Arc::clone(&self.child), self.timeout, memory));
-        let result = self.serve(id, msg, body, install);
+        let result = self.serve(id, msg, body, install, watchdog.as_ref());
         match watchdog.map(Watchdog::stop) {
             Some(Some(Stopped::Timeout(limit))) => Err(WorkerError::Timeout(limit)),
             Some(Some(Stopped::Memory)) => Err(WorkerError::MemoryLimit(self.memory_mb)),
@@ -309,11 +310,17 @@ impl Worker {
         msg: &HostMsg,
         body: &[u8],
         mut install: Option<&mut Installer<'_>>,
+        watchdog: Option<&Watchdog>,
     ) -> Result<EvalOutcome, WorkerError> {
         write_frame(&mut self.tx, msg, body)?;
         loop {
             let frame = self.recv()?;
             match frame.msg {
+                WorkerMsg::Untimed { on } => {
+                    if let Some(w) = watchdog {
+                        w.untimed(on);
+                    }
+                }
                 WorkerMsg::AssetRequest { id: req, path } => {
                     let found = self.assets.read(&path);
                     let reply = HostMsg::Asset {
@@ -399,6 +406,14 @@ fn epoch_ms(t: std::time::SystemTime) -> u64 {
 /// what it allocates in this time; on Linux the worker's data-segment limit catches bursts first.
 const MEMORY_POLL: Duration = Duration::from_millis(5);
 
+/// What the request's thread tells its watchdog.
+enum Watch {
+    /// The request is done.
+    Done,
+    /// [`WorkerMsg::Untimed`].
+    Untimed(bool),
+}
+
 /// Why the watchdog stopped a worker.
 #[derive(Clone, Copy, Debug)]
 enum Stopped {
@@ -408,25 +423,33 @@ enum Stopped {
 
 /// Kills a worker whose request runs past its time limit or memory limit (resident memory, in
 /// bytes). Runs on its own thread for one request.
+///
+/// Time the worker marks as untimed ([`WorkerMsg::Untimed`]) extends the time limit, up to
+/// [`PYTHON_START_LIMIT`] for the whole request: a worker can't buy itself more than that.
 struct Watchdog {
-    done: mpsc::Sender<()>,
+    done: mpsc::Sender<Watch>,
     stopped: Arc<Mutex<Option<Stopped>>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Watchdog {
     fn start(child: Arc<Mutex<Child>>, timeout: Option<Duration>, memory: Option<u64>) -> Self {
-        let (done, finished) = mpsc::channel::<()>();
+        let (done, finished) = mpsc::channel::<Watch>();
         let stopped = Arc::new(Mutex::new(None));
         let reason = Arc::clone(&stopped);
         let pid = child.lock().unwrap_or_else(PoisonError::into_inner).id();
         let thread = std::thread::spawn(move || {
             let mut sampler = MemorySampler::new(pid);
             let start = Instant::now();
-            let deadline = timeout.map(|t| start + t);
+            let mut clock = UntimedClock::default();
             loop {
+                let now = Instant::now();
+                let deadline = timeout.map(|t| start + t + clock.at(now));
                 let wait = match deadline {
-                    Some(d) => d.saturating_duration_since(Instant::now()),
+                    // While untimed time runs the deadline moves with it: look again when the
+                    // allowance would run out.
+                    Some(_) if clock.running(now) => clock.left(now),
+                    Some(d) => d.saturating_duration_since(now),
                     None => MEMORY_POLL,
                 };
                 let wait = if memory.is_some() {
@@ -436,10 +459,15 @@ impl Watchdog {
                 };
                 match finished.recv_timeout(wait) {
                     Err(RecvTimeoutError::Timeout) => {}
-                    _ => return,
+                    Ok(Watch::Untimed(on)) => {
+                        clock.set(on, Instant::now());
+                        continue;
+                    }
+                    Ok(Watch::Done) | Err(RecvTimeoutError::Disconnected) => return,
                 }
-                let why = if let (Some(limit), Some(t)) = (deadline, timeout)
-                    && Instant::now() >= limit
+                let now = Instant::now();
+                let why = if let Some(t) = timeout
+                    && now >= start + t + clock.at(now)
                 {
                     Some(Stopped::Timeout(t))
                 } else if let Some(limit) = memory
@@ -469,8 +497,13 @@ impl Watchdog {
         *self.stopped.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The worker started or ended untimed time.
+    fn untimed(&self, on: bool) {
+        let _ = self.done.send(Watch::Untimed(on));
+    }
+
     fn join(&mut self) {
-        let _ = self.done.send(());
+        let _ = self.done.send(Watch::Done);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -481,6 +514,46 @@ impl Drop for Watchdog {
     /// The thread ends as soon as it sees `done`; joining keeps it from outliving the request.
     fn drop(&mut self) {
         self.join();
+    }
+}
+
+/// The untimed time of one request: what has passed, and when the current stretch started.
+#[derive(Default)]
+struct UntimedClock {
+    passed: Duration,
+    since: Option<Instant>,
+}
+
+impl UntimedClock {
+    fn set(&mut self, on: bool, now: Instant) {
+        match (on, self.since) {
+            (true, None) => self.since = Some(now),
+            (false, Some(since)) => {
+                self.passed = self
+                    .passed
+                    .saturating_add(now.saturating_duration_since(since));
+                self.since = None;
+            }
+            _ => {}
+        }
+    }
+
+    /// The untimed time as of `now`, capped at [`PYTHON_START_LIMIT`].
+    fn at(&self, now: Instant) -> Duration {
+        let current = self
+            .since
+            .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+        self.passed.saturating_add(current).min(PYTHON_START_LIMIT)
+    }
+
+    /// Untimed time is running and the cap isn't reached.
+    fn running(&self, now: Instant) -> bool {
+        self.since.is_some() && self.at(now) < PYTHON_START_LIMIT
+    }
+
+    /// How long until the cap is reached.
+    fn left(&self, now: Instant) -> Duration {
+        PYTHON_START_LIMIT.saturating_sub(self.at(now))
     }
 }
 
@@ -547,5 +620,38 @@ impl Drop for Worker {
         }
         let _ = child.kill();
         let _ = child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn untimed_time_is_capped_for_the_whole_request() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut clock = UntimedClock::default();
+        assert_eq!(clock.at(at(5)), Duration::ZERO);
+        assert!(!clock.running(at(5)));
+        clock.set(true, at(10));
+        clock.set(true, at(20)); // Already on: the stretch still started at 10.
+        assert_eq!(clock.at(at(30)), Duration::from_secs(20));
+        assert!(clock.running(at(30)));
+        assert_eq!(
+            clock.left(at(30)),
+            PYTHON_START_LIMIT - Duration::from_secs(20)
+        );
+        clock.set(false, at(40));
+        clock.set(false, at(50));
+        assert_eq!(clock.at(at(1000)), Duration::from_secs(30));
+        // Stretch after stretch adds up to the cap and no further.
+        let limit = PYTHON_START_LIMIT.as_secs();
+        clock.set(true, at(1000));
+        assert_eq!(clock.at(at(1000 + limit)), PYTHON_START_LIMIT);
+        assert!(!clock.running(at(1000 + limit)));
+        clock.set(false, at(1000 + limit));
+        clock.set(true, at(5000));
+        assert_eq!(clock.at(at(6000)), PYTHON_START_LIMIT);
     }
 }

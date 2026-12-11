@@ -36,7 +36,7 @@ For hostile multi-tenant SaaS workloads at large scale we recommend one sandbox 
 | 1 | **Capability-only runtime**: guests get no ambient authority. Every effect is an op, and the core checks each op against policy | Everything, by construction | A bug in an op handler or the policy engine |
 | 2 | **V8 isolate**, plus **WASM** for Python | Memory-safety escapes from guest code | A V8 or Pyodide memory-corruption bug |
 | 3 | **Worker process OS lockdown** | A compromised engine touching the host: files, sockets, exec | An OS-sandbox bypass or kernel bug via allowlisted syscalls |
-| 4 | **Resource limits**: the worker's memory sampled by the host during every run and stopped past `limits.memory_mb`, a V8 heap cap with `TerminateExecution`, `RLIMIT_DATA` on Linux ([ADR 0016](/docs/decisions/0016-memory-limit)); time limits; output and VFS quotas (`fs.max_bytes`, `fs.max_files`, checked on the host before every guest write); job objects on Windows (phase 4) | DoS | — |
+| 4 | **Resource limits**: the worker's memory sampled by the host during every run and stopped past `limits.memory_mb`, a V8 heap cap with `TerminateExecution`, `RLIMIT_DATA` on Linux ([ADR 0016](/docs/decisions/0016-memory-limit)); time limits (a worker can mark Python's start-up as untimed, capped by the host at the start limit per run, [ADR 0019](/docs/decisions/0019-untimed-python-start-in-scripts)); output and VFS quotas (`fs.max_bytes`, `fs.max_files`, checked on the host before every guest write); job objects on Windows (phase 4) | DoS | — |
 | 5 | **Supply chain**: hash-pinned engine artifacts, signed releases, provenance | Tampered runtime | — |
 
 Layer 3 is what makes V8's large attack surface acceptable. Chrome protects its renderer processes the

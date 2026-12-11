@@ -18,11 +18,17 @@ struct TestHost {
     calls: Vec<CommandCall>,
     /// `stop` makes the host command stop the script.
     stop: bool,
+    /// What the host says its commands took that the time limit doesn't count.
+    untimed: Duration,
 }
 
 impl Host for TestHost {
     fn call(&mut self, call: Call, body: &[u8]) -> Result<(Reply, Vec<u8>), CallError> {
         trapezium_core::calls::serve(&mut self.vfs, call, body)
+    }
+
+    fn untimed(&self) -> Duration {
+        self.untimed
     }
 
     fn command(&mut self, call: CommandCall) -> Option<Outcome> {
@@ -96,6 +102,7 @@ fn setup(timeout: Duration) -> (Session, TestHost) {
             vfs,
             calls: Vec::new(),
             stop: false,
+            untimed: Duration::ZERO,
         },
     )
 }
@@ -238,6 +245,20 @@ fn a_zero_timeout_stops_the_script() {
     let (shell, mut host) = setup(Duration::ZERO);
     let err = shell.run(&mut host, "echo hi; sleep 1; echo there");
     assert!(matches!(err, Err(ShellError::Timeout(_))), "{err:?}");
+}
+
+/// Time the host says it spent starting an interpreter isn't counted, so a script under a zero limit
+/// runs on while that time lasts. The timed-out run's session is gone: the next run starts anew.
+#[test]
+fn time_the_host_reports_as_untimed_isnt_counted() {
+    let (shell, mut host) = setup(Duration::ZERO);
+    let out = shell.run(&mut host, "cd /tmp && python; sleep 0.01");
+    assert!(matches!(out, Err(ShellError::Timeout(_))), "{out:?}");
+    host.untimed = Duration::from_secs(600);
+    let out = shell
+        .run(&mut host, "python; sleep 0.01; pwd; echo after")
+        .unwrap();
+    assert!(stdout(&out).ends_with("/workspace\nafter\n"), "{out:?}");
 }
 
 #[test]

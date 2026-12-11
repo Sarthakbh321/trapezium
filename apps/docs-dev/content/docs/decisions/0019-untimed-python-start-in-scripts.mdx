@@ -1,0 +1,45 @@
+---
+title: "0019: Starting Python in a shell script isn't timed, up to the start limit"
+description: Python starts lazily in a shell script, so its start-up used to count toward limits.timeout_s. The worker now marks start-up and package loads as untimed; the shell and the host's watchdog both leave that time out, and the host caps it for the whole run.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+`run_python` starts Python in a call of its own, under a fixed start limit (120 s) rather than
+`limits.timeout_s` ([ADR 0011](/docs/decisions/0011-public-sandbox-api)). In a shell script Python
+starts on its first `python` command ([ADR 0013](/docs/decisions/0013-shell-in-the-worker)), inside
+the script's run, so loading Pyodide and its packages counted toward the script's time limit. With a
+small limit, or on a slow or busy machine (CI), `python -c 'print(2)'` timed out before it ran.
+
+Two clocks time a script: bashkit's own timeout in the worker, and the host's watchdog, which kills
+the worker 2 s past the limit if the script doesn't stop by itself. Both have to leave start-up out.
+
+## Decision
+- **The worker marks the time.** Starting Python and loading its pending packages run between
+  `WorkerMsg::Untimed { on: true }` and `{ on: false }` (protocol 9). The worker also reports the
+  total to the shell (`Host::untimed`) after every host command.
+- **The shell times runs itself.** bashkit's timeout is off. The run is wrapped in a timeout that
+  allows `limits.timeout_s` plus the untimed time, checked when the script waits or a host command
+  returns, as bashkit's was. A run that runs out is dropped where it stands, and the next run starts
+  a new shell session (bashkit's own clean-up after a dropped run isn't public). That is the rule for
+  every timed-out run: interpreter state is lost, files are kept.
+- **The host stays in charge.** The watchdog moves the worker's deadline by the untimed time, capped
+  at the start limit **for the whole run**, however many times the worker says it is untimed. A
+  compromised worker can buy itself at most 120 s more, which `run_python` already allows for the
+  same start-up.
+
+## Alternatives
+- **Start Python before every script.** No timing changes, but every script pays Python's start-up
+  and memory, even the many that never run `python`.
+- **Start it first when the script mentions `python` or `pip`.** Misses scripts that run Python
+  indirectly (`npm test`, a `.sh` file), and guessing at script text is fragile.
+- **Raise the backstop kill to the limit plus the start limit.** Only the host's clock: bashkit
+  would still stop the script, and an endless loop in Python would run two minutes past its limit.
+
+## Consequences
+- A script's time limit counts what the script does, as `run_python`'s does.
+- After a shell timeout the session (working directory, variables, functions) starts over, even
+  when the worker survives.
+- The worker can extend its own deadline, so the cap is the guarantee: covered by a unit test of
+  the watchdog's clock and by the worker test that starts Python under a 1 s limit.

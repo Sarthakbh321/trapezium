@@ -199,13 +199,14 @@ fn python_runs_in_the_sandbox_like_a_process() {
 #[test]
 fn a_script_past_the_time_limit_is_stopped_and_files_survive() {
     let Some(pyodide) = pyodide_dir() else { return };
-    let mut sb = sandbox(Some(pyodide), json!({ "limits": { "timeout_s": 3 } }));
+    let mut sb = sandbox(Some(pyodide), json!({ "limits": { "timeout_s": 1 } }));
     let err = sb
         .shell("echo kept > kept.txt; python -c 'while True: pass'")
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::Timeout);
     assert_eq!(sb.fs_read("kept.txt").unwrap(), b"kept\n");
-    // A new worker, and a new session.
+    // A new worker, and a new session. Starting Python again takes longer than the limit, which
+    // doesn't count it.
     let r = sh(&mut sb, "pwd && python -c 'print(2)'");
     assert_eq!(r.stdout, "/workspace\n2\n");
 }

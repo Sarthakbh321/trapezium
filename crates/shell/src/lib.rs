@@ -31,6 +31,9 @@ use trapezium_ipc::{Call, CallError, Reply};
 
 /// Stack for the shell thread.
 const STACK_BYTES: usize = 16 << 20;
+/// bashkit's own time limit, which is off: runs are timed here, less [`Host::untimed`]. (What
+/// bashkit itself uses for "no limit".)
+const NO_LIMIT: Duration = Duration::from_secs(u64::MAX / 2);
 
 /// What a script can reach.
 pub trait Host {
@@ -44,6 +47,12 @@ pub trait Host {
     /// Run one of the [`ShellOptions::commands`] (`python`...), or say what the shell should run
     /// in its place. `None` stops the whole script: the host keeps the reason.
     fn command(&mut self, call: CommandCall) -> Option<Outcome>;
+
+    /// Time spent so far in this run that [`ShellOptions::timeout`] doesn't count: starting an
+    /// interpreter a command needs (Python), which a run outside the shell isn't timed for either.
+    fn untimed(&self) -> Duration {
+        Duration::ZERO
+    }
 }
 
 /// What a host command did.
@@ -265,6 +274,8 @@ struct Session {
     /// Set when a host command stopped the script.
     stopped: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
+    /// [`Host::untimed`] as of the last host command of this run.
+    untimed: Arc<Mutex<Duration>>,
 }
 
 fn serve_requests(runtime: &tokio::runtime::Runtime, incoming: &Receiver<Request>) {
@@ -281,14 +292,23 @@ fn serve_requests(runtime: &tokio::runtime::Runtime, incoming: &Receiver<Request
         };
         s.stopped.store(false, Ordering::SeqCst);
         s.cancel.store(false, Ordering::SeqCst);
+        s.set_untimed(Duration::ZERO);
         s.link.set(Some(request.jobs));
+        let untimed = Arc::clone(&s.untimed);
+        let limit = s.options.timeout;
         let run = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            runtime.block_on(s.bash.exec(&request.script))
+            runtime.block_on(timed(limit, &untimed, s.bash.exec(&request.script)))
         }));
         // Hang up: the serving loop ends once no request can arrive.
         s.link.set(None);
         let result = match run {
-            Ok(result) => s.outcome(result),
+            Ok(Some(result)) => s.outcome(result),
+            Ok(None) => {
+                // The run was dropped where it stood, so the interpreter may be mid-command: the
+                // next run starts a new session (a timed-out run costs the interpreter state).
+                session = None;
+                Err(ShellError::Timeout(limit))
+            }
             Err(_) => {
                 // The interpreter may be in any state: start the next run with a new session.
                 session = None;
@@ -299,13 +319,35 @@ fn serve_requests(runtime: &tokio::runtime::Runtime, incoming: &Receiver<Request
     }
 }
 
+/// Run `run` for at most `limit`, not counting the time the host reports as [`Host::untimed`].
+/// `None` if it ran out of time (and was dropped). As with bashkit's own timeout, the limit is
+/// checked whenever the script waits (`sleep`, a pipe) or a host command returns.
+async fn timed<F: Future>(limit: Duration, untimed: &Mutex<Duration>, run: F) -> Option<F::Output> {
+    let start = tokio::time::Instant::now();
+    let mut run = std::pin::pin!(run);
+    let mut remaining = limit;
+    loop {
+        if let Ok(output) = tokio::time::timeout(remaining, run.as_mut()).await {
+            return Some(output);
+        }
+        let untimed = untimed.lock().map_or(Duration::ZERO, |u| *u);
+        remaining = limit
+            .saturating_add(untimed)
+            .saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            return None;
+        }
+    }
+}
+
 impl Session {
     fn new(options: ShellOptions) -> Self {
         let link = Link::default();
         let stopped = Arc::new(AtomicBool::new(false));
         let registry = BuiltinRegistry::new();
+        let untimed = Arc::new(Mutex::new(Duration::ZERO));
         let limits = ExecutionLimits::new()
-            .timeout(options.timeout)
+            .timeout(NO_LIMIT)
             .max_stdout_bytes(options.output_bytes)
             .max_stderr_bytes(options.output_bytes);
         let mut builder = Bash::builder()
@@ -334,6 +376,7 @@ impl Session {
                     output: Mutex::default(),
                     stopped: Arc::clone(&stopped),
                     cancel: Arc::clone(&cancel),
+                    untimed: Arc::clone(&untimed),
                 }),
             );
         }
@@ -343,6 +386,13 @@ impl Session {
             link,
             stopped,
             cancel,
+            untimed,
+        }
+    }
+
+    fn set_untimed(&self, time: Duration) {
+        if let Ok(mut slot) = self.untimed.lock() {
+            *slot = time;
         }
     }
 
@@ -395,6 +445,7 @@ struct HostCommand {
     output: Mutex<Option<CommandOutput>>,
     stopped: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
+    untimed: Arc<Mutex<Duration>>,
 }
 
 impl HostCommand {
@@ -408,9 +459,17 @@ impl HostCommand {
             cwd: ctx.cwd.to_string_lossy().into_owned(),
             env: ctx.env.clone(),
         };
-        match self.link.call(move |host| host.command(call)).flatten() {
-            Some(outcome) => Ok(Some(outcome)),
-            None => {
+        match self
+            .link
+            .call(move |host| (host.command(call), host.untimed()))
+        {
+            Some((Some(outcome), untimed)) => {
+                if let Ok(mut slot) = self.untimed.lock() {
+                    *slot = untimed;
+                }
+                Ok(Some(outcome))
+            }
+            _ => {
                 self.stopped.store(true, Ordering::SeqCst);
                 self.cancel.store(true, Ordering::SeqCst);
                 Err(Error::Cancelled)

@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -99,6 +99,10 @@ pub enum WorkerMsg {
     /// Guest code ran the JS heap up to the memory limit. The run was stopped, and the worker
     /// will exit (its heap can't be trusted to recover).
     OutOfMemory {},
+    /// The run is starting an interpreter it needs (Python, mid-script): the time until the next
+    /// `Untimed { on: false }` doesn't count toward the run's time limit. The host caps it, for the
+    /// whole run, at what it allows for starting that interpreter on its own.
+    Untimed { on: bool },
 }
 
 /// A request from the guest side to the host. Paths are absolute VFS paths.
@@ -655,6 +659,7 @@ mod tests {
             b"",
         );
         roundtrip(WorkerMsg::OutOfMemory {}, b"");
+        roundtrip(WorkerMsg::Untimed { on: true }, b"");
     }
 
     #[test]
