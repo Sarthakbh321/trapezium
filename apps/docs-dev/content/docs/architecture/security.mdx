@@ -85,6 +85,11 @@ refuses to use it unless config says otherwise.
   WebSocket and servers are refused (`network_denied`, `listen_denied`).
 - **Package installs:** happen on the host with a separate allowlist (default: the npm registry, PyPI and
   the Pyodide package index). The guest chooses package *names* only. Responses are hash-verified.
+  URLs a registry's metadata names (an npm `dist.tarball`, a simple-index link, a redirect) are
+  followed only to addresses that aren't private, loopback, link-local or otherwise special; only
+  the configured registries' own host and port may resolve to one. Names are resolved on the host,
+  every redirect hop is checked, and no proxy comes from the environment
+  ([ADR 0026](/docs/decisions/0026-package-downloads-avoid-special-addresses)).
 
 ## Processes
 

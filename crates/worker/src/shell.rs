@@ -6,7 +6,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use trapezium_engine::{Engine, HostCalls};
+use trapezium_engine::{Engine, HostCalls, Output};
 use trapezium_ipc::{Call, CallError, PythonSetup, Reply, ShellRequest, ShellResult, WorkerMsg};
 use trapezium_shell::{
     CommandCall, CommandOutput, Host, Outcome, ShellError, ShellOptions, ShellThread,
@@ -70,7 +70,7 @@ pub(crate) fn run(
     engine: &mut Engine,
     heap_limit: Option<usize>,
     id: u64,
-) -> WorkerMsg {
+) -> (WorkerMsg, Vec<u8>) {
     let options = ShellOptions {
         cwd: request.cwd.clone(),
         env: request.env.clone(),
@@ -110,12 +110,26 @@ pub(crate) fn run(
     result.python_started = served.started;
     result.python_loaded = served.loaded;
     result.python_fresh = !served.stale;
-    WorkerMsg::EvalDone {
-        id,
-        result: serde_json::to_value(result).map_err(|e| e.to_string()),
-        stdout: String::from_utf8_lossy(&stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&stderr).into_owned(),
+    // The shell keeps output within the limit itself; this is the backstop.
+    let limit = options.output_bytes;
+    let mut out = Output::default();
+    for (bytes, kept, dropped) in [
+        (&stdout, &mut out.stdout, &mut out.stdout_dropped),
+        (&stderr, &mut out.stderr, &mut out.stderr_dropped),
+    ] {
+        let text = String::from_utf8_lossy(bytes);
+        let mut end = limit.min(text.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        kept.push_str(&text[..end]);
+        *dropped = (text.len() - end) as u64;
     }
+    crate::eval_done(
+        id,
+        serde_json::to_value(result).map_err(|e| e.to_string()),
+        out,
+    )
 }
 
 /// What the shell thread's requests are served with.

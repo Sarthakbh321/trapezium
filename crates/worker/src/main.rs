@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use trapezium_engine::{
-    AssetSource, Engine, EngineError, HostCalls, ProcessOutput, ProcessRequest, Processes,
+    AssetSource, Engine, EngineError, HostCalls, Output, ProcessOutput, ProcessRequest, Processes,
 };
 use trapezium_ipc::{
     Call, CallError, ErrorCode, Frame, HostMsg, IpcError, LockdownReport, PROTOCOL_VERSION, Reply,
@@ -177,11 +177,12 @@ fn lockdown(_memory_mb: u64) -> LockdownReport {
 
 fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
     let hello = channel.borrow_mut().recv()?;
-    let memory_mb = match hello.msg {
+    let (memory_mb, output_bytes) = match hello.msg {
         HostMsg::Hello {
             protocol,
             memory_mb,
-        } if protocol == PROTOCOL_VERSION => memory_mb,
+            output_bytes,
+        } if protocol == PROTOCOL_VERSION => (memory_mb, output_bytes),
         other => return Err(IpcError::Unexpected(format!("{other:?}")).into()),
     };
 
@@ -195,6 +196,7 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
     let heap_limit = (memory_mb > 0)
         .then(|| usize::try_from(memory_mb.saturating_mul(1 << 20)).unwrap_or(usize::MAX));
     let mut engine = Engine::with_heap_limit(host.clone(), host.clone(), heap_limit)?;
+    engine.set_output_limit(usize::try_from(output_bytes).unwrap_or(usize::MAX));
     // Load and cache the time zone now: libc and V8 read zoneinfo files lazily, which the
     // locked-down worker can't open.
     engine.eval("trapezium:warmup", "new Date(0).toString()".to_owned())?;
@@ -223,13 +225,7 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                     Ok(code) => engine.eval(name, code).map_err(|e| e.to_string()),
                     Err(_) => Err("code is not UTF-8".to_owned()),
                 };
-                let out = engine.take_output();
-                let done = WorkerMsg::EvalDone {
-                    id,
-                    result,
-                    stdout: out.stdout,
-                    stderr: out.stderr,
-                };
+                let done = eval_done(id, result, engine.take_output());
                 if !finish(channel, &engine, &done)? {
                     return Ok(());
                 }
@@ -239,13 +235,7 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                     .run_module(&path)
                     .map(|()| serde_json::Value::Null)
                     .map_err(|e| e.to_string());
-                let out = engine.take_output();
-                let done = WorkerMsg::EvalDone {
-                    id,
-                    result,
-                    stdout: out.stdout,
-                    stderr: out.stderr,
-                };
+                let done = eval_done(id, result, engine.take_output());
                 if !finish(channel, &engine, &done)? {
                     return Ok(());
                 }
@@ -258,13 +248,7 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                         .map_err(|e| e.to_string()),
                     Err(_) => Err("code is not UTF-8".to_owned()),
                 };
-                let out = engine.take_output();
-                let done = WorkerMsg::EvalDone {
-                    id,
-                    result,
-                    stdout: out.stdout,
-                    stderr: out.stderr,
-                };
+                let done = eval_done(id, result, engine.take_output());
                 if !finish(channel, &engine, &done)? {
                     return Ok(());
                 }
@@ -279,12 +263,11 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                     Ok(request) => {
                         shell::run(&shell, &request, stdin, &host, &mut engine, heap_limit, id)
                     }
-                    Err(e) => WorkerMsg::EvalDone {
+                    Err(e) => eval_done(
                         id,
-                        result: Err(format!("malformed shell request: {e}")),
-                        stdout: String::new(),
-                        stderr: String::new(),
-                    },
+                        Err(format!("malformed shell request: {e}")),
+                        Output::default(),
+                    ),
                 };
                 if !finish(channel, &engine, &done)? {
                     return Ok(());
@@ -299,13 +282,36 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
 /// Answer a request with `done`, unless guest code reached the heap limit: then the answer is
 /// [`WorkerMsg::OutOfMemory`] and the worker ends (its heap is at the limit), so the host starts a
 /// new one. Returns whether to keep serving.
-fn finish(channel: &SharedChannel, engine: &Engine, done: &WorkerMsg) -> Result<bool, WorkerError> {
+fn finish(
+    channel: &SharedChannel,
+    engine: &Engine,
+    (done, body): &(WorkerMsg, Vec<u8>),
+) -> Result<bool, WorkerError> {
     if engine.out_of_memory() {
         channel.borrow_mut().send(&WorkerMsg::OutOfMemory {}, &[])?;
         return Ok(false);
     }
-    channel.borrow_mut().send(done, &[])?;
+    channel.borrow_mut().send(done, body)?;
     Ok(true)
+}
+
+/// A request's answer: the result in the header, the output (already within the limit) in the
+/// body.
+pub(crate) fn eval_done(
+    id: u64,
+    result: Result<serde_json::Value, String>,
+    out: Output,
+) -> (WorkerMsg, Vec<u8>) {
+    let msg = WorkerMsg::EvalDone {
+        id,
+        result,
+        stdout_bytes: out.stdout.len() as u64,
+        stdout_dropped: out.stdout_dropped,
+        stderr_dropped: out.stderr_dropped,
+    };
+    let mut body = out.stdout.into_bytes();
+    body.extend_from_slice(out.stderr.as_bytes());
+    (msg, body)
 }
 
 fn main() -> ExitCode {

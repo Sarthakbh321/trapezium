@@ -324,7 +324,8 @@ impl Sandbox {
     /// [`ErrorCode::UnsupportedOption`], [`ErrorCode::IsolationUnavailable`],
     /// [`ErrorCode::RuntimeNotFound`] or [`ErrorCode::WorkerFailed`].
     pub fn new(config: Config, runtime: Runtime) -> Result<Self, SandboxError> {
-        Self::with_fetch(config, runtime, Arc::new(HttpFetch::new()))
+        let fetch = registry_fetch(&config);
+        Self::with_fetch(config, runtime, fetch)
     }
 
     /// [`Sandbox::new`] with the network access installs use (tests serve fixtures).
@@ -445,6 +446,7 @@ impl Sandbox {
                         code: 1,
                         stdout: String::new(),
                         stderr: format!("{}\n", e.message),
+                        dropped: (0, 0),
                     });
                 }
             }
@@ -631,6 +633,7 @@ impl Sandbox {
             code: result.exit_code,
             stdout: outcome.stdout,
             stderr: outcome.stderr,
+            dropped: (outcome.stdout_dropped, outcome.stderr_dropped),
         };
         let duration = self.clock.monotonic().saturating_sub(start);
         Ok(self.result(outcome, duration))
@@ -744,6 +747,7 @@ impl Sandbox {
                 require_lockdown: self.config.isolation.minimum == IsolationLevel::Locked,
                 clock: Arc::clone(&self.clock),
                 memory_mb: self.config.limits.memory_mb,
+                output_bytes: self.config.limits.output_bytes,
                 network: Network::with_transport(&self.config.network, Arc::clone(&self.transport)),
             },
             python_unavailable,
@@ -935,6 +939,7 @@ impl Sandbox {
             require_lockdown: self.config.isolation.minimum == IsolationLevel::Locked,
             clock: Arc::clone(&self.clock),
             memory_mb: self.config.limits.memory_mb,
+            output_bytes: self.config.limits.output_bytes,
             network: Network::with_transport(&self.config.network, Arc::clone(&self.transport)),
         });
         match worker {
@@ -1001,11 +1006,12 @@ impl Sandbox {
             code,
             stdout,
             stderr,
+            dropped,
         } = outcome;
         let limit = usize::try_from(self.config.limits.output_bytes).unwrap_or(usize::MAX);
         RunResult {
-            stdout: truncate(stdout, limit),
-            stderr: truncate(stderr, limit),
+            stdout: truncate(stdout, limit, dropped.0),
+            stderr: truncate(stderr, limit, dropped.1),
             exit_code: code,
             duration_ms: u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
         }
@@ -1020,6 +1026,8 @@ enum RunOutcome {
         code: i32,
         stdout: String,
         stderr: String,
+        /// Bytes the worker dropped past the output limit.
+        dropped: (u64, u64),
     },
 }
 
@@ -1030,6 +1038,8 @@ impl RunOutcome {
             result,
             stdout,
             mut stderr,
+            stdout_dropped,
+            stderr_dropped,
         } = outcome;
         let code = match result {
             Ok(value) => code(&value),
@@ -1046,6 +1056,7 @@ impl RunOutcome {
             code,
             stdout,
             stderr,
+            dropped: (stdout_dropped, stderr_dropped),
         }
     }
 }
@@ -1326,6 +1337,19 @@ fn closed() -> SandboxError {
     SandboxError::new(ErrorCode::Closed, "the sandbox is closed")
 }
 
+/// How [`Sandbox::new`] downloads packages: over HTTP(S), reaching private and other special
+/// addresses only at the configured registries (`packages.registries`), never at a URL a
+/// registry's metadata names.
+#[must_use]
+pub fn registry_fetch(config: &Config) -> Arc<dyn Fetch + Send + Sync> {
+    let r = &config.packages.registries;
+    Arc::new(HttpFetch::trusting([
+        r.npm.as_str(),
+        r.pypi.as_str(),
+        r.pyodide.as_str(),
+    ]))
+}
+
 /// Options that are valid configuration but not implemented yet. Failing loudly beats silently
 /// ignoring a security-relevant setting.
 fn check_supported(config: &Config) -> Result<(), SandboxError> {
@@ -1449,16 +1473,17 @@ fn pyodide_file(
     Ok(bytes)
 }
 
-/// Cut `text` to at most `limit` bytes (on a character boundary) and say how much was dropped.
-fn truncate(mut text: String, limit: usize) -> String {
-    if text.len() <= limit {
+/// Cut `text` to at most `limit` bytes (on a character boundary) and say how much was dropped,
+/// counting the `already` bytes the worker dropped before sending it.
+fn truncate(mut text: String, limit: usize, already: u64) -> String {
+    if text.len() <= limit && already == 0 {
         return text;
     }
-    let mut end = limit;
+    let mut end = limit.min(text.len());
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    let dropped = text.len() - end;
+    let dropped = (text.len() - end) as u64 + already;
     text.truncate(end);
     text.push_str(&format!(
         "\n[trapezium: output truncated, {dropped} more bytes]\n"
@@ -1482,15 +1507,15 @@ mod tests {
 
     #[test]
     fn truncates_on_a_char_boundary() {
-        assert_eq!(truncate("abc".into(), 3), "abc");
+        assert_eq!(truncate("abc".into(), 3, 0), "abc");
         // 12 bytes; byte 2 is inside the first `é`, so the cut falls back to byte 1.
         let text = "aé".repeat(4);
         assert_eq!(
-            truncate(text.clone(), 4),
+            truncate(text.clone(), 4, 0),
             "aéa\n[trapezium: output truncated, 8 more bytes]\n"
         );
         assert_eq!(
-            truncate(text, 2),
+            truncate(text, 2, 0),
             "a\n[trapezium: output truncated, 11 more bytes]\n"
         );
     }

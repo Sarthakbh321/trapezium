@@ -41,6 +41,7 @@ fn pandas_runs_in_a_locked_down_worker() {
         require_lockdown: cfg!(target_os = "linux"),
         clock: std::sync::Arc::new(trapezium_testkit::FakeClock::new()),
         memory_mb: 0,
+        output_bytes: 1 << 20,
         network: trapezium_core::net::Network::default(),
     })
     .unwrap();

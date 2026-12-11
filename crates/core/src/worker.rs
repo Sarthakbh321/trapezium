@@ -46,6 +46,9 @@ pub struct WorkerOptions {
     /// The worker caps its JS heap to fit, and the host kills a worker that goes over during a
     /// request ([`WorkerError::MemoryLimit`]).
     pub memory_mb: u64,
+    /// The most bytes of each of stdout and stderr a request keeps (`limits.output_bytes`); the
+    /// worker counts the rest instead of sending it.
+    pub output_bytes: u64,
     /// Answers guest HTTP requests ([`Call::Http`]) under the network policy. The default
     /// refuses them all.
     pub network: Network,
@@ -140,6 +143,9 @@ pub struct EvalOutcome {
     pub result: Result<serde_json::Value, String>,
     pub stdout: String,
     pub stderr: String,
+    /// Bytes past the output limit, dropped by the worker.
+    pub stdout_dropped: u64,
+    pub stderr_dropped: u64,
 }
 
 /// A running worker process.
@@ -209,6 +215,7 @@ impl Worker {
             &HostMsg::Hello {
                 protocol: PROTOCOL_VERSION,
                 memory_mb: options.memory_mb,
+                output_bytes: options.output_bytes,
             },
             &[],
         )?;
@@ -575,13 +582,20 @@ impl Worker {
                 WorkerMsg::EvalDone {
                     id: done,
                     result,
-                    stdout,
-                    stderr,
+                    stdout_bytes,
+                    stdout_dropped,
+                    stderr_dropped,
                 } if done == id => {
+                    let split = usize::try_from(stdout_bytes)
+                        .unwrap_or(usize::MAX)
+                        .min(frame.body.len());
+                    let (stdout, stderr) = frame.body.split_at(split);
                     return Ok(EvalOutcome {
                         result,
-                        stdout,
-                        stderr,
+                        stdout: String::from_utf8_lossy(stdout).into_owned(),
+                        stderr: String::from_utf8_lossy(stderr).into_owned(),
+                        stdout_dropped,
+                        stderr_dropped,
                     });
                 }
                 other => return Err(IpcError::Unexpected(format!("{other:?}")).into()),

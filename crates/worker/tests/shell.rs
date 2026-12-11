@@ -257,7 +257,7 @@ fn with_registry(
     Sandbox::with_fetch(
         config::resolve(&options.to_string()).unwrap(),
         runtime,
-        Arc::new(HttpFetch::new()),
+        Arc::new(HttpFetch::trusting([registry.url()])),
     )
     .unwrap()
 }

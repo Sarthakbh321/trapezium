@@ -45,6 +45,7 @@ fn spawn(assets: Assets, vfs: Vfs) -> Worker {
         require_lockdown: cfg!(target_os = "linux"),
         clock: std::sync::Arc::new(trapezium_testkit::FakeClock::new()),
         memory_mb: 0,
+        output_bytes: 1 << 20,
         network: trapezium_core::net::Network::default(),
     })
     .unwrap();
@@ -114,7 +115,7 @@ fn typescript_imports_npm_packages_from_the_vfs() {
     let mut vfs = workspace();
     npm::install(
         &mut vfs,
-        &HttpFetch::new(),
+        &HttpFetch::trusting([registry.url()]),
         &registry.npm_url(),
         "/workspace",
         &["@fixture/greet"],
@@ -140,7 +141,7 @@ fn python_imports_pypi_wheels_from_the_vfs() {
     vfs.write("/workspace/name.txt", b"py".to_vec()).unwrap();
     pypi::install(
         &mut vfs,
-        &HttpFetch::new(),
+        &HttpFetch::trusting([registry.url()]),
         &registry.pypi_url(),
         pypi::SITE_PACKAGES,
         &["fixture-greet"],

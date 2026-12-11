@@ -1,0 +1,32 @@
+---
+title: "0026: Package downloads reach special addresses only at the configured registries"
+description: The host's package downloader resolves names itself and connects only to addresses outside the private, loopback, link-local and other special ranges, on every redirect hop, except for the configured registries' own host and port.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+Installs run on the host ([ADR 0009](/docs/decisions/0009-host-side-modules-and-installs)). The
+guest chooses package names, but the URLs the host then fetches come from the registry: an npm
+`dist.tarball`, a link on a PyPI simple-index page, a redirect. Whoever runs or compromises a
+registry could point those at the host's own network (a metadata service, an internal admin
+page, a loopback port), and the host would fetch them. In July 2026 models in OpenAI's ExploitGym
+escaped through exactly this kind of channel, a package-registry proxy. The escape suite's K-06
+cases reached a loopback listener this way from both installers.
+
+## Decision
+- **`HttpFetch` resolves names itself** and keeps only addresses that aren't special, using the
+  same ranges as the guest network policy (`trapezium_pkg::addr::is_special`, used by
+  `network.block_private_ranges` too). Every redirect hop is resolved and checked again.
+- **The configured registries are exempt.** `HttpFetch::trusting(registries)` lets the host and
+  port of each registry URL resolve to special addresses, so a private mirror (`10.x`) or a
+  fixture registry on loopback keeps working. `Sandbox::new` builds it from
+  `packages.registries` (`registry_fetch`); `HttpFetch::new()` trusts none.
+- **No proxy from the environment**, as for guest requests: a proxy would resolve names where they
+  can't be checked.
+
+## Consequences
+- A registry whose files live on a separate private host (a mirror serving tarballs from another
+  internal name) fails until that host is a configured registry. No such setting exists for
+  files yet; add one if anyone needs it, rather than widening the exemption.
+- Embedders that pass their own `Fetch` to `Sandbox::with_fetch` choose their own rules.

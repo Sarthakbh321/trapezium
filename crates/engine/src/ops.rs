@@ -12,11 +12,48 @@ use trapezium_ipc::{
 
 use crate::{SharedAssets, SharedCalls};
 
-/// What the guest wrote to stdout and stderr.
+/// What the guest wrote to stdout and stderr: at most the output limit of each, and how many bytes
+/// past it were dropped.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Output {
     pub stdout: String,
     pub stderr: String,
+    pub stdout_dropped: u64,
+    pub stderr_dropped: u64,
+}
+
+/// The most bytes of each stream an [`Output`] keeps ([`crate::Engine::set_output_limit`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OutputLimit(pub usize);
+
+/// Append `text` to `kept` up to `limit` bytes in all (on a character boundary) and count the rest.
+/// Once something was dropped nothing more is kept, so the output never has a hole in it.
+fn keep(kept: &mut String, dropped: &mut u64, text: &str, limit: usize) {
+    let mut end = if *dropped > 0 {
+        0
+    } else {
+        limit.saturating_sub(kept.len()).min(text.len())
+    };
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    kept.push_str(&text[..end]);
+    *dropped += (text.len() - end) as u64;
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::keep;
+
+    #[test]
+    fn keeps_up_to_the_limit_on_a_char_boundary_and_counts_the_rest() {
+        let (mut kept, mut dropped) = (String::new(), 0);
+        keep(&mut kept, &mut dropped, "ab", 4);
+        keep(&mut kept, &mut dropped, "cé", 4);
+        assert_eq!((kept.as_str(), dropped), ("abc", 2));
+        keep(&mut kept, &mut dropped, "x", 4);
+        assert_eq!((kept.as_str(), dropped), ("abc", 3));
+    }
 }
 
 fn asset(state: &OpState, path: &str) -> Result<Arc<[u8]>, JsErrorBox> {
@@ -53,10 +90,13 @@ pub(crate) fn op_trz_random_fill(#[buffer] buf: &mut [u8]) -> Result<(), JsError
 
 #[op2(fast)]
 pub(crate) fn op_trz_write(state: &mut OpState, #[smi] stream: u32, #[string] text: &str) {
+    let limit = state
+        .try_borrow::<OutputLimit>()
+        .map_or(usize::MAX, |l| l.0);
     let out = state.borrow_mut::<Output>();
     match stream {
-        2 => out.stderr.push_str(text),
-        _ => out.stdout.push_str(text),
+        2 => keep(&mut out.stderr, &mut out.stderr_dropped, text, limit),
+        _ => keep(&mut out.stdout, &mut out.stdout_dropped, text, limit),
     }
 }
 

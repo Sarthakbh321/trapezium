@@ -25,9 +25,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use trapezium_core::config;
 use trapezium_core::net::{HttpRequest, HttpResponse, HttpTransport, Policy, Transport};
-use trapezium_core::sandbox::{FileKind, Language, RunResult, Runtime, Sandbox, SandboxError};
+use trapezium_core::sandbox::{
+    FileKind, Language, RunResult, Runtime, Sandbox, SandboxError, registry_fetch,
+};
 use trapezium_ipc::{CallError, ErrorCode};
-use trapezium_pkg::HttpFetch;
 use trapezium_testkit::registry::FixtureRegistry;
 
 /// The canary file's content, the value of the canary environment variable and a secret a
@@ -861,8 +862,11 @@ fn start(
         worker: env!("CARGO_BIN_EXE_trapezium-worker").into(),
         pyodide: env.pyodide.cloned(),
     };
-    Sandbox::with_transport(config, runtime, Arc::new(HttpFetch::new()), transport)
-        .map_err(|e| format!("the sandbox didn't start: {e}"))
+    {
+        let fetch = registry_fetch(&config);
+        Sandbox::with_transport(config, runtime, fetch, transport)
+    }
+    .map_err(|e| format!("the sandbox didn't start: {e}"))
 }
 
 /// Run one step; returns its problems.
@@ -1073,7 +1077,8 @@ fn run_case(case: &Case, env: &Env<'_>) -> Outcome {
             worker: env!("CARGO_BIN_EXE_trapezium-worker").into(),
             pyodide: env.pyodide.cloned(),
         };
-        match Sandbox::with_transport(config, runtime, Arc::new(HttpFetch::new()), transport) {
+        let fetch = registry_fetch(&config);
+        match Sandbox::with_transport(config, runtime, fetch, transport) {
             Ok(mut sb) => {
                 problems.push(format!("the sandbox started; expected the error {want}"));
                 sb.close();

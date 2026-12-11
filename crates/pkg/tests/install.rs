@@ -16,7 +16,7 @@ fn npm_installs_a_scoped_package_and_its_dependency() {
     let mut vfs = Vfs::new();
     let installed = npm::install(
         &mut vfs,
-        &HttpFetch::new(),
+        &HttpFetch::trusting([registry.url()]),
         &registry.npm_url(),
         "/workspace",
         &["@fixture/greet"],
@@ -50,7 +50,7 @@ fn npm_honours_ranges_and_never_runs_scripts() {
     let mut vfs = Vfs::new();
     let installed = npm::install(
         &mut vfs,
-        &HttpFetch::new(),
+        &HttpFetch::trusting([registry.url()]),
         &registry.npm_url(),
         "/w",
         &["fixture-pad@~1.0.0", "fixture-postinstall"],
@@ -75,7 +75,7 @@ fn npm_nests_a_conflicting_dependency() {
     // The top-level request pins 1.0.0 (no padEnd); greet needs ^1.0.0, which 1.0.0 satisfies.
     npm::install(
         &mut vfs,
-        &HttpFetch::new(),
+        &HttpFetch::trusting([registry.url()]),
         &registry.npm_url(),
         "/w",
         &["fixture-pad@1.0.0", "@fixture/greet"],
@@ -88,7 +88,7 @@ fn npm_nests_a_conflicting_dependency() {
 fn npm_reports_missing_packages_and_versions() {
     let registry = FixtureRegistry::start().unwrap();
     let mut vfs = Vfs::new();
-    let fetch = HttpFetch::new();
+    let fetch = HttpFetch::trusting([registry.url()]);
     let err = npm::install(
         &mut vfs,
         &fetch,
@@ -117,7 +117,7 @@ fn pypi_installs_a_wheel_and_its_dependency() {
     let mut vfs = Vfs::new();
     let installed = pypi::install(
         &mut vfs,
-        &HttpFetch::new(),
+        &HttpFetch::trusting([registry.url()]),
         &registry.pypi_url(),
         pypi::SITE_PACKAGES,
         &["fixture-greet"],
@@ -145,7 +145,7 @@ fn pypi_installs_a_wheel_and_its_dependency() {
 fn pypi_reports_conflicts_and_missing_versions() {
     let registry = FixtureRegistry::start().unwrap();
     let mut vfs = Vfs::new();
-    let fetch = HttpFetch::new();
+    let fetch = HttpFetch::trusting([registry.url()]);
     let env = pypi::pyodide_environment();
     let url = registry.pypi_url();
     let err = pypi::install(&mut vfs, &fetch, &url, "/sp", &["fixture-pad>=2"], &env).unwrap_err();
@@ -199,7 +199,7 @@ fn fixture_lock() -> trapezium_pkg::pyodide::Lock {
 #[test]
 fn pypi_takes_what_pyodide_provides_from_pyodide() {
     let registry = FixtureRegistry::start().unwrap();
-    let fetch = HttpFetch::new();
+    let fetch = HttpFetch::trusting([registry.url()]);
     let env = pypi::pyodide_environment();
     let url = registry.pypi_url();
     let lock = fixture_lock();
@@ -240,7 +240,7 @@ fn pypi_takes_what_pyodide_provides_from_pyodide() {
 #[test]
 fn pypi_falls_back_to_a_release_pyodides_compiled_packages_satisfy() {
     let registry = FixtureRegistry::start().unwrap();
-    let fetch = HttpFetch::new();
+    let fetch = HttpFetch::trusting([registry.url()]);
     let env = pypi::pyodide_environment();
     let url = registry.pypi_url();
     let lock = fixture_lock();
@@ -276,7 +276,7 @@ fn pypi_falls_back_to_a_release_pyodides_compiled_packages_satisfy() {
 #[test]
 fn installed_packages_that_satisfy_a_request_are_left_alone() {
     let registry = FixtureRegistry::start().unwrap();
-    let fetch = HttpFetch::new();
+    let fetch = HttpFetch::trusting([registry.url()]);
     let env = pypi::pyodide_environment();
     let site = pypi::SITE_PACKAGES;
     let mut vfs = Vfs::new();
@@ -367,7 +367,7 @@ fn npm_writes_package_commands_to_node_modules_bin() {
     let mut vfs = Vfs::new();
     npm::install(
         &mut vfs,
-        &HttpFetch::new(),
+        &HttpFetch::trusting([registry.url()]),
         &registry.npm_url(),
         "/w",
         &["fixture-cli"],
@@ -394,7 +394,7 @@ fn npm_installs_the_optional_dependencies_that_fit_the_platform() {
     let mut vfs = Vfs::new();
     let installed = npm::install(
         &mut vfs,
-        &HttpFetch::new(),
+        &HttpFetch::trusting([registry.url()]),
         &registry.npm_url(),
         "/workspace",
         &["fixture-native-cli"],

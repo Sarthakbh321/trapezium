@@ -139,7 +139,12 @@ fn installs_npm_packages_from_the_registry() {
     let registry = FixtureRegistry::start().unwrap();
     let config = options(json!({ "packages": { "registries": {
         "npm": registry.npm_url(), "pypi": registry.pypi_url() } } }));
-    let mut sb = Sandbox::with_fetch(config, runtime(None), Arc::new(HttpFetch::new())).unwrap();
+    let mut sb = Sandbox::with_fetch(
+        config,
+        runtime(None),
+        Arc::new(HttpFetch::trusting([registry.url()])),
+    )
+    .unwrap();
     let installed = sb.install(&["@fixture/greet".into()], &[]).unwrap();
     assert!(
         installed
@@ -355,8 +360,12 @@ fn python_imports_wheels_installed_after_it_started() {
     let registry = FixtureRegistry::start().unwrap();
     let config = options(json!({ "packages": { "registries": {
         "npm": registry.npm_url(), "pypi": registry.pypi_url() } } }));
-    let mut sb =
-        Sandbox::with_fetch(config, runtime(pyodide_dir()), Arc::new(HttpFetch::new())).unwrap();
+    let mut sb = Sandbox::with_fetch(
+        config,
+        runtime(pyodide_dir()),
+        Arc::new(HttpFetch::trusting([registry.url()])),
+    )
+    .unwrap();
     let out = sb.run(Language::Python, "print('started')").unwrap();
     assert_eq!(out.exit_code, 0, "{}", out.stderr);
     sb.install(&[], &["fixture-greet".into()]).unwrap();

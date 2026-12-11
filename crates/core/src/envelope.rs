@@ -15,8 +15,7 @@ use serde_json::json;
 
 use crate::config;
 use crate::net::{HandlerTransport, HttpRequest, HttpResponse};
-use crate::sandbox::{ErrorCode, Language, Runtime, Sandbox, SandboxError};
-use trapezium_pkg::HttpFetch;
+use crate::sandbox::{ErrorCode, Language, Runtime, Sandbox, SandboxError, registry_fetch};
 
 /// Resolve sandbox options (a JSON object) into the effective config.
 #[must_use]
@@ -98,12 +97,15 @@ pub fn sandbox_create_with(
     Runtime::locate(package_dir.map(Path::new))
         .and_then(|runtime| match handler {
             None => Sandbox::new(config, runtime),
-            Some(handler) => Sandbox::with_transport(
-                config,
-                runtime,
-                Arc::new(HttpFetch::new()),
-                Arc::new(handler_transport(handler)),
-            ),
+            Some(handler) => {
+                let fetch = registry_fetch(&config);
+                Sandbox::with_transport(
+                    config,
+                    runtime,
+                    fetch,
+                    Arc::new(handler_transport(handler)),
+                )
+            }
         })
         .map_err(|e| sandbox_error(&e))
 }

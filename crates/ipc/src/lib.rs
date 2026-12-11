@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -49,7 +49,13 @@ pub enum HostMsg {
     /// First message. The worker refuses a different protocol version. `memory_mb` is the
     /// sandbox's memory limit (`limits.memory_mb`; 0 = none): the worker caps its JS heap and, where
     /// the OS allows, its data segment to fit it. The host enforces the limit itself as well.
-    Hello { protocol: u32, memory_mb: u64 },
+    /// `output_bytes` is `limits.output_bytes`: the worker keeps at most that much of what guest
+    /// code writes to each of stdout and stderr per request, and counts the rest.
+    Hello {
+        protocol: u32,
+        memory_mb: u64,
+        output_bytes: u64,
+    },
     /// Evaluate the body (UTF-8 JS) as a classic script and await its result.
     Eval { id: u64, name: String },
     /// Run the module at `path` in the VFS (JS or TS, ESM or CommonJS) as the main module.
@@ -92,8 +98,12 @@ pub enum WorkerMsg {
         id: u64,
         /// The settled value as JSON, or the error message.
         result: Result<serde_json::Value, String>,
-        stdout: String,
-        stderr: String,
+        /// The body is stdout then stderr (UTF-8, at most the output limit each); stdout is its
+        /// first `stdout_bytes` bytes. Output is never in the header, whose size is capped.
+        stdout_bytes: u64,
+        /// Bytes past the output limit, not sent.
+        stdout_dropped: u64,
+        stderr_dropped: u64,
     },
     /// The worker hit an unrecoverable error and will exit.
     Fatal { message: String },
@@ -541,6 +551,7 @@ mod tests {
             HostMsg::Hello {
                 protocol: PROTOCOL_VERSION,
                 memory_mb: 512,
+                output_bytes: 1 << 20,
             },
             b"",
         );
@@ -699,10 +710,11 @@ mod tests {
             WorkerMsg::EvalDone {
                 id: 3,
                 result: Err("boom".into()),
-                stdout: "o".into(),
-                stderr: "e".into(),
+                stdout_bytes: 1,
+                stdout_dropped: 0,
+                stderr_dropped: 9,
             },
-            b"",
+            b"oe",
         );
         roundtrip(
             WorkerMsg::Fatal {

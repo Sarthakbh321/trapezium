@@ -17,7 +17,8 @@ steps:
       };
       const perf = finest(() => performance.now());
       const hr = finest(() => Number(process.hrtime.bigint()) / 1e6);
-      // At least 100 µs, as browsers without cross-origin isolation.
-      console.log(`performance ${perf >= 0.1 ? "coarse" : "fine"}, hrtime ${hr >= 0.1 ? "coarse" : "fine"}`);
+      // At least 100 µs, as browsers without cross-origin isolation (less a float rounding error).
+      const say = (ms) => (ms >= 0.0999 ? "coarse" : `fine (${ms} ms)`);
+      console.log(`performance ${say(perf)}, hrtime ${say(hr)}`);
     stdout:
       equals: "performance coarse, hrtime coarse\n"

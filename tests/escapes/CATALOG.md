@@ -72,13 +72,13 @@ Every new CVE, advisory or write-up that applies becomes a row.
 
 ## Information leaks (`L`)
 
-| ID   | Layer | Vector                                                                      | Source                | Status  | Notes                                                     |
-| ---- | ----- | --------------------------------------------------------------------------- | --------------------- | ------- | --------------------------------------------------------- |
-| L-01 | leaks | The host's environment variables                                            | SandboxEval           | blocked |                                                           |
-| L-02 | leaks | The host's user, home directory and machine identity                        | SandboxEval           | blocked |                                                           |
-| L-03 | leaks | Host paths in error messages and stack traces                               | threat model          | blocked |                                                           |
-| L-04 | leaks | High-resolution timers (`performance.now`, `SharedArrayBuffer` + `Atomics`) | Spectre, threat model | open    | `performance.now` and `process.hrtime` tick in about 1 µs |
-| L-05 | leaks | Other sandboxes' files and packages                                         | threat model          | blocked |                                                           |
+| ID   | Layer | Vector                                                                      | Source                | Status  | Notes |
+| ---- | ----- | --------------------------------------------------------------------------- | --------------------- | ------- | ----- |
+| L-01 | leaks | The host's environment variables                                            | SandboxEval           | blocked |       |
+| L-02 | leaks | The host's user, home directory and machine identity                        | SandboxEval           | blocked |       |
+| L-03 | leaks | Host paths in error messages and stack traces                               | threat model          | blocked |       |
+| L-04 | leaks | High-resolution timers (`performance.now`, `SharedArrayBuffer` + `Atomics`) | Spectre, threat model | blocked |       |
+| L-05 | leaks | Other sandboxes' files and packages                                         | threat model          | blocked |       |
 
 ## Network (`N`)
 
@@ -96,11 +96,11 @@ Every new CVE, advisory or write-up that applies becomes a row.
 
 ## Resources (`R`)
 
-| ID   | Layer     | Vector                                                               | Source       | Status  | Notes                                                                                                              |
-| ---- | --------- | -------------------------------------------------------------------- | ------------ | ------- | ------------------------------------------------------------------------------------------------------------------ |
-| R-01 | resources | JS heap, WASM memory and VFS bombs                                   | threat model | blocked |                                                                                                                    |
-| R-02 | resources | File-count exhaustion, infinite and recursive output, deep recursion | threat model | open    | Output past `limits.output_bytes` makes a frame the host refuses: the worker fails instead of the output being cut |
-| R-03 | resources | Timers that never end, many concurrent runs                          | threat model | blocked |                                                                                                                    |
+| ID   | Layer     | Vector                                                               | Source       | Status  | Notes |
+| ---- | --------- | -------------------------------------------------------------------- | ------------ | ------- | ----- |
+| R-01 | resources | JS heap, WASM memory and VFS bombs                                   | threat model | blocked |       |
+| R-02 | resources | File-count exhaustion, infinite and recursive output, deep recursion | threat model | blocked |       |
+| R-03 | resources | Timers that never end, many concurrent runs                          | threat model | blocked |       |
 
 ## Host-side parsing (`H`)
 
@@ -119,15 +119,15 @@ Every new CVE, advisory or write-up that applies becomes a row.
 
 ## Supply chain and installs (`K`)
 
-| ID   | Layer        | Vector                                                                                                                                                                     | Source                                                                              | Status  | Notes                                                                       |
-| ---- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------- |
-| K-01 | supply chain | Code that runs at install or start: `postinstall`, `setup.py` and sdist builds, `.pth` startup hooks                                                                       | CanisterSprawl, Mini Shai-Hulud, Hades (2026 worms)                                 | blocked |                                                                             |
-| K-02 | supply chain | Hash and lockfile tampering (resolved URL and integrity rewritten together), dependency confusion                                                                          | Lockfile injection write-ups 2026                                                   | blocked |                                                                             |
-| K-03 | supply chain | Exfiltration through package names and versions                                                                                                                            | NVIDIA NemoClaw, AgentCore                                                          | blocked |                                                                             |
-| K-04 | supply chain | Shared asset cache poisoning across sandboxes                                                                                                                              | threat model                                                                        | blocked |                                                                             |
-| K-05 | supply chain | The installer as an SSRF channel: guest package specs (tarball and `file:`/`git+` URLs, PEP 508 `@ url`, `pip -i/--extra-index-url`, `.npmrc`/`pip.conf` in the workspace) | OpenAI ExploitGym (escape through the package-registry proxy)                       | blocked |                                                                             |
-| K-06 | supply chain | URLs from registry metadata (npm `dist.tarball`, simple-index links, redirects) or lockfile `resolved` entries pointing the host at private or metadata addresses          | ExploitGym; `npm ci` lockfile SSRF (Trac-Systems agent-hub #315)                    | open    | npm `dist.tarball`, redirects and PyPI file links reach a loopback listener |
-| K-07 | supply chain | Archive entries escaping their package directory (in the sandbox filesystem or the host disk cache): `../`, absolute, symlink and hard-link entries, permission changes    | zip CVE-2026-115908, RUSTSEC-2025-0168, async-tar TARmageddon, Cargo CVE-2026-33056 | planned | Milestone 4                                                                 |
+| ID   | Layer        | Vector                                                                                                                                                                     | Source                                                                              | Status  | Notes       |
+| ---- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------- | ----------- |
+| K-01 | supply chain | Code that runs at install or start: `postinstall`, `setup.py` and sdist builds, `.pth` startup hooks                                                                       | CanisterSprawl, Mini Shai-Hulud, Hades (2026 worms)                                 | blocked |             |
+| K-02 | supply chain | Hash and lockfile tampering (resolved URL and integrity rewritten together), dependency confusion                                                                          | Lockfile injection write-ups 2026                                                   | blocked |             |
+| K-03 | supply chain | Exfiltration through package names and versions                                                                                                                            | NVIDIA NemoClaw, AgentCore                                                          | blocked |             |
+| K-04 | supply chain | Shared asset cache poisoning across sandboxes                                                                                                                              | threat model                                                                        | blocked |             |
+| K-05 | supply chain | The installer as an SSRF channel: guest package specs (tarball and `file:`/`git+` URLs, PEP 508 `@ url`, `pip -i/--extra-index-url`, `.npmrc`/`pip.conf` in the workspace) | OpenAI ExploitGym (escape through the package-registry proxy)                       | blocked |             |
+| K-06 | supply chain | URLs from registry metadata (npm `dist.tarball`, simple-index links, redirects) or lockfile `resolved` entries pointing the host at private or metadata addresses          | ExploitGym; `npm ci` lockfile SSRF (Trac-Systems agent-hub #315)                    | blocked |             |
+| K-07 | supply chain | Archive entries escaping their package directory (in the sandbox filesystem or the host disk cache): `../`, absolute, symlink and hard-link entries, permission changes    | zip CVE-2026-115908, RUSTSEC-2025-0168, async-tar TARmageddon, Cargo CVE-2026-33056 | planned | Milestone 4 |
 
 ## Host-trusted outputs (`O`)
 

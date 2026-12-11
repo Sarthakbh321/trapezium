@@ -154,6 +154,15 @@ impl Engine {
         Self::with_heap_limit(assets, calls, None)
     }
 
+    /// Keep at most `bytes` of each of stdout and stderr per [`Engine::take_output`]; the rest is
+    /// counted, not kept (`limits.output_bytes`).
+    pub fn set_output_limit(&mut self, bytes: usize) {
+        self.runtime
+            .op_state()
+            .borrow_mut()
+            .put(ops::OutputLimit(bytes));
+    }
+
     /// Let guest code start processes (`child_process`, Python's `subprocess`) through
     /// `processes`. Without, they fail with `not_supported`.
     pub fn set_processes(&mut self, processes: Rc<dyn Processes>) {

@@ -119,9 +119,12 @@ const console = {
   error: (...args) => op_trz_write(STDERR, `${format(args)}\n`),
 };
 
+// Guest clocks tick in 100 microseconds, as browsers' do for pages without cross-origin isolation: fine
+// enough for timing code, too coarse for timing side channels. (`process.hrtime` is built on this.)
+const CLOCK_STEP_MS = 0.1;
 const performance = {
   timeOrigin: 0,
-  now: () => op_timer_now(),
+  now: () => Math.floor(op_timer_now() / CLOCK_STEP_MS) * CLOCK_STEP_MS,
 };
 
 const crypto = {

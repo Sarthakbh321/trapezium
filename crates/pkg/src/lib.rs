@@ -9,6 +9,7 @@
 //! Networking goes through [`Fetch`], so tests can serve fixtures and the sandbox can apply its
 //! network policy.
 
+pub mod addr;
 pub mod npm;
 pub mod pyodide;
 pub mod pypi;
@@ -62,6 +63,13 @@ pub trait Fetch {
 const MAX_RESPONSE: u64 = 512 * 1024 * 1024;
 
 /// [`Fetch`] over HTTP(S), with rustls (aws-lc-rs) and the Mozilla root certificates.
+///
+/// Names are resolved here and only addresses that aren't [special](addr::is_special) are
+/// connected to, on every redirect hop: URLs in registry metadata (an npm `dist.tarball`, a
+/// simple-index link) come from whoever runs the registry, and mustn't turn the host into a client
+/// of its own network. The registries it's built [trusting](Self::trusting) are exempt (a
+/// fixture registry on loopback, a private mirror). No proxy from the environment: a proxy would
+/// resolve names where they can't be checked.
 #[derive(Debug)]
 pub struct HttpFetch {
     agent: ureq::Agent,
@@ -74,13 +82,78 @@ impl Default for HttpFetch {
 }
 
 impl HttpFetch {
+    /// Trusts no registry with a special address.
     #[must_use]
     pub fn new() -> Self {
-        let agent = ureq::Agent::config_builder()
+        Self::trusting(std::iter::empty::<&str>())
+    }
+
+    /// Lets the host and port of each registry URL resolve to special addresses.
+    #[must_use]
+    pub fn trusting<'a>(registries: impl IntoIterator<Item = &'a str>) -> Self {
+        let trusted = registries
+            .into_iter()
+            .filter_map(|r| url::Url::parse(r).ok())
+            .filter_map(|u| Some((host_key(u.host_str()?), u.port_or_known_default()?)))
+            .collect();
+        let config = ureq::Agent::config_builder()
             .user_agent(concat!("trapezium/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .new_agent();
+            .proxy(None)
+            .build();
+        let agent = ureq::Agent::with_parts(
+            config,
+            ureq::unversioned::transport::DefaultConnector::new(),
+            CheckedResolver { trusted },
+        );
         Self { agent }
+    }
+}
+
+fn host_key(host: &str) -> String {
+    host.trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
+
+/// Resolves on the host and keeps only addresses that aren't special, except for trusted
+/// registries, so a download can't go anywhere that wasn't checked.
+#[derive(Debug)]
+struct CheckedResolver {
+    trusted: Vec<(String, u16)>,
+}
+
+impl ureq::unversioned::resolver::Resolver for CheckedResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let all = ureq::unversioned::resolver::DefaultResolver::default()
+            .resolve(uri, config, timeout)?;
+        let host = host_key(uri.host().unwrap_or_default());
+        let port = uri.port_u16().unwrap_or_else(|| match uri.scheme_str() {
+            Some("https") => 443,
+            _ => 80,
+        });
+        if self.trusted.iter().any(|(h, p)| *h == host && *p == port) {
+            return Ok(all);
+        }
+        let mut kept = self.empty();
+        for addr in all.iter().copied().filter(|a| !addr::is_special(a.ip())) {
+            kept.push(addr);
+        }
+        if kept.is_empty() {
+            return Err(ureq::Error::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "{host} resolves only to private or special addresses, which only a \
+                     configured registry may use"
+                ),
+            )));
+        }
+        Ok(kept)
     }
 }
 

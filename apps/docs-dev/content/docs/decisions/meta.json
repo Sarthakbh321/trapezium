@@ -26,6 +26,7 @@
     "0022-guest-network",
     "0023-processes-are-new-workers",
     "0024-npm-optional-dependencies",
-    "0025-escape-suite"
+    "0025-escape-suite",
+    "0026-package-downloads-avoid-special-addresses"
   ]
 }
