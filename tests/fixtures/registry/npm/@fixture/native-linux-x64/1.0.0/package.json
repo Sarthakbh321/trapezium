@@ -1,0 +1,8 @@
+{
+  "name": "@fixture/native-linux-x64",
+  "version": "1.0.0",
+  "description": "Test fixture: a native binary for linux x64 only.",
+  "license": "Apache-2.0",
+  "os": ["linux"],
+  "cpu": ["x64"]
+}

@@ -1,0 +1,38 @@
+---
+title: "0024: npm installs the optional dependencies that fit the sandbox's platform"
+description: The npm installer installs optionalDependencies whose os, cpu and libc fit Linux x64 glibc (what guests see), and leaves out the rest and any it can't resolve, as npm does. Packages that ship their binary that way then reach it and fail with the sandbox's own error.
+---
+
+**Status:** Accepted · 2026-12-11
+
+## Context
+The npm installer ([ADR 0009](/docs/decisions/0009-host-side-modules-and-installs)) left out every
+`optionalDependencies` entry, since most are native binaries that can't run in the sandbox. Packages
+that ship their binary as per-platform optional packages (esbuild, swc, rollup, lightningcss) then
+failed before reaching it, with their own "package @esbuild/linux-x64 could not be found" message.
+That message reads like a broken install, not like the sandbox's documented limit. Since
+[ADR 0023](/docs/decisions/0023-processes-are-new-workers), running a native program fails with
+`process_spawn_denied` and says why, and loading a `.node` file fails with `native_addon`.
+
+## Decision
+- **Optional dependencies are installed as npm installs them.** An entry is installed when the
+  package's `os`, `cpu` and `libc` fit the platform guests see (`process.platform` `linux`,
+  `process.arch` `x64`, glibc). A list fits when it's empty, or names the value, and doesn't exclude
+  it (`!linux`).
+- **Left out:** an entry that doesn't fit, or can't be resolved (unpublished, no matching version, a
+  spec the installer doesn't take, a registry error). As in npm, an optional dependency never fails
+  the install.
+- **An entry also listed in `dependencies` is optional.** Required dependencies are installed
+  whatever their platform fields, as before.
+
+## Alternatives
+- **Keep leaving them out.** Smaller installs, but the failure is the package's misleading message.
+- **Leave them out and teach `require.resolve` to name the reason.** Packages catch the resolve
+  error and print their own message, so ours would be lost.
+
+## Consequences
+- esbuild, swc and the like get as far as starting their binary and fail with
+  `process_spawn_denied` ("… is a native program, which can't run in the sandbox").
+- Installs of such packages download a binary that can't run, typically several MB.
+- Packages that try an optional native addon and fall back to JavaScript (ws's `bufferutil`) still
+  fall back: the addon fails with `native_addon`, which they catch.

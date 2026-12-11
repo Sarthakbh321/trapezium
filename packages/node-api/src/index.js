@@ -25,6 +25,7 @@ import { codeError, unsupported } from "./internal.js";
 import Module, { evalCommonJs, makeRequire, requireCjs, setMain } from "./module.js";
 import os from "./os.js";
 import process, { exitCode, hasExited, startProcess } from "./process.js";
+import readline from "./readline.js";
 import { builtin, builtinNames, isBuiltin, register } from "./registry.js";
 import stream from "./stream.js";
 import * as stubs from "./stubs.js";
@@ -196,18 +197,8 @@ const v8 = {
   setFlagsFromString: () => {},
 };
 
-const readline = {
-  ...stubs.stub("readline", { functions: ["createInterface"], classes: ["Interface"] }),
-  clearLine: () => true,
-  clearScreenDown: () => true,
-  cursorTo: () => true,
-  moveCursor: () => true,
-  emitKeypressEvents: () => {},
-};
-
 // ---- the registry: every `node:*` name the sandbox serves
 
-const sameAs = (name) => () => builtin(name);
 const MODULES = {
   assert: () => assert,
   "assert/strict": () => assert.strict,
@@ -250,7 +241,7 @@ const MODULES = {
   punycode: () => punycode,
   querystring: () => querystring,
   readline: () => readline,
-  "readline/promises": sameAs("readline"),
+  "readline/promises": () => readline.promises,
   stream: () => stream,
   "stream/promises": () => stream.promises,
   // The WHATWG streams are the engine's (deno_web's), as Node's are its globals.

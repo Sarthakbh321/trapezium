@@ -1906,22 +1906,22 @@ var require_events = __commonJS({
     var NumberIsNaN = Number.isNaN || function NumberIsNaN2(value) {
       return value !== value;
     };
-    function EventEmitter5() {
-      EventEmitter5.init.call(this);
+    function EventEmitter6() {
+      EventEmitter6.init.call(this);
     }
-    module.exports = EventEmitter5;
+    module.exports = EventEmitter6;
     module.exports.once = once;
-    EventEmitter5.EventEmitter = EventEmitter5;
-    EventEmitter5.prototype._events = void 0;
-    EventEmitter5.prototype._eventsCount = 0;
-    EventEmitter5.prototype._maxListeners = void 0;
+    EventEmitter6.EventEmitter = EventEmitter6;
+    EventEmitter6.prototype._events = void 0;
+    EventEmitter6.prototype._eventsCount = 0;
+    EventEmitter6.prototype._maxListeners = void 0;
     var defaultMaxListeners = 10;
     function checkListener(listener) {
       if (typeof listener !== "function") {
         throw new TypeError('The "listener" argument must be of type Function. Received type ' + typeof listener);
       }
     }
-    Object.defineProperty(EventEmitter5, "defaultMaxListeners", {
+    Object.defineProperty(EventEmitter6, "defaultMaxListeners", {
       enumerable: true,
       get: function() {
         return defaultMaxListeners;
@@ -1933,14 +1933,14 @@ var require_events = __commonJS({
         defaultMaxListeners = arg;
       }
     });
-    EventEmitter5.init = function() {
+    EventEmitter6.init = function() {
       if (this._events === void 0 || this._events === Object.getPrototypeOf(this)._events) {
         this._events = /* @__PURE__ */ Object.create(null);
         this._eventsCount = 0;
       }
       this._maxListeners = this._maxListeners || void 0;
     };
-    EventEmitter5.prototype.setMaxListeners = function setMaxListeners(n) {
+    EventEmitter6.prototype.setMaxListeners = function setMaxListeners(n) {
       if (typeof n !== "number" || n < 0 || NumberIsNaN(n)) {
         throw new RangeError('The value of "n" is out of range. It must be a non-negative number. Received ' + n + ".");
       }
@@ -1949,13 +1949,13 @@ var require_events = __commonJS({
     };
     function _getMaxListeners(that) {
       if (that._maxListeners === void 0)
-        return EventEmitter5.defaultMaxListeners;
+        return EventEmitter6.defaultMaxListeners;
       return that._maxListeners;
     }
-    EventEmitter5.prototype.getMaxListeners = function getMaxListeners() {
+    EventEmitter6.prototype.getMaxListeners = function getMaxListeners() {
       return _getMaxListeners(this);
     };
-    EventEmitter5.prototype.emit = function emit(type) {
+    EventEmitter6.prototype.emit = function emit(type) {
       var args = [];
       for (var i = 1; i < arguments.length; i++) args.push(arguments[i]);
       var doError = type === "error";
@@ -2032,11 +2032,11 @@ var require_events = __commonJS({
       }
       return target;
     }
-    EventEmitter5.prototype.addListener = function addListener(type, listener) {
+    EventEmitter6.prototype.addListener = function addListener(type, listener) {
       return _addListener(this, type, listener, false);
     };
-    EventEmitter5.prototype.on = EventEmitter5.prototype.addListener;
-    EventEmitter5.prototype.prependListener = function prependListener(type, listener) {
+    EventEmitter6.prototype.on = EventEmitter6.prototype.addListener;
+    EventEmitter6.prototype.prependListener = function prependListener(type, listener) {
       return _addListener(this, type, listener, true);
     };
     function onceWrapper() {
@@ -2055,17 +2055,17 @@ var require_events = __commonJS({
       state.wrapFn = wrapped;
       return wrapped;
     }
-    EventEmitter5.prototype.once = function once2(type, listener) {
+    EventEmitter6.prototype.once = function once2(type, listener) {
       checkListener(listener);
       this.on(type, _onceWrap(this, type, listener));
       return this;
     };
-    EventEmitter5.prototype.prependOnceListener = function prependOnceListener(type, listener) {
+    EventEmitter6.prototype.prependOnceListener = function prependOnceListener(type, listener) {
       checkListener(listener);
       this.prependListener(type, _onceWrap(this, type, listener));
       return this;
     };
-    EventEmitter5.prototype.removeListener = function removeListener(type, listener) {
+    EventEmitter6.prototype.removeListener = function removeListener(type, listener) {
       var list, events2, position, i, originalListener;
       checkListener(listener);
       events2 = this._events;
@@ -2105,8 +2105,8 @@ var require_events = __commonJS({
       }
       return this;
     };
-    EventEmitter5.prototype.off = EventEmitter5.prototype.removeListener;
-    EventEmitter5.prototype.removeAllListeners = function removeAllListeners(type) {
+    EventEmitter6.prototype.off = EventEmitter6.prototype.removeListener;
+    EventEmitter6.prototype.removeAllListeners = function removeAllListeners(type) {
       var listeners, events2, i;
       events2 = this._events;
       if (events2 === void 0)
@@ -2157,20 +2157,20 @@ var require_events = __commonJS({
         return unwrap ? [evlistener.listener || evlistener] : [evlistener];
       return unwrap ? unwrapListeners(evlistener) : arrayClone(evlistener, evlistener.length);
     }
-    EventEmitter5.prototype.listeners = function listeners(type) {
+    EventEmitter6.prototype.listeners = function listeners(type) {
       return _listeners(this, type, true);
     };
-    EventEmitter5.prototype.rawListeners = function rawListeners(type) {
+    EventEmitter6.prototype.rawListeners = function rawListeners(type) {
       return _listeners(this, type, false);
     };
-    EventEmitter5.listenerCount = function(emitter, type) {
+    EventEmitter6.listenerCount = function(emitter, type) {
       if (typeof emitter.listenerCount === "function") {
         return emitter.listenerCount(type);
       } else {
         return listenerCount.call(emitter, type);
       }
     };
-    EventEmitter5.prototype.listenerCount = listenerCount;
+    EventEmitter6.prototype.listenerCount = listenerCount;
     function listenerCount(type) {
       var events2 = this._events;
       if (events2 !== void 0) {
@@ -2183,7 +2183,7 @@ var require_events = __commonJS({
       }
       return 0;
     }
-    EventEmitter5.prototype.eventNames = function eventNames() {
+    EventEmitter6.prototype.eventNames = function eventNames() {
       return this._eventsCount > 0 ? ReflectOwnKeys(this._events) : [];
     };
     function arrayClone(arr, n) {
@@ -8280,8 +8280,8 @@ var require_string_decoder = __commonJS({
       if (typeof nenc !== "string" && (Buffer9.isEncoding === isEncoding || !isEncoding(enc))) throw new Error("Unknown encoding: " + enc);
       return nenc || enc;
     }
-    exports.StringDecoder = StringDecoder2;
-    function StringDecoder2(encoding) {
+    exports.StringDecoder = StringDecoder3;
+    function StringDecoder3(encoding) {
       this.encoding = normalizeEncoding(encoding);
       var nb;
       switch (this.encoding) {
@@ -8308,7 +8308,7 @@ var require_string_decoder = __commonJS({
       this.lastTotal = 0;
       this.lastChar = Buffer9.allocUnsafe(nb);
     }
-    StringDecoder2.prototype.write = function(buf) {
+    StringDecoder3.prototype.write = function(buf) {
       if (buf.length === 0) return "";
       var r;
       var i;
@@ -8323,9 +8323,9 @@ var require_string_decoder = __commonJS({
       if (i < buf.length) return r ? r + this.text(buf, i) : this.text(buf, i);
       return r || "";
     };
-    StringDecoder2.prototype.end = utf8End;
-    StringDecoder2.prototype.text = utf8Text;
-    StringDecoder2.prototype.fillLast = function(buf) {
+    StringDecoder3.prototype.end = utf8End;
+    StringDecoder3.prototype.text = utf8Text;
+    StringDecoder3.prototype.fillLast = function(buf) {
       if (this.lastNeed <= buf.length) {
         buf.copy(this.lastChar, this.lastTotal - this.lastNeed, 0, this.lastNeed);
         return this.lastChar.toString(this.encoding, 0, this.lastTotal);
@@ -10618,7 +10618,7 @@ var require_readable = __commonJS({
     } = require_errors2();
     var { validateObject } = require_validators();
     var kPaused = Symbol2("kPaused");
-    var { StringDecoder: StringDecoder2 } = require_string_decoder();
+    var { StringDecoder: StringDecoder3 } = require_string_decoder();
     var from = require_from();
     ObjectSetPrototypeOf(Readable3.prototype, Stream2.prototype);
     ObjectSetPrototypeOf(Readable3, Stream2);
@@ -10712,7 +10712,7 @@ var require_readable = __commonJS({
       this.decoder = null;
       this.encoding = null;
       if (options && options.encoding) {
-        this.decoder = new StringDecoder2(options.encoding);
+        this.decoder = new StringDecoder3(options.encoding);
         this.encoding = options.encoding;
       }
     }
@@ -10831,7 +10831,7 @@ var require_readable = __commonJS({
       return state[kPaused] === true || state.flowing === false;
     };
     Readable3.prototype.setEncoding = function(enc) {
-      const decoder2 = new StringDecoder2(enc);
+      const decoder2 = new StringDecoder3(enc);
       this._readableState.decoder = decoder2;
       this._readableState.encoding = this._readableState.decoder.encoding;
       const buffer = this._readableState.buffer;
@@ -13841,7 +13841,7 @@ var require_stream = __commonJS({
     var { pipeline } = require_pipeline();
     var { destroyer } = require_destroy();
     var eos = require_end_of_stream();
-    var promises3 = require_promises();
+    var promises4 = require_promises();
     var utils = require_utils();
     var Stream2 = module.exports = require_legacy().Stream;
     Stream2.isDestroyed = utils.isDestroyed;
@@ -13915,21 +13915,21 @@ var require_stream = __commonJS({
       configurable: true,
       enumerable: true,
       get() {
-        return promises3;
+        return promises4;
       }
     });
     ObjectDefineProperty(pipeline, customPromisify, {
       __proto__: null,
       enumerable: true,
       get() {
-        return promises3.pipeline;
+        return promises4.pipeline;
       }
     });
     ObjectDefineProperty(eos, customPromisify, {
       __proto__: null,
       enumerable: true,
       get() {
-        return promises3.finished;
+        return promises4.finished;
       }
     });
     Stream2.Stream = Stream2;
@@ -13948,7 +13948,7 @@ var require_browser = __commonJS({
     "use strict";
     init_globals();
     var CustomStream = require_stream();
-    var promises3 = require_promises();
+    var promises4 = require_promises();
     var originalDestroy = CustomStream.Readable.destroy;
     module.exports = CustomStream.Readable;
     module.exports._uint8ArrayToBuffer = CustomStream._uint8ArrayToBuffer;
@@ -13971,7 +13971,7 @@ var require_browser = __commonJS({
       configurable: true,
       enumerable: true,
       get() {
-        return promises3;
+        return promises4;
       }
     });
     module.exports.Stream = CustomStream.Stream;
@@ -21472,11 +21472,11 @@ init_globals();
 var import_node_assert = __toESM(require_assert(), 1);
 var bufferModule = __toESM(require_buffer(), 1);
 var import_node_buffer7 = __toESM(require_buffer(), 1);
-var import_node_events5 = __toESM(require_events(), 1);
+var import_node_events6 = __toESM(require_events(), 1);
 var import_node_path5 = __toESM(require_path_browserify(), 1);
 var import_node_punycode = __toESM(require_punycode(), 1);
 var import_node_querystring = __toESM(require_querystring_es3(), 1);
-var import_node_string_decoder = __toESM(require_string_decoder(), 1);
+var import_node_string_decoder2 = __toESM(require_string_decoder(), 1);
 
 // src/child_process.js
 init_globals();
@@ -21509,10 +21509,30 @@ function pathToFileURL(p) {
   const href = `file://${encodeURI(import_node_path.default.resolve(p)).replace(/[?#]/g, encodeURIComponent)}`;
   return typeof URL === "function" ? new URL(href) : { href, toString: () => href };
 }
+function urlToHttpOptions(u) {
+  const { hostname, pathname, port, username, password, search } = u;
+  const options = {
+    __proto__: null,
+    ...u,
+    protocol: u.protocol,
+    hostname: hostname?.startsWith("[") ? hostname.slice(1, -1) : hostname,
+    hash: u.hash,
+    search,
+    pathname,
+    path: `${pathname || ""}${search || ""}`,
+    href: u.href
+  };
+  if (port !== "") options.port = Number(port);
+  if (username || password) {
+    options.auth = `${decodeURIComponent(username)}:${decodeURIComponent(password)}`;
+  }
+  return options;
+}
 var url = {
   ...import_url_legacy.default,
   fileURLToPath,
   pathToFileURL,
+  urlToHttpOptions,
   domainToASCII: (domain) => String(domain).toLowerCase(),
   domainToUnicode: (domain) => String(domain)
 };
@@ -24951,6 +24971,188 @@ var os_default = os;
 
 // src/index.js
 init_process();
+
+// src/readline.js
+init_globals();
+var import_node_events5 = __toESM(require_events(), 1);
+var import_node_string_decoder = __toESM(require_string_decoder(), 1);
+var Interface = class extends import_node_events5.EventEmitter {
+  constructor(input, output2, completer, terminal2) {
+    super();
+    const options = input?.input !== void 0 ? input : { input, output: output2, completer, terminal: terminal2 };
+    this.input = options.input;
+    this.output = options.output;
+    this.terminal = false;
+    this.line = "";
+    this.cursor = 0;
+    this.closed = false;
+    this.paused = false;
+    this.crlfDelay = Math.max(100, options.crlfDelay ?? 100);
+    this.historySize = 0;
+    this._prompt = options.prompt ?? "> ";
+    this._questions = [];
+    this._buffer = "";
+    this._decoder = new import_node_string_decoder.StringDecoder("utf8");
+    this._onData = (chunk) => this._push(typeof chunk === "string" ? chunk : this._decoder.write(chunk));
+    this._onEnd = () => {
+      this._push(this._decoder.end());
+      if (this._buffer.length > 0) this._line(this._buffer);
+      this._buffer = "";
+      this.close();
+    };
+    if (this.input) {
+      this.input.on("data", this._onData);
+      this.input.on("end", this._onEnd);
+      this.input.resume?.();
+    }
+    if (options.signal) {
+      if (options.signal.aborted) queueMicrotask(() => this.close());
+      else options.signal.addEventListener("abort", () => this.close(), { once: true });
+    }
+  }
+  _push(text) {
+    this._buffer += text;
+    const lines = this._buffer.split(/\r\n|\n|\r(?!$)/);
+    this._buffer = lines.pop();
+    for (const line of lines) this._line(line);
+  }
+  _line(line) {
+    const question = this._questions.shift();
+    if (question) question(line);
+    else this.emit("line", line);
+  }
+  getPrompt() {
+    return this._prompt;
+  }
+  setPrompt(prompt) {
+    this._prompt = String(prompt);
+  }
+  prompt() {
+    if (this.closed) throw errClosed();
+    this.output?.write?.(this._prompt);
+  }
+  question(query, options, cb) {
+    cb = typeof options === "function" ? options : cb;
+    if (this.closed) throw errClosed();
+    this.output?.write?.(String(query));
+    this._questions.push((answer) => cb?.(answer));
+  }
+  write(data) {
+    if (this.closed) throw errClosed();
+    if (typeof data === "string") this._push(data);
+  }
+  pause() {
+    if (this.paused) return this;
+    this.paused = true;
+    this.input?.pause?.();
+    this.emit("pause");
+    return this;
+  }
+  resume() {
+    if (!this.paused) return this;
+    this.paused = false;
+    this.input?.resume?.();
+    this.emit("resume");
+    return this;
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.input?.removeListener?.("data", this._onData);
+    this.input?.removeListener?.("end", this._onEnd);
+    this.emit("close");
+  }
+  getCursorPos() {
+    return { rows: 0, cols: this.cursor };
+  }
+  // Lines as they arrive, until the interface closes. Lines read before iteration starts are kept.
+  [Symbol.asyncIterator]() {
+    const queue = [];
+    let wake = null;
+    let done = this.closed;
+    this.on("line", (line) => {
+      queue.push(line);
+      wake?.();
+    });
+    this.once("close", () => {
+      done = true;
+      wake?.();
+    });
+    const rl = this;
+    return (async function* () {
+      try {
+        while (true) {
+          if (queue.length > 0) yield queue.shift();
+          else if (done) return;
+          else await new Promise((resolve) => wake = resolve);
+          wake = null;
+        }
+      } finally {
+        rl.close();
+      }
+    })();
+  }
+  [Symbol.dispose]() {
+    this.close();
+  }
+};
+function errClosed() {
+  const err = new Error("readline was closed");
+  err.code = "ERR_USE_AFTER_CLOSE";
+  return err;
+}
+function createInterface(input, output2, completer, terminal2) {
+  return new Interface(input, output2, completer, terminal2);
+}
+var PromisesInterface = class extends Interface {
+  question(query, options = {}) {
+    return new Promise((resolve, reject) => {
+      if (options.signal?.aborted) {
+        reject(options.signal.reason);
+        return;
+      }
+      super.question(query, resolve);
+    });
+  }
+};
+var terminal = {
+  clearLine: (_stream, _dir, cb) => (cb?.(), true),
+  clearScreenDown: (_stream, cb) => (cb?.(), true),
+  cursorTo: (_stream, _x, _y, cb) => ((typeof _y === "function" ? _y : cb)?.(), true),
+  moveCursor: (_stream, _dx, _dy, cb) => (cb?.(), true),
+  emitKeypressEvents: () => {
+  }
+};
+var promises3 = {
+  Interface: PromisesInterface,
+  createInterface: (input, output2, completer, terminalOption) => new PromisesInterface(input, output2, completer, terminalOption),
+  Readline: class Readline {
+    constructor(stream) {
+      this.stream = stream;
+    }
+    clearLine() {
+      return this;
+    }
+    clearScreenDown() {
+      return this;
+    }
+    cursorTo() {
+      return this;
+    }
+    moveCursor() {
+      return this;
+    }
+    commit() {
+      return Promise.resolve();
+    }
+    rollback() {
+      return this;
+    }
+  }
+};
+var readline_default = { Interface, createInterface, promises: promises3, ...terminal };
+
+// src/index.js
 init_registry();
 init_stream();
 init_timers();
@@ -25286,16 +25488,6 @@ var v8 = {
   setFlagsFromString: () => {
   }
 };
-var readline = {
-  ...stub("readline", { functions: ["createInterface"], classes: ["Interface"] }),
-  clearLine: () => true,
-  clearScreenDown: () => true,
-  cursorTo: () => true,
-  moveCursor: () => true,
-  emitKeypressEvents: () => {
-  }
-};
-var sameAs = (name) => () => builtin(name);
 var MODULES = {
   assert: () => import_node_assert.default,
   "assert/strict": () => import_node_assert.default.strict,
@@ -25310,7 +25502,7 @@ var MODULES = {
   diagnostics_channel: () => diagnosticsChannel,
   dns,
   "dns/promises": () => builtin("dns").promises,
-  events: () => import_node_events5.default,
+  events: () => import_node_events6.default,
   fs: () => fs_default,
   "fs/promises": () => fs_default.promises,
   http,
@@ -25335,13 +25527,13 @@ var MODULES = {
   process: () => process_default,
   punycode: () => import_node_punycode.default,
   querystring: () => import_node_querystring.default,
-  readline: () => readline,
-  "readline/promises": sameAs("readline"),
+  readline: () => readline_default,
+  "readline/promises": () => readline_default.promises,
   stream: () => stream_default,
   "stream/promises": () => stream_default.promises,
   // The WHATWG streams are the engine's (deno_web's), as Node's are its globals.
   "stream/web": () => streamWeb(),
-  string_decoder: () => ({ StringDecoder: import_node_string_decoder.StringDecoder }),
+  string_decoder: () => ({ StringDecoder: import_node_string_decoder2.StringDecoder }),
   timers: () => timers_default,
   "timers/promises": () => timers_default.promises,
   tls: () => stub("tls", {

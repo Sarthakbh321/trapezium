@@ -430,6 +430,9 @@ fn vendored_builtins_behave_like_node() {
                     qs.stringify({ a: 1, b: ["x", "y"] }),
                     url.parse("https://h.example/p?q=1").pathname,
                     url.fileURLToPath("file:///workspace/a%20b.txt"),
+                    (({ hostname, port, path, auth }) => [hostname, port, path, auth])(
+                        url.urlToHttpOptions(new URL("http://u:p%40@[::1]:8080/a?b=1")),
+                    ),
                 ];
             })()"#
                 .into(),
@@ -456,7 +459,8 @@ fn vendored_builtins_behave_like_node() {
             "€",
             "a=1&b=x&b=y",
             "/p",
-            "/workspace/a b.txt"
+            "/workspace/a b.txt",
+            ["::1", 8080, "/a?b=1", "u:p@"]
         ])
     );
 }

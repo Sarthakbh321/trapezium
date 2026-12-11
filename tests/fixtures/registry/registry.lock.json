@@ -10,10 +10,34 @@
     },
     {
       "ecosystem": "npm",
+      "file": "native-darwin-arm64-1.0.0.tgz",
+      "integrity": "sha512-oFK+T+VQOBMXa/d6Pwg7bV4+ClHN0pRnA3WRQNK4OEwlzsAPv0NE8FcBv7R0xmf9yjlwZdDFYdW3L76E2+khCw==",
+      "name": "@fixture/native-darwin-arm64",
+      "sha256": "dac1e39898bd1212bbd4ddb3e9f0022e3a18ae390b31e943b877ef466fc27639",
+      "version": "1.0.0"
+    },
+    {
+      "ecosystem": "npm",
+      "file": "native-linux-x64-1.0.0.tgz",
+      "integrity": "sha512-3eKDpTvr3HxPbfgelt/YPUuxA01jM+Ek8T8IfrC6FRe31dsPLPnIK11UGH/PGMAM7gQvrRNXZpZRSZ1nIvT5qg==",
+      "name": "@fixture/native-linux-x64",
+      "sha256": "486c55139cf573f673f07bc3698503d7152ff3e55a76ff9f0895f114b378b7c6",
+      "version": "1.0.0"
+    },
+    {
+      "ecosystem": "npm",
       "file": "fixture-cli-1.0.0.tgz",
       "integrity": "sha512-zxoIlkZkl3p6hmsFY420ZrNpSMtDgcK/zWm6Nj4eiIlXUQUMhTXYM/b9+QH7uZuIhvsxaxmwkLdanv01g7mOqg==",
       "name": "fixture-cli",
       "sha256": "e2569ca3d38e570b3e27200215143689aeca5e7d64cf41a5ea6e0639ab6b5fda",
+      "version": "1.0.0"
+    },
+    {
+      "ecosystem": "npm",
+      "file": "fixture-native-cli-1.0.0.tgz",
+      "integrity": "sha512-63gd3op+UHzqvpsrgK2gv4CKvoGeCOd7Vev61WbPn1oP9RPf1liR9JveaYneQoqWe9qWAPGUlxLxorUWV4sseg==",
+      "name": "fixture-native-cli",
+      "sha256": "e5437cda3de7c487c39975cde91bcad991107d7f815a3fca14c0f73804cfaa5f",
       "version": "1.0.0"
     },
     {

@@ -387,3 +387,26 @@ fn npm_writes_package_commands_to_node_modules_bin() {
     assert_eq!(names, ["fcli", "fixture-cli"]);
     assert!(!vfs.exists("/w/node_modules/escape"));
 }
+
+#[test]
+fn npm_installs_the_optional_dependencies_that_fit_the_platform() {
+    let registry = FixtureRegistry::start().unwrap();
+    let mut vfs = Vfs::new();
+    let installed = npm::install(
+        &mut vfs,
+        &HttpFetch::new(),
+        &registry.npm_url(),
+        "/workspace",
+        &["fixture-native-cli"],
+    )
+    .unwrap();
+    let names: Vec<&str> = installed.iter().map(|p| p.name.as_str()).collect();
+    // Linux x64's binary package comes; macOS arm64's and the unpublished one are left out.
+    assert_eq!(names, ["@fixture/native-linux-x64", "fixture-native-cli"]);
+    assert_eq!(
+        &vfs.read("/workspace/node_modules/@fixture/native-linux-x64/bin/tool")
+            .unwrap()[..4],
+        b"\x7fELF"
+    );
+    assert!(!vfs.exists("/workspace/node_modules/@fixture/native-darwin-arm64"));
+}

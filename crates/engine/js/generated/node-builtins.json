@@ -670,16 +670,13 @@
     "createInterface",
     "cursorTo",
     "emitKeypressEvents",
-    "moveCursor"
+    "moveCursor",
+    "promises"
   ],
   "readline/promises": [
     "Interface",
-    "clearLine",
-    "clearScreenDown",
-    "createInterface",
-    "cursorTo",
-    "emitKeypressEvents",
-    "moveCursor"
+    "Readline",
+    "createInterface"
   ],
   "stream": [
     "Duplex",
@@ -768,7 +765,8 @@
     "parse",
     "pathToFileURL",
     "resolve",
-    "resolveObject"
+    "resolveObject",
+    "urlToHttpOptions"
   ],
   "util": [
     "TextDecoder",

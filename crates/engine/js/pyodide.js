@@ -721,6 +721,22 @@ def _processes():
 
 _processes()
 
+# Pyodide has no threads: starting one fails with the documented error named in the message (as
+# worker_threads.Worker does in JavaScript), still a RuntimeError.
+def _deny_threads():
+    import threading
+    start = threading.Thread.start
+    def start_thread(self):
+        try:
+            return start(self)
+        except RuntimeError as e:
+            if "can't start new thread" not in str(e):
+                raise
+            raise RuntimeError("can't start new thread: threads aren't available in the sandbox (process_spawn_denied)") from None
+    threading.Thread.start = start_thread
+
+_deny_threads()
+
 def run_command(request):
     """\`python ...\` from the shell: request is JSON {argv, stdin, cwd, env}. Returns the exit code."""
     import builtins, io, json, os, runpy

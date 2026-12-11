@@ -2,8 +2,11 @@
 //!
 //! The layout is npm's hoisted one: a package goes to the top-level `node_modules` unless a
 //! different version is already visible from where it's needed, in which case it's nested under
-//! the package that needs it. Install scripts are never run. `optionalDependencies` (mostly
-//! native binaries that can't run in the sandbox) and `peerDependencies` aren't installed.
+//! the package that needs it. Install scripts are never run. `optionalDependencies` are installed
+//! as npm installs them: those whose `os`, `cpu` and `libc` fit the sandbox (Linux, x64, glibc),
+//! skipped when they don't fit or can't be resolved. Most are native binaries, which then fail
+//! with the sandbox's own error when run rather than "package not found". `peerDependencies`
+//! aren't installed.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::Read;
@@ -34,7 +37,36 @@ struct Packument {
 struct Manifest {
     #[serde(default)]
     dependencies: BTreeMap<String, String>,
+    #[serde(default, rename = "optionalDependencies")]
+    optional_dependencies: BTreeMap<String, String>,
+    #[serde(default)]
+    os: Vec<String>,
+    #[serde(default)]
+    cpu: Vec<String>,
+    #[serde(default)]
+    libc: Vec<String>,
     dist: Dist,
+}
+
+/// The platform guest code sees (`process.platform`, `process.arch`), which optional
+/// dependencies are matched against.
+const PLATFORM: (&str, &str, &str) = ("linux", "x64", "glibc");
+
+impl Manifest {
+    /// Whether the package fits the sandbox's platform: each of `os`, `cpu` and `libc` is empty,
+    /// names it, or excludes others only (`!darwin`).
+    fn fits_platform(&self) -> bool {
+        let (os, cpu, libc) = PLATFORM;
+        fits(&self.os, os) && fits(&self.cpu, cpu) && fits(&self.libc, libc)
+    }
+}
+
+fn fits(list: &[String], value: &str) -> bool {
+    if list.iter().any(|v| v.strip_prefix('!') == Some(value)) {
+        return false;
+    }
+    let allowed: Vec<&String> = list.iter().filter(|v| !v.starts_with('!')).collect();
+    allowed.is_empty() || allowed.iter().any(|v| *v == value)
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -218,14 +250,15 @@ pub fn install_detailed(
     };
     // Install directory -> (name, version, manifest).
     let mut placed: BTreeMap<String, (String, Version, Manifest)> = BTreeMap::new();
-    // (spec, directory of the package that needs it; `None` for a top-level request).
-    let mut queue: VecDeque<(Spec, Option<String>)> = specs
+    // (spec, directory of the package that needs it, whether it's optional; `None` for a
+    // top-level request).
+    let mut queue: VecDeque<(Spec, Option<String>, bool)> = specs
         .iter()
-        .map(|s| parse_spec(s).map(|spec| (spec, None)))
+        .map(|s| parse_spec(s).map(|spec| (spec, None, false)))
         .collect::<Result<_, _>>()?;
 
     let mut satisfied: Vec<Installed> = Vec::new();
-    while let Some((spec, needed_by)) = queue.pop_front() {
+    while let Some((spec, needed_by, optional)) = queue.pop_front() {
         let target = match &needed_by {
             // Top-level requests go to the top and win over anything there, unless what is
             // there already satisfies them.
@@ -279,15 +312,39 @@ pub fn install_detailed(
             }
             continue;
         }
-        let (version, manifest) = resolver.pick(&spec)?;
-        for (name, want) in &manifest.dependencies {
-            queue.push_back((
-                Spec {
-                    name: name.clone(),
-                    want: want.clone(),
-                },
-                Some(target.clone()),
-            ));
+        let (version, manifest) = match resolver.pick(&spec) {
+            Ok(picked) => picked,
+            // An optional dependency that can't be resolved (unpublished, no matching version, a
+            // spec we don't take) is left out, as npm leaves it out.
+            Err(
+                PkgError::NotFound(_)
+                | PkgError::Fetch { .. }
+                | PkgError::BadResponse { .. }
+                | PkgError::InvalidSpec { .. },
+            ) if optional => continue,
+            Err(e) => return Err(e),
+        };
+        if optional && !manifest.fits_platform() {
+            continue;
+        }
+        for (deps, optional) in [
+            (&manifest.dependencies, false),
+            (&manifest.optional_dependencies, true),
+        ] {
+            for (name, want) in deps {
+                // Listed in both: optional wins, as in npm.
+                if !optional && manifest.optional_dependencies.contains_key(name) {
+                    continue;
+                }
+                queue.push_back((
+                    Spec {
+                        name: name.clone(),
+                        want: want.clone(),
+                    },
+                    Some(target.clone()),
+                    optional,
+                ));
+            }
         }
         placed.insert(target, (spec.name, version, manifest));
     }
@@ -438,6 +495,17 @@ mod tests {
     fn shell_quotes_any_path() {
         assert_eq!(shell_quote("/w/a b/c.js"), "'/w/a b/c.js'");
         assert_eq!(shell_quote("/w/it's $x"), "'/w/it'\\''s $x'");
+    }
+
+    #[test]
+    fn platform_lists_match_as_npm_matches_them() {
+        let list = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert!(fits(&list(&[]), "linux"));
+        assert!(fits(&list(&["linux", "darwin"]), "linux"));
+        assert!(!fits(&list(&["darwin"]), "linux"));
+        assert!(fits(&list(&["!win32"]), "linux"));
+        assert!(!fits(&list(&["!linux"]), "linux"));
+        assert!(!fits(&list(&["linux", "!linux"]), "linux"));
     }
 
     #[test]

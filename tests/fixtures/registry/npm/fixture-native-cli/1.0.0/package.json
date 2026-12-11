@@ -1,0 +1,12 @@
+{
+  "name": "fixture-native-cli",
+  "version": "1.0.0",
+  "description": "Test fixture: a package whose binary comes in per-platform optional dependencies (as esbuild's does), one of them missing from the registry.",
+  "license": "Apache-2.0",
+  "main": "index.js",
+  "optionalDependencies": {
+    "@fixture/native-linux-x64": "1.0.0",
+    "@fixture/native-darwin-arm64": "1.0.0",
+    "fixture-not-published": "^1.0.0"
+  }
+}

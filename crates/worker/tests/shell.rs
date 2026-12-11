@@ -198,6 +198,7 @@ fn python_runs_in_the_sandbox_like_a_process() {
     // Python's own processes fail with the documented error rather than pretending to work.
     for code in [
         "from multiprocessing import Pool; Pool(2)",
+        "import threading; threading.Thread(target=print).start()",
         "from concurrent.futures import ProcessPoolExecutor; ProcessPoolExecutor()",
     ] {
         let r = sh(&mut sb, &format!("python -c \"{code}\""));
@@ -404,6 +405,19 @@ process.exitCode = 3;
          node --input-type=module -e \"import os from 'node:os'; console.log(typeof os.platform())\"",
     );
     assert_eq!(r.stdout, "b.txt 2\n[ 2, 4 ]\n7\nstring\n", "{}", r.stderr);
+
+    // readline over stdin: line events, async iteration, readline/promises' question.
+    let r = sh(
+        &mut sb,
+        "printf 'a\\nb\\r\\nc' | node -e \"const rl = require('readline').createInterface({ input: process.stdin }); const out = []; rl.on('line', (l) => out.push(l)); rl.on('close', () => console.log(out.join('|')))\"; \
+         printf 'x\\ny\\n' | node --input-type=module -e \"import { createInterface } from 'node:readline'; for await (const l of createInterface({ input: process.stdin })) console.log('got', l)\"; \
+         echo sandbox | node --input-type=module -e \"import * as rlp from 'node:readline/promises'; const rl = rlp.createInterface({ input: process.stdin, output: process.stdout }); console.log('hi', await rl.question('name? ')); rl.close()\"",
+    );
+    assert_eq!(
+        r.stdout, "a|b|c\ngot x\ngot y\nname? hi sandbox\n",
+        "{}",
+        r.stderr
+    );
 
     // Exit codes: process.exit (even from a timer), an uncaught error, a missing file.
     let r = sh(

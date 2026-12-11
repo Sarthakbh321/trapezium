@@ -2,11 +2,14 @@ description: Printing HTML to PDF with Puppeteer, which drives a headless Chrome
 tags: [javascript, npm, browser, pdf]
 packages:
   npm: [puppeteer-core]
+files:
+  # Stands in for an installed Chrome: a native executable's first bytes.
+  chrome/chrome: "\x7FELF\x02\x01\x01\0"
 steps:
   - js: |
       import puppeteer from "puppeteer-core";
 
-      const browser = await puppeteer.launch({ executablePath: "/usr/bin/chromium" });
+      const browser = await puppeteer.launch({ executablePath: "/workspace/chrome/chrome" });
       const page = await browser.newPage();
       await page.setContent("<h1>Report</h1>");
       await page.pdf({ path: "report.pdf" });

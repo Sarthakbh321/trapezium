@@ -1,0 +1,8 @@
+{
+  "name": "@fixture/native-darwin-arm64",
+  "version": "1.0.0",
+  "description": "Test fixture: a native binary for darwin arm64 only.",
+  "license": "Apache-2.0",
+  "os": ["darwin"],
+  "cpu": ["arm64"]
+}
