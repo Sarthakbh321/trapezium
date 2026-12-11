@@ -16,5 +16,4 @@ steps:
     stdout:
       contains: ["/a Shipping faster", "/b Postmortem"]
 # cheerio's entry point also pulls in undici (net, http) for fromURL.
-expect:
-  gap: [network, node-builtins]
+expect: supported

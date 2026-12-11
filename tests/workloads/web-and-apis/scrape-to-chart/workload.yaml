@@ -49,5 +49,4 @@ outputs:
     kind: csv
     columns: [name, category, price]
     rows: 5
-expect:
-  gap: [network, node-builtins]
+expect: supported
