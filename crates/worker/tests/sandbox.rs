@@ -705,3 +705,24 @@ fn pyodide_packages_installed_by_a_script_load_before_its_next_python() {
     assert_eq!(sb.install(&[], &["six".into()]).unwrap(), []);
     let _ = std::fs::remove_dir_all(core);
 }
+
+/// On Linux a worker dies with the thread that spawned it (`PR_SET_PDEATHSIG` follows the thread),
+/// so workers must not be spawned from a caller's short-lived thread: a sandbox created, or given
+/// a new worker after a timeout, on a thread that then exits keeps working.
+#[test]
+fn workers_outlive_the_threads_that_start_them() {
+    let mut sb = std::thread::spawn(|| {
+        let mut sb = sandbox(json!({ "limits": { "timeout_s": 1 } }));
+        // A timeout replaces the worker, still on this thread.
+        let err = sb.run(Language::Javascript, "for (;;) {}").unwrap_err();
+        assert_eq!(err.code, ErrorCode::Timeout);
+        sb
+    })
+    .join()
+    .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let out = sb
+        .run(Language::Javascript, "console.log('still here')")
+        .unwrap();
+    assert_eq!(out.stdout, "still here\n");
+}

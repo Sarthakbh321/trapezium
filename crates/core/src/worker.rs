@@ -9,7 +9,7 @@ use std::io::{BufReader, BufWriter};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -166,6 +166,43 @@ pub struct Worker {
     network: Network,
 }
 
+/// A spawn request for [`spawn_from_a_lasting_thread`]: the command, and where to send the child.
+type ChildRequest = (Command, mpsc::Sender<std::io::Result<Child>>);
+
+/// Spawn `command` from a thread that lives as long as the process. On Linux the worker asks to
+/// be killed when its parent dies (`PR_SET_PDEATHSIG`), and the kernel's "parent" is the thread
+/// that spawned it: spawned from a caller's short-lived thread (a Python thread per request, say),
+/// the worker would be killed as soon as that thread exits.
+fn spawn_from_a_lasting_thread(command: Command) -> std::io::Result<Child> {
+    static SPAWNER: OnceLock<Option<Mutex<mpsc::Sender<ChildRequest>>>> = OnceLock::new();
+    let spawner = SPAWNER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<ChildRequest>();
+        std::thread::Builder::new()
+            .name("trapezium-spawner".into())
+            .spawn(move || {
+                for (mut command, reply) in rx {
+                    let _ = reply.send(command.spawn());
+                }
+            })
+            .ok()
+            .map(|_| Mutex::new(tx))
+    });
+    let Some(spawner) = spawner else {
+        return Err(std::io::Error::other(
+            "couldn't start the worker spawner thread",
+        ));
+    };
+    let (reply, child) = mpsc::channel();
+    spawner
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .send((command, reply))
+        .map_err(|_| std::io::Error::other("the worker spawner thread is gone"))?;
+    child
+        .recv()
+        .map_err(|_| std::io::Error::other("the worker spawner thread is gone"))?
+}
+
 impl Worker {
     /// Start a worker and wait until it's ready.
     ///
@@ -189,10 +226,11 @@ impl Worker {
         if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
             command.env("LLVM_PROFILE_FILE", profile);
         }
-        let mut child = command.spawn().map_err(|source| WorkerError::Spawn {
-            program: options.program.display().to_string(),
-            source,
-        })?;
+        let mut child =
+            spawn_from_a_lasting_thread(command).map_err(|source| WorkerError::Spawn {
+                program: options.program.display().to_string(),
+                source,
+            })?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
             let _ = child.wait();
