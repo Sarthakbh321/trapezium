@@ -19,6 +19,58 @@ Both are **Fumadocs on React Router 8 + Vite**, fully prerendered to static file
 Routes per site: `/docs/*`, `/api/search` (static), `/llms.txt`, `/llms-full.txt`, `/llms.mdx/docs/*`
 (per-page markdown), `/sitemap.xml`, `/robots.txt`.
 
+## Landing page
+
+The user docs site also serves the landing page at `/` (`apps/docs/app/routes/home.tsx`), so the
+site stays one address and one deploy. Its code lives in `apps/docs/app/landing/`, imports nothing
+from the docs, and keeps every style under the `.landing` class. Both start in the light theme and
+share the visitor's choice of light or dark.
+
+| Folder | Holds |
+|---|---|
+| `landing-page.tsx` | The page: its sections in order |
+| `sections/` | One file per section, with that section's words |
+| `components/` | Pieces used by more than one section, and the page's nav and footer |
+| `illustrations/` | The drawings. `agent`, `limb` and `trapezium` are the parts they are built from |
+| `hooks/` | `use-seen` (scrolled into view) and `use-copy` |
+| `styles/` | The same folders again, plus `theme.css` (colours, light and dark) and `base.css`. `index.css` sets the order |
+| `constants.ts` | The repo URL and the package name |
+| `faq.ts` | The questions and answers, also used in the structured data and `llms.txt` |
+| `meta.ts` | The page's title, description and structured data |
+
+- **A section's responsive rules stay in its own file.** A rule shared by several sections would load
+  before some of them and lose to their desktop rules.
+- **Illustrations** are SVG components animated with CSS. All motion is
+  off under `prefers-reduced-motion`. The attack carousel also waits while it is hovered or focused.
+- **The tiled background** (`components/tiles.tsx`) is a static SVG pattern. Sections without it
+  have a faint CSS dot grid.
+- **Before this page goes live:** it assumes the packages are published as `trapezium-sandbox`.
+- **The attack carousel** (`sections/attacks.tsx`) quotes the sandbox's real replies, recorded by hand: when one
+  of those error messages changes, run the attack again and update it.
+- **The comparison** (`sections/compare.tsx`) states what Docker and hosted sandboxes do better. Keep it fair, and
+  check it when the product or the alternatives change.
+- **The use cases and limits** (`sections/uses.tsx`) come from the workload corpus. Update them when a workload
+  changes between `supported` and `gap`.
+
+## Search engines and AI assistants
+
+The public site is `https://trapezium.dev`, with the docs at `/docs`. `docs.trapezium.dev` should
+redirect there: one domain collects all the links, and there is one sitemap. `VITE_SITE_URL` overrides
+the address for another deployment.
+
+- **Every page** gets its title, description, canonical URL, share card and structured data from
+  `pageMeta` / `docsMeta` in `packages/docs-kit/src/meta.ts`. A docs page only needs `title` and
+  `description` in its header. Write the description as a full sentence that names Trapezium, under
+  about 155 characters.
+- **Structured data states only what the page shows.** No ratings, reviews or numbers we can't prove.
+- **`llms.txt`** opens with a summary, the install commands and the questions and answers
+  (`apps/docs/app/lib/llms.ts`), then links to the Markdown version of each page. `llms-full.txt` has
+  every page in full.
+- **`robots.txt`** allows every crawler, AI training included: being known is the point for an
+  open-source project.
+- **`public/og.png`** (1200×630) is the share image. It shows the hero's headline and drawing, so redo
+  it when they change.
+
 ## Library-specific additions
 
 | Addition | How |

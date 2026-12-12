@@ -4,7 +4,7 @@ import { createElement } from "react";
 export interface DocsSite {
   /** Shown in the nav and in page titles. */
   name: string;
-  /** Canonical origin, e.g. https://docs.example.com — used for sitemap and canonical URLs. */
+  /** Canonical origin, e.g. https://example.com. Used for sitemap and canonical URLs. */
   url: string;
   /** Where docs pages live, e.g. "/docs". */
   docsRoute: string;
@@ -14,6 +14,8 @@ export interface DocsSite {
   indexable: boolean;
   /** Repo path of the content dir, for "edit on GitHub" links. */
   contentPath: string;
+  /** The picture in link previews, under `public/`. */
+  image?: { path: string; width: number; height: number; alt: string };
   layout: () => BaseLayoutProps;
 }
 
@@ -42,7 +44,8 @@ export function defineDocsSite(
               "inline-flex items-center gap-2 font-bold [font-family:var(--trapezium-display)]",
           },
           createElement(Logo),
-          site.name,
+          // The wordmark is lowercase, like the logo; the name in prose and titles is not.
+          createElement("span", { className: "lowercase" }, site.name),
         ),
       },
       ...(site.links ? { links: site.links } : {}),

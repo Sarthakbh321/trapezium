@@ -12,5 +12,5 @@ export const docs = defineDocs({
 });
 
 export const source = loader({ source: docs.toFumadocsSource(), baseUrl: site.docsRoute });
-export const llmsHandlers = createLlmsHandlers(source);
+export const llmsHandlers = createLlmsHandlers(source, site);
 export const seo = createSitemap(site, source);

@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./mdx": "./src/mdx.tsx",
     "./search": "./src/search.tsx",
+    "./sidebar-footer": "./src/sidebar-footer.tsx",
     "./theme.css": "./src/theme.css"
   },
   "scripts": {
