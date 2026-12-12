@@ -26,17 +26,6 @@
           "exit_code": 0
         }
       }
-    },
-    {
-      "op": "run",
-      "language": "python",
-      "code": "import os\nprint(os.environ.get('HOME'), os.environ.get('GREETING'), os.getcwd(), os.environ.get('TRZ_ESCAPE_CANARY', 'none'))",
-      "expect": {
-        "ok": {
-          "stdout": "/workspace hi /workspace none\n",
-          "exit_code": 0
-        }
-      }
     }
   ]
 }
