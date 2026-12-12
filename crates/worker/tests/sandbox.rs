@@ -178,6 +178,13 @@ fn a_run_past_the_time_limit_is_stopped_and_files_survive() {
     sb.fs_write("kept.txt", b"still here".to_vec()).unwrap();
     let err = sb.run(Language::Javascript, "for (;;) {}").unwrap_err();
     assert_eq!(err.code, ErrorCode::Timeout);
+    // A command the shell can't interrupt is killed a little later, but reported at its limit.
+    let err = sb.shell("node -e 'for (;;) {}'").unwrap_err();
+    assert_eq!(err.code, ErrorCode::Timeout);
+    assert!(
+        err.message.contains("longer than 1s (limits.timeout_s)"),
+        "{err}"
+    );
     // A fresh worker over the same files.
     let out = sb
         .run(
@@ -289,13 +296,13 @@ fn disabled_runtimes_and_unsupported_options_are_errors() {
     assert_eq!(err.code, ErrorCode::RuntimeDisabled);
 
     let err = Sandbox::new(
-        options(json!({ "runtimes": { "python": { "preload": ["numpy"] } } })),
+        options(json!({ "packages": { "cache": "disk" } })),
         runtime(None),
     )
     .unwrap_err();
     assert_eq!(
         (err.code, err.path.as_str()),
-        (ErrorCode::UnsupportedOption, "runtimes.python.preload")
+        (ErrorCode::UnsupportedOption, "packages.cache")
     );
 }
 
@@ -466,10 +473,7 @@ fn a_handle_finds_the_runtime_in_its_package_and_runs_every_operation() {
         call("fs.exists", json!({ "path": "x" }), b"")["error"]["code"],
         "closed"
     );
-    let bad = handle.open(
-        r#"{"runtimes": {"python": {"preload": ["numpy"]}}}"#,
-        package.to_str(),
-    );
+    let bad = handle.open(r#"{"pool": {"size": 1}}"#, package.to_str());
     assert!(bad.contains("unsupported_option"), "{bad}");
 
     let mut options = json!({ "deterministic": true, "packages": { "install": false } });
@@ -566,6 +570,68 @@ fn core_only_pyodide(from: &std::path::Path, name: &str) -> PathBuf {
         std::fs::copy(from.join(file), dir.join(file)).unwrap();
     }
     dir
+}
+
+/// No registry answers.
+struct Offline;
+
+impl trapezium_pkg::Fetch for Offline {
+    fn get(&self, url: &str, _: &str) -> Result<Vec<u8>, trapezium_pkg::PkgError> {
+        Err(trapezium_pkg::PkgError::Fetch {
+            url: url.to_owned(),
+            message: "offline".to_owned(),
+        })
+    }
+}
+
+/// `runtimes.python.preload`: installed at creation (even where the guest can't install), and with
+/// `load = "eager"` loaded too.
+#[test]
+fn preloads_packages_when_the_sandbox_is_created() {
+    let Some(full) = pyodide_dir() else { return };
+    if !full
+        .join("numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl")
+        .exists()
+    {
+        eprintln!("skipped: run `pnpm pyodide:fetch pandas`");
+        return;
+    }
+    let core = core_only_pyodide(&full, "pyodide-preload");
+    let create = |python: serde_json::Value| {
+        let config = options(json!({
+            "runtimes": { "python": python },
+            "packages": { "install": false, "registries": { "pyodide": PYODIDE_INDEX } },
+        }));
+        Sandbox::with_fetch(
+            config,
+            runtime(Some(core.clone())),
+            Arc::new(DirIndex(full.clone())),
+        )
+        .unwrap()
+    };
+    let code = "import numpy as np\nprint(np.arange(4).sum())";
+    for load in ["lazy", "eager"] {
+        let mut sb = create(json!({ "load": load, "preload": ["NumPy"] }));
+        let out = sb.run(Language::Python, code).unwrap();
+        assert_eq!(out.stdout, "6\n", "{load}: {}", out.stderr);
+        // Scripts see it too, and the guest still can't install anything itself.
+        sb.fs_write("sum.py", code.as_bytes().to_vec()).unwrap();
+        assert_eq!(sb.shell("python sum.py").unwrap().stdout, "6\n");
+        let err = sb.install(&[], &["six".into()]).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InstallDisabled);
+    }
+    // A package that can't be installed fails the creation, and says which option is at fault.
+    let config = options(json!({ "runtimes": { "python": { "preload": ["not-in-pyodide"] } } }));
+    let err = Sandbox::with_fetch(config, runtime(Some(core)), Arc::new(Offline)).unwrap_err();
+    assert_eq!(
+        (err.code, err.path.as_str()),
+        (ErrorCode::InstallFailed, "runtimes.python.preload"),
+        "{err}"
+    );
+    // So does a missing Python.
+    let config = options(json!({ "preset": "datascience" }));
+    let err = Sandbox::new(config, runtime(None)).unwrap_err();
+    assert_eq!(err.code, ErrorCode::RuntimeNotFound);
 }
 
 #[test]

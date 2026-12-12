@@ -107,7 +107,8 @@ class JavaScriptRuntimeOptions(TypedDict, total=False):
 class Limits(TypedDict):
     """Resource limits."""
 
-    #: Maximum executions running at once in one sandbox.
+    #: Maximum executions running at once in one sandbox. Only `1` is supported so far: calls on one
+    #: sandbox wait for each other. Use a sandbox each to run code in parallel.
     max_concurrent_execs: int
     #: Memory limit per sandbox, in MiB: everything the worker process uses (JavaScript heap,
     #: Python's WebAssembly memory, buffers). A run that goes over is stopped with
@@ -122,7 +123,8 @@ class Limits(TypedDict):
 class LimitsOptions(TypedDict, total=False):
     """Resource limits. Options: any subset of the keys."""
 
-    #: Maximum executions running at once in one sandbox.
+    #: Maximum executions running at once in one sandbox. Only `1` is supported so far: calls on one
+    #: sandbox wait for each other. Use a sandbox each to run code in parallel.
     max_concurrent_execs: int
     #: Memory limit per sandbox, in MiB: everything the worker process uses (JavaScript heap,
     #: Python's WebAssembly memory, buffers). A run that goes over is stopped with
@@ -186,7 +188,7 @@ class NetworkOptions(TypedDict, total=False):
 class Packages(TypedDict):
     """Package installation."""
 
-    #: Where downloaded packages are cached.
+    #: Where downloaded packages are cached. Only `auto` and `memory` work so far.
     cache: CacheMode
     #: Cache directory when `cache` is `disk`. `null` picks the user cache directory.
     cache_dir: str | None
@@ -201,7 +203,7 @@ class Packages(TypedDict):
 class PackagesOptions(TypedDict, total=False):
     """Package installation. Options: any subset of the keys."""
 
-    #: Where downloaded packages are cached.
+    #: Where downloaded packages are cached. Only `auto` and `memory` work so far.
     cache: CacheMode
     #: Cache directory when `cache` is `disk`. `null` picks the user cache directory.
     cache_dir: str | None
@@ -216,14 +218,14 @@ class PackagesOptions(TypedDict, total=False):
 class Pool(TypedDict):
     """Pre-warmed worker pool."""
 
-    #: Number of idle workers kept ready, process-wide. `0` disables pre-warming.
+    #: Number of idle workers kept ready, process-wide. Only `0` (none) is supported so far.
     size: int
 
 
 class PoolOptions(TypedDict, total=False):
     """Pre-warmed worker pool. Options: any subset of the keys."""
 
-    #: Number of idle workers kept ready, process-wide. `0` disables pre-warming.
+    #: Number of idle workers kept ready, process-wide. Only `0` (none) is supported so far.
     size: int
 
 
@@ -234,7 +236,9 @@ class PythonRuntime(TypedDict):
     enabled: bool
     #: When the interpreter starts.
     load: LoadMode
-    #: Packages imported into the startup snapshot, e.g. `["numpy", "pandas"]`.
+    #: Python packages installed when the sandbox is created, e.g. `["numpy", "pandas"]`. They're
+    #: your choice, not the guest's, so they install even when `packages.install` is off. With
+    #: `load = "eager"` they're also loaded into the interpreter.
     preload: list[str]
 
 
@@ -245,7 +249,9 @@ class PythonRuntimeOptions(TypedDict, total=False):
     enabled: bool
     #: When the interpreter starts.
     load: LoadMode
-    #: Packages imported into the startup snapshot, e.g. `["numpy", "pandas"]`.
+    #: Python packages installed when the sandbox is created, e.g. `["numpy", "pandas"]`. They're
+    #: your choice, not the guest's, so they install even when `packages.install` is off. With
+    #: `load = "eager"` they're also loaded into the interpreter.
     preload: list[str]
 
 

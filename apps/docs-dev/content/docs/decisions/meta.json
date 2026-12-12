@@ -30,6 +30,7 @@
     "0026-package-downloads-avoid-special-addresses",
     "0027-guest-source-is-parsed-in-the-worker",
     "0028-installs-stay-within-the-sandbox-quota",
-    "0029-compressed-memory-counts"
+    "0029-compressed-memory-counts",
+    "0030-options-do-what-they-say"
   ]
 }

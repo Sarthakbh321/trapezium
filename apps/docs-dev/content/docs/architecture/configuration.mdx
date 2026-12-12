@@ -39,6 +39,7 @@ explicit args > env file > preset > defaults.
 | Area | Key | Default | Why |
 |---|---|---|---|
 | Runtimes | `runtimes` | `["python", "javascript"]`, Python loaded lazily on first use | Both work out of the box. Lazy loading keeps JS-only users fast |
+| | `runtimes.python.preload` | none | Python packages installed at creation, even with `packages.install` off ([ADR 0030](/docs/decisions/0030-options-do-what-they-say)) |
 | Filesystem | `fs.backend` | `memory` | Nothing touches the host |
 | | `fs.max_bytes` / `fs.max_files` | 1 GiB / 200k | Room for pandas and node_modules, while preventing memory DoS |
 | | `fs.cwd` | `/workspace` | A predictable place for agents to work |
@@ -47,17 +48,17 @@ explicit args > env file > preset > defaults.
 | Packages | `packages.install` | `on` via the host installer | R3 "just works": `pip/npm install` succeed |
 | | `packages.registries` | npmjs, PyPI, Pyodide index | Official sources only. Override for mirrors and private registries |
 | | `packages.scripts` | `never` (not configurable to `always` without `unsafe_`) | Install scripts are the #1 npm and PyPI attack vector |
-| | `packages.cache` | user cache dir → `$TMPDIR` → memory (auto) | Works on read-only filesystems like Lambda |
+| | `packages.cache` | `auto`: the best available, for now memory | Works on read-only filesystems like Lambda. `disk` isn't supported yet |
 | Limits | `limits.timeout_s` | 60 per exec | Long enough for real work, short enough to stop runaways |
 | | `limits.memory_mb` | 1024 per sandbox | Fits pandas workloads (about 512 MiB) and a typical container. The whole worker process counts ([ADR 0016](/docs/decisions/0016-memory-limit)) |
 | | `limits.output_bytes` | 1 MiB per stream (truncated with marker) | Protects agent context windows and host memory |
-| | `limits.max_concurrent_execs` | 4 | Pipelines work. Fork-bomb-style abuse doesn't |
+| | `limits.max_concurrent_execs` | 1 | Calls on one sandbox wait for each other. More isn't supported yet |
 | Isolation | `isolation.mode` | `auto` = worker process + strongest OS lockdown | R4 + R6 together |
 | | `isolation.minimum` | `locked` (fail if OS lockdown is unavailable) | Fail closed. Override with `"process"` or `"in-process"` explicitly |
 | | `isolation.backend` | `engine` (V8 + Pyodide) | `native` (namespaces) is opt-in |
 | Env | `env` | `PATH`, `HOME=/workspace`, `LANG=C.UTF-8`, `TZ=UTC` | No host env leaks |
 | Determinism | `deterministic` | `false` | When `true`: fixed clock, seeded `Math.random` / `random` / `crypto` (test-only), stable ordering. Used by our tests and by evals |
-| Pool | `pool.size` | 1 pre-warmed worker (process-wide) | Fast first sandbox without wasting memory |
+| Pool | `pool.size` | 0 | No pre-warmed workers. The pool is [phase 4b](/docs/roadmap) work, and more isn't supported yet |
 | Observability | `hooks` / `audit` | off / in-memory event list | Opt into callbacks or OpenTelemetry spans |
 
 ## Presets
@@ -67,7 +68,7 @@ explicit args > env file > preset > defaults.
 | `default` | — |
 | `offline` | `packages.install = off`. Only bundled or preloaded packages are available |
 | `strict` | Offline, 256 MB memory, 15 s timeout |
-| `datascience` | Preloads numpy, pandas, matplotlib from a package snapshot. 2 GiB memory |
+| `datascience` | Python starts at creation with numpy, pandas and matplotlib installed and loaded. 2 GiB memory |
 | `dev_agent` | Allowlisted network for GitHub and the registries. 300 s timeout. Larger VFS |
 
 ## Power-user extension points

@@ -212,27 +212,29 @@ sb = Sandbox(
 
 <br />
 
-| Option                | Default            | What it does                                                                       |
-| --------------------- | ------------------ | ---------------------------------------------------------------------------------- |
-| `network.mode`        | `"off"`            | `"allowlist"` permits the hosts in `network.allow`; `"on"` permits any public host |
-| `network.allow`       | `[]`               | `host:port` entries. `*.example.com:443` matches subdomains                        |
-| `limits.timeout_s`    | `60`               | Time limit for each run                                                            |
-| `limits.memory_mb`    | `1024`             | Memory limit for the worker. Files count separately                                |
-| `limits.output_bytes` | 1 MiB              | Output kept per stream. The rest is cut, with a marker                             |
-| `fs.max_bytes`        | 1 GiB              | Total size of the sandbox's files, which are held in memory                        |
-| `packages.install`    | `true`             | Whether `pip install` and `npm install` work                                       |
-| `packages.registries` | npm, PyPI, Pyodide | Where packages come from                                                           |
-| `env`                 | `{}`               | Extra environment variables for guest code                                         |
-| `isolation.minimum`   | `"locked"`         | The weakest isolation to accept. `"process"` runs without the lockdown             |
+| Option                    | Default            | What it does                                                                       |
+| ------------------------- | ------------------ | ---------------------------------------------------------------------------------- |
+| `network.mode`            | `"off"`            | `"allowlist"` permits the hosts in `network.allow`; `"on"` permits any public host |
+| `network.allow`           | `[]`               | `host:port` entries. `*.example.com:443` matches subdomains                        |
+| `limits.timeout_s`        | `60`               | Time limit for each run                                                            |
+| `limits.memory_mb`        | `1024`             | Memory limit for the worker. Files count separately                                |
+| `limits.output_bytes`     | 1 MiB              | Output kept per stream. The rest is cut, with a marker                             |
+| `fs.max_bytes`            | 1 GiB              | Total size of the sandbox's files, which are held in memory                        |
+| `packages.install`        | `true`             | Whether `pip install` and `npm install` work                                       |
+| `runtimes.python.preload` | `[]`               | Python packages installed when the sandbox is created                              |
+| `packages.registries`     | npm, PyPI, Pyodide | Where packages come from                                                           |
+| `env`                     | `{}`               | Extra environment variables for guest code                                         |
+| `isolation.minimum`       | `"locked"`         | The weakest isolation to accept. `"process"` runs without the lockdown             |
 
 **Presets** set several options at once, for example `Sandbox(preset="strict")`:
 
 - `offline`: no package installs
 - `strict`: no package installs, 256 MB of memory, 15 seconds per run
+- `datascience`: Python ready with numpy, pandas and matplotlib, 2 GiB of memory
 - `dev_agent`: network access to GitHub, npm and PyPI, 5 minutes per run, 4 GiB of files
 
-**Not implemented yet:** `fs.mounts`, `runtimes.python.preload` and the `datascience` preset raise an
-error. `pool`, `limits.max_concurrent_execs` and the package cache options have no effect.
+**Not implemented yet:** `fs.mounts`, `pool.size`, `limits.max_concurrent_execs` above 1 and
+`packages.cache = "disk"` raise an `unsupported_option` error.
 
 </details>
 

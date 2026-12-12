@@ -19,7 +19,7 @@
     "mode": "auto"
   },
   "limits": {
-    "max_concurrent_execs": 4,
+    "max_concurrent_execs": 1,
     "memory_mb": 1024,
     "output_bytes": 1048576,
     "timeout_s": 60
@@ -41,7 +41,7 @@
     "scripts": "never"
   },
   "pool": {
-    "size": 1
+    "size": 0
   },
   "runtimes": {
     "javascript": {

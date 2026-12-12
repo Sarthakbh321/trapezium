@@ -1,0 +1,38 @@
+---
+title: "0030: Preloaded packages install at creation, and options without an implementation are refused"
+description: runtimes.python.preload installs packages when the sandbox is created. pool.size, limits.max_concurrent_execs above 1 and packages.cache = "disk" fail, and the defaults describe what really happens.
+---
+
+**Status:** Accepted · 2026-12-12 · Extends [0011](/docs/decisions/0011-public-sandbox-api)
+
+## Context
+ADR 0011 says valid options that aren't implemented must fail with `unsupported_option`. Three
+didn't: `pool.size`, `limits.max_concurrent_execs` and `packages.cache` were accepted and did nothing,
+and their defaults (one warm worker, four executions at once, a cache on disk) described features that
+don't exist. `runtimes.python.preload` was refused, and so was the `datascience` preset built on it.
+
+## Decision
+- **`preload` installs when the sandbox is created**, through the same host-side installer as
+  `install` ([ADR 0012](/docs/decisions/0012-pyodide-packages)). With `load = "eager"` the packages
+  are also loaded into the interpreter before creation returns. If one can't be installed, creation
+  fails with the installer's error code and the path `runtimes.python.preload`.
+- **`packages.install = false` doesn't apply to `preload`.** That option decides what guest code may
+  install. The preload list comes from whoever configures the sandbox, so `offline` sandboxes can
+  have exactly the packages they were given.
+- **Options without an implementation are refused:** `pool.size` above 0,
+  `limits.max_concurrent_execs` above 1 and `packages.cache = "disk"`.
+- **The defaults are what happens today:** `pool.size = 0` and `limits.max_concurrent_execs = 1`.
+  `packages.cache = "auto"` means the best cache available, which is memory for now.
+
+A test resolves the defaults and every preset and checks that none of them is refused.
+
+## Alternatives
+- **Remove the options until they exist.** An unknown-key error says less than "isn't supported yet",
+  and the schema is also the plan for phase 4b.
+- **Import the packages too.** It would move more of the cost to creation, but a package's name often
+  isn't its module's name (`scikit-learn` is `sklearn`). Snapshots (phase 4b) are the real fix.
+
+## Consequences
+- Creating a `datascience` sandbox downloads the packages once per host process (8.7 s measured on an
+  arm64 Mac with a debug build, 2.2 s after that). The first `import pandas` still costs its usual time.
+- Raising `pool.size`'s default when the pool exists (phase 4b) won't break anyone.
