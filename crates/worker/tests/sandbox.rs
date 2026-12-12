@@ -207,6 +207,17 @@ fn memory_past_the_limit_stops_the_run_and_files_survive() {
             "{out:?}"
         ),
     }
+    // Every byte the same, so macOS compresses the pages almost as fast as they're written and
+    // they leave the resident set: they still count.
+    let compressible = "const keep = []; for (;;) keep.push(new Uint8Array(50_000_000).fill(1));";
+    let mut roomy = sandbox(json!({ "limits": { "memory_mb": 1024, "timeout_s": 60 } }));
+    match roomy.run(Language::Javascript, compressible) {
+        Err(err) => assert_eq!(err.code, ErrorCode::MemoryLimit, "{err}"),
+        Ok(out) => assert!(
+            out.exit_code != 0 && out.stderr.contains("RangeError"),
+            "{out:?}"
+        ),
+    }
     // A fresh worker over the same files, and ordinary work fits.
     let out = sb
         .run(

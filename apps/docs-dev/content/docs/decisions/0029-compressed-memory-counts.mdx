@@ -1,0 +1,43 @@
+---
+title: "0029: Memory the OS compressed or swapped out counts towards the limit"
+description: The host samples the worker's physical footprint on macOS, and resident plus swapped memory on Linux, instead of resident memory alone.
+---
+
+**Status:** Accepted · 2026-12-12 · Amends [0016](/docs/decisions/0016-memory-limit)
+
+## Context
+ADR 0016 enforces `limits.memory_mb` by sampling the worker's *resident* memory. Pages the operating
+system compresses or swaps out aren't resident. macOS compresses inactive pages long before it runs
+out of memory, and a buffer filled with one byte compresses to almost nothing.
+
+On macOS this script was never stopped by the limit, in 40 runs out of 40:
+
+```js
+const a = [];
+while (true) a.push(new Uint8Array(50_000_000).fill(1));
+```
+
+It grew for about 5 s until macOS killed the worker. The run was reported as `worker_failed`, and the
+host's memory and swap filled up meanwhile. On Linux with swap, memory moved out to swap was missed
+in the same way, up to the `RLIMIT_DATA` backstop.
+
+## Decision
+- **macOS:** sample the process's physical footprint (`ri_phys_footprint` from `proc_pid_rusage`),
+  which includes compressed and swapped pages. It's the number Activity Monitor shows and the one
+  macOS's own memory limits use. The `libproc` crate wraps the call, so the core keeps its ban on
+  unsafe code; it replaces `sysinfo`.
+- **Linux:** sample `VmRSS` plus `VmSwap` from `/proc/<pid>/status`.
+
+Everything else in ADR 0016 stays: the 5 ms interval, the V8 heap cap and `RLIMIT_DATA`.
+
+## Alternatives
+- **Calling `proc_pid_rusage` through `libc`.** One dependency fewer, but it needs an unsafe block in
+  the process that embeds us.
+- **Virtual size.** V8 reserves far more address space than it uses, as ADR 0016 says about
+  `RLIMIT_AS`.
+
+## Consequences
+- The script above is stopped with `memory_limit` after about 0.2 s. The escape suite's
+  `resources/memory-compressed` case covers it.
+- `libproc` generates its bindings when it's compiled, so building from source on macOS needs libclang,
+  which the Xcode command line tools include. Published packages are prebuilt.

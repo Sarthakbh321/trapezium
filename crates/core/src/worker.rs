@@ -686,8 +686,7 @@ enum Stopped {
     Memory,
 }
 
-/// Kills a worker whose request runs past its time limit or memory limit (resident memory, in
-/// bytes). Runs on its own thread for one request.
+/// Kills a worker whose request runs past its time limit or memory limit (in bytes). Runs on its own thread for one request.
 ///
 /// Time the worker marks as untimed ([`WorkerMsg::Untimed`]) extends the time limit, up to
 /// [`PYTHON_START_LIMIT`] for the whole request: a worker can't buy itself more than that.
@@ -704,7 +703,7 @@ impl Watchdog {
         let reason = Arc::clone(&stopped);
         let pid = child.lock().unwrap_or_else(PoisonError::into_inner).id();
         let thread = std::thread::spawn(move || {
-            let mut sampler = MemorySampler::new(pid);
+            let sampler = MemorySampler::new(pid);
             let start = Instant::now();
             let mut clock = UntimedClock::default();
             loop {
@@ -736,7 +735,7 @@ impl Watchdog {
                 {
                     Some(Stopped::Timeout(t))
                 } else if let Some(limit) = memory
-                    && sampler.resident().is_some_and(|used| used > limit)
+                    && sampler.used().is_some_and(|used| used > limit)
                 {
                     Some(Stopped::Memory)
                 } else {
@@ -822,48 +821,46 @@ impl UntimedClock {
     }
 }
 
-/// Reads a process's resident memory, in bytes (`None` if it can't be read, e.g. the process has
-/// exited, or on a platform where it isn't measured yet).
+/// Reads how much memory a process uses, in bytes (`None` if it can't be read, e.g. the process has
+/// exited, or on a platform where it isn't measured yet). Memory the OS compressed or swapped out
+/// counts: it's still the process's, and a guest could hide from the limit behind it.
 struct MemorySampler {
     pid: u32,
-    #[cfg(target_os = "macos")]
-    system: Option<sysinfo::System>,
 }
 
 impl MemorySampler {
     fn new(pid: u32) -> Self {
-        Self {
-            pid,
-            #[cfg(target_os = "macos")]
-            system: sysinfo::System::new().ok(),
-        }
+        Self { pid }
     }
 
+    /// Resident memory plus what is swapped out.
     #[cfg(target_os = "linux")]
-    fn resident(&mut self) -> Option<u64> {
+    fn used(&self) -> Option<u64> {
         let status = std::fs::read_to_string(format!("/proc/{}/status", self.pid)).ok()?;
-        let line = status.lines().find(|l| l.starts_with("VmRSS:"))?;
-        let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-        Some(kib * 1024)
+        let kib = |field: &str| -> Option<u64> {
+            let line = status.lines().find(|l| l.starts_with(field))?;
+            line.split_whitespace().nth(1)?.parse().ok()
+        };
+        // No `VmSwap` line on kernels without swap support.
+        let kib = kib("VmRSS:")?.saturating_add(kib("VmSwap:").unwrap_or(0));
+        Some(kib.saturating_mul(1024))
     }
 
+    /// The physical footprint (what Activity Monitor shows). Resident memory leaves out compressed
+    /// pages, and macOS compresses early.
     #[cfg(target_os = "macos")]
-    fn resident(&mut self) -> Option<u64> {
-        use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate};
-        let pid = Pid::from_u32(self.pid);
-        let system = self.system.as_mut()?;
-        system.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&[pid]),
-            true,
-            ProcessRefreshKind::nothing().with_memory(),
-        );
-        system.process(pid).map(sysinfo::Process::memory)
+    fn used(&self) -> Option<u64> {
+        use libproc::pid_rusage::{RUsageInfoV2, pidrusage};
+        let pid = i32::try_from(self.pid).ok()?;
+        pidrusage::<RUsageInfoV2>(pid)
+            .ok()
+            .map(|usage| usage.ri_phys_footprint)
     }
 
     /// Not measured here yet (Windows: a job object's memory limit, phase 4). The worker's heap
     /// cap still applies.
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    fn resident(&mut self) -> Option<u64> {
+    fn used(&self) -> Option<u64> {
         let _ = self.pid;
         None
     }
