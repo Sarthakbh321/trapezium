@@ -6,6 +6,7 @@
       "**",
       "!**/.react-router",
       "!**/.source",
+      "!tests/workloads/packages.lock.json",
       "!schema",
       "!**/generated",
       "!target",

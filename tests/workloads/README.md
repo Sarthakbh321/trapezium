@@ -56,18 +56,39 @@ checked by reading them back (page counts, cell values, extracted text), never b
 
 ```sh
 pnpm pyodide:fetch && pnpm build:native   # once: the worker and Python runtime
+pnpm workloads:fetch                      # once per lock change: download the pinned packages
 pnpm workloads:run                        # the supported workloads; fails if one doesn't pass
-pnpm workloads:run --all                  # also gaps and unsupported ones (never fail the run)
 pnpm workloads:run xlsx pdf --verbose     # ids containing "xlsx" or "pdf", with step output
+pnpm workloads:run --live                 # with packages from npm, PyPI and Pyodide as they are today
+pnpm workloads:run --live --all           # also gaps and unsupported ones (never fail the run)
 ```
 
 The runner (`scripts/run-workloads.py`) gives each workload a fresh `Sandbox` from the Python
-binding: it installs the packages (from the real registries, so it needs the network), writes the
-files, runs the steps and re-reads the outputs with pypdf, openpyxl, python-docx, python-pptx and
+binding: it installs the packages, writes the files, runs the steps and re-reads the outputs with pypdf, openpyxl, python-docx, python-pptx and
 the standard library. Recorded `network` responses are served by a network handler, with the network allowlisted to
 their hosts: other hosts are refused by the policy (`network_denied`) and other pages fail. A
 workload with a `snapshot` or `restore` step is reported as _blocked_ until the API can drive it. On hosts without OS lockdown
 (macOS) it runs with `isolation.minimum = "process"` and says so.
+
+### Packages
+
+[`packages.lock.json`](packages.lock.json) pins every package version the supported workloads install,
+dependencies included, with the hash of each file
+([ADR 0031](../../apps/docs-dev/content/docs/decisions/0031-workloads-run-on-pinned-packages.mdx)). The
+runner serves them from a registry on localhost, so a run needs no network and always gets the same
+versions. That is what CI runs on every pull request, in Docker on x64 and arm64.
+
+`--live` uses the real registries and notes the versions it got in `target/workloads-live.json`. To pin
+them, for a new workload or to refresh old pins:
+
+```sh
+pnpm workloads:run --live my-workload     # or without a filter, to refresh everything
+pnpm workloads:lock                       # updates packages.lock.json
+pnpm workloads:fetch && pnpm workloads:run
+```
+
+The **Workloads, live registries** workflow on GitHub does the live run on x64 and arm64. Run it before a
+release.
 
 ## Expectations
 
@@ -105,5 +126,6 @@ an install error's `(code)`). `command_not_found` is bash's exit 127.
 ## Adding a workload
 
 Copy a neighbour, keep it to one realistic task, and assert on what the agent would check. Prefer
-`gap` over `supported` until `pnpm workloads:run --all <name>` passes it. Run `pnpm workloads` (add
+`gap` over `supported` until `pnpm workloads:run --live --all <name>` passes it, then
+[pin its packages](#packages). Run `pnpm workloads` (add
 `--markdown` for a Markdown summary).

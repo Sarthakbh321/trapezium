@@ -29,26 +29,28 @@ or Node. No containers, VMs or services. It must **just work**
 
 Run from the repo root with Node from `.nvmrc` (`nvm use`).
 
-| Command                            | What it does                                                                                 |
-| ---------------------------------- | -------------------------------------------------------------------------------------------- |
-| `pnpm install`                     | Install JS dependencies and git hooks (`uv sync` happens in `build:native`)                  |
-| `pnpm build:native`                | Build the Node addon and worker (debug), link the runtime, install the Python extension      |
-| `pnpm check`                       | `build:native`, then biome, typecheck, Node tests, ruff + pyright + pytest, both docs builds |
-| `pnpm check:rust`                  | `cargo fmt --check`, clippy `-D warnings`, `cargo test`, generated-file drift check          |
-| `pnpm test:conformance`            | The shared conformance cases through Rust, Node and Python                                   |
-| `pnpm coverage`                    | Rust, Node and Python coverage; fails under 90% lines                                        |
-| `pnpm pyodide:fetch [pkg ...]`     | Download pinned Pyodide (+ packages) into `target/pyodide/` for the engine tests             |
-| `pnpm linux <cmd>`                 | Run a command in a Linux container (default seccomp), e.g. lockdown tests from macOS         |
-| `pnpm size`                        | Base package size (release worker + Pyodide core), fails above 60 MB compressed              |
-| `pnpm fuzz <target>`               | Fuzz a target for 60 s (`FUZZ_RUNS=N` = deterministic PR mode). See `fuzz/README.md`         |
-| `pnpm gen`                         | Regenerate schema, config types, the fixture registry lock and the Node API layer bundle     |
-| `pnpm workloads`                   | Validate the workload corpus (`tests/workloads`) and print the support summary               |
-| `pnpm workloads:run [--all] [id]`  | Run the corpus through the Python API (needs Pyodide and the network for installs)           |
-| `pnpm security`                    | gitleaks, `pnpm audit`, `cargo deny`, pip-audit, actionlint, zizmor                          |
-| `pnpm format`                      | Format everything (biome, rustfmt, ruff). `format:check` only checks                         |
-| `pnpm fix`                         | Format, then auto-fix lint (biome, rustfmt, ruff)                                            |
-| `pnpm docs:dev` / `pnpm docs:user` | Developer docs (:4322) / user docs (:4321)                                                   |
-| `pnpm docs:build`                  | Build both docs sites (static)                                                               |
+| Command                            | What it does                                                                                   |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `pnpm install`                     | Install JS dependencies and git hooks (`uv sync` happens in `build:native`)                    |
+| `pnpm build:native`                | Build the Node addon and worker (debug), link the runtime, install the Python extension        |
+| `pnpm check`                       | `build:native`, then biome, typecheck, Node tests, ruff + pyright + pytest, both docs builds   |
+| `pnpm check:rust`                  | `cargo fmt --check`, clippy `-D warnings`, `cargo test`, generated-file drift check            |
+| `pnpm test:conformance`            | The shared conformance cases through Rust, Node and Python                                     |
+| `pnpm coverage`                    | Rust, Node and Python coverage; fails under 90% lines                                          |
+| `pnpm pyodide:fetch [pkg ...]`     | Download pinned Pyodide (+ packages) into `target/pyodide/` for the engine tests               |
+| `pnpm linux <cmd>`                 | Run a command in a Linux container (default seccomp), e.g. lockdown tests from macOS           |
+| `pnpm size`                        | Base package size (release worker + Pyodide core), fails above 60 MB compressed                |
+| `pnpm fuzz <target>`               | Fuzz a target for 60 s (`FUZZ_RUNS=N` = deterministic PR mode). See `fuzz/README.md`           |
+| `pnpm gen`                         | Regenerate schema, config types, the fixture registry lock and the Node API layer bundle       |
+| `pnpm workloads`                   | Validate the workload corpus (`tests/workloads`) and print the support summary                 |
+| `pnpm workloads:run [id]`          | Run the supported workloads through the Python API, offline (needs Pyodide, `workloads:fetch`) |
+| `pnpm workloads:run --live [id]`   | The same with packages from the live registries; notes the versions it used                    |
+| `pnpm workloads:fetch` / `:lock`   | Download the workloads' pinned packages / pin the versions the last live run used              |
+| `pnpm security`                    | gitleaks, `pnpm audit`, `cargo deny`, pip-audit, actionlint, zizmor                            |
+| `pnpm format`                      | Format everything (biome, rustfmt, ruff). `format:check` only checks                           |
+| `pnpm fix`                         | Format, then auto-fix lint (biome, rustfmt, ruff)                                              |
+| `pnpm docs:dev` / `pnpm docs:user` | Developer docs (:4322) / user docs (:4321)                                                     |
+| `pnpm docs:build`                  | Build both docs sites (static)                                                                 |
 
 Scope to one package: `pnpm --filter trapezium-sandbox test`, `uv run --no-sync pytest bindings/python/tests`,
 `cargo test -p trapezium-core`.

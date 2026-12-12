@@ -99,6 +99,57 @@ jobs:
         if: failure()
         run: sudo dmesg | grep -E 'type=1326' || true
 
+  workloads:
+    name: Workloads (default Docker, ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      # uv's own Python, which the container can use too (the runner's isn't in the image).
+      UV_PYTHON_PREFERENCE: only-managed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: scripts/ci-v8-cache-guard.sh # see the script: rust-cache drops librusty_v8.a
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # Only Pyodide's core, as a published package ships it: numpy and the rest are installed.
+      - run: node scripts/fetch-pyodide.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:native
+      # The packages are pinned by hash (tests/workloads/packages.lock.json) and downloaded here.
+      # The workloads themselves run without a network.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/workload-packages
+          key: workload-packages-${{ hashFiles('tests/workloads/packages.lock.json') }}
+      - run: pnpm workloads:fetch
+      - run: cargo xtask workloads --json > target/workloads.json
+      - name: Run in default Docker, without a network
+        run: |
+          python="$(uv python dir)"
+          docker run --rm --network none --user 1000:1000 \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" -w "$GITHUB_WORKSPACE" \
+            -v "$python:$python:ro" -e CLICOLOR_FORCE \
+            ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 \
+            .venv/bin/python scripts/run-workloads.py --corpus target/workloads.json
+      - name: Seccomp kills (on failure)
+        if: failure()
+        run: sudo dmesg | grep -E 'type=1326' || true
+
   kind:
     name: Worker lockdown (kind, restricted)
     runs-on: ubuntu-latest

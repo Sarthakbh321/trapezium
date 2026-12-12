@@ -11,6 +11,8 @@
     "gen": "cargo xtask gen && pnpm --filter @trapezium/node-api build",
     "workloads": "cargo xtask workloads",
     "workloads:run": "uv run --no-sync python scripts/run-workloads.py",
+    "workloads:fetch": "uv run --no-sync python scripts/workload-packages.py fetch",
+    "workloads:lock": "uv run --no-sync python scripts/workload-packages.py lock",
     "check": "pnpm build:native && pnpm check:js && pnpm check:py && pnpm docs:build",
     "check:js": "pnpm lint && pnpm typecheck && pnpm test",
     "check:py": "uv run --no-sync ruff format --check && uv run --no-sync ruff check && uv run --no-sync pyright && uv run --no-sync pytest",

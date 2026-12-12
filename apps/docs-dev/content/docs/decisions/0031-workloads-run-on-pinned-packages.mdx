@@ -1,0 +1,42 @@
+---
+title: "0031: The workloads gate pull requests with pinned packages, and run live by hand"
+description: CI runs every supported workload in default Docker on x64 and arm64, without a network, against a localhost registry serving packages pinned by version and hash. A manual workflow runs them against the live registries.
+---
+
+**Status:** Accepted · 2026-12-12 · Extends [0006](/docs/decisions/0006-deterministic-testing)
+
+## Context
+The workload corpus says which agent tasks are supported, but nothing ran it in CI: workloads install
+packages from npm, PyPI and Pyodide's index, and gating tests don't use the network. A change could
+break a supported task unnoticed. Pinning the packages solves that, but a pinned run can't show that a
+package's new release, or a change in a registry, broke what users get today.
+
+## Decision
+Two runs of the same corpus, through the Python API:
+
+- **Pinned, on every pull request.** `tests/workloads/packages.lock.json` holds the registry metadata
+  of each version the supported workloads use, trimmed to what our installer reads, and every file's
+  hash. A setup step downloads the files and checks them. The runner serves them from a registry on
+  localhost (`packages.registries`), so resolving, downloading, hash checks and unpacking are the real
+  code. The job runs in default Docker with `--network none`, on x64 and arm64.
+- **Live, by hand.** The `workloads-live.yml` workflow uses the real registries, and also runs the gaps
+  and the tasks that must fail. It blocks no pull request, and runs before a release.
+
+The lock comes from a live run: the runner notes the versions each workload ended up with, and
+`pnpm workloads:lock` fetches their metadata. It doesn't resolve versions itself, so there's no second
+resolver to keep in step with ours.
+
+## Alternatives
+- **Recording every response through a proxy.** A complete npm document is tens of MB for some
+  packages, and a live run through a proxy wouldn't test our own HTTP client.
+- **Committing the packages.** Every run would work offline, but the repository would grow by hundreds
+  of MB over time.
+- **Version pins in the workloads** (`zod@4.1.0`). They'd miss dependencies, and agents don't write them.
+- **Running in kind too.** It adds stricter permissions, which the lockdown tests cover there already.
+
+## Consequences
+- A new supported workload needs a live run and an updated lock before its pull request passes. The
+  failure names the packages that aren't pinned.
+- Pinned packages get old. Refresh the lock with the live run before each release.
+- The versions that resolve offline are the newest pinned ones. Trimmed metadata can't exercise how the
+  resolver skips releases that don't fit; its own tests do.
