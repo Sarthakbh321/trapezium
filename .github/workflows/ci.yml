@@ -140,7 +140,8 @@ jobs:
       - run: cargo xtask workloads --json > target/workloads.json
       - name: Run in default Docker, without a network
         run: |
-          python="$(uv python dir)"
+          # Colour is forced on in CI; here it would end up in the path.
+          python="$(uv python dir --color never)"
           docker run --rm --network none --user 1000:1000 \
             -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" -w "$GITHUB_WORKSPACE" \
             -v "$python:$python:ro" -e CLICOLOR_FORCE \
