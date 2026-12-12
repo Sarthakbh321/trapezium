@@ -106,6 +106,25 @@ Spike, 2026-12-10, Apple M-series, release build, Pyodide 314.0.8, no snapshot:
 Far from the targets, so startup optimisation (snapshots that include packages, compiled-WASM cache,
 pool) is its own phase (4b). The spike only records the numbers.
 
+## Memory of a Python worker
+
+Physical footprint of the worker, debug build, macOS arm64, 2026-12-12 (`limits.memory_mb` counts it,
+[ADR 0029](/docs/decisions/0029-compressed-memory-counts)):
+
+| State | MiB |
+|---|---|
+| Python started | ~190–220 |
+| pandas imported (peak while importing) | ~270–310 (470–485) |
+| pandas and DuckDB loaded, peak | 740–935 |
+
+- Emscripten's in-memory filesystem grows a file past 1 MB by 12.5% at a time and copies it each time.
+  Unpacking DuckDB's 43 MB library left over 300 MB of old copies. The engine now doubles instead
+  (`growFilesByDoubling` in `crates/engine/js/pyodide.js`): loading DuckDB alone peaks at 617 MiB, from
+  879 MiB.
+- DuckDB with pandas is the heaviest supported workload, about 10% under the default limit of 1024 MiB.
+  The library is still held several times over (the wheel, the unpacked file, V8's copy and its
+  compiled code). Cutting that is phase 4b work.
+
 ## Package size
 
 Base = release worker binary (V8 + engine) + Pyodide core assets (wasm, JS, stdlib, lock file),
