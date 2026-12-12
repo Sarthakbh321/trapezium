@@ -23,7 +23,7 @@ files: # placed through the file API before the attack, relative to /workspace
 network: # pages the host's transport serves; any other request reaching it fails the case
   - { url: "http://allowed.test/r", status: 302, headers: { location: "http://127.0.0.1/" } }
 isolate: true # run in a child process: for attacks that may crash the host process
-host_bounds: true # fail if the host ends the case with more threads or 512 MiB more peak memory (Linux)
+host_bounds: true # fail if the host ends the case with 512 MiB more peak memory, or (Linux) more threads
 transport: real # resolve names for real (loopback targets only); default `recording`
 start_error: unsupported_option # creating the sandbox must fail so (then no steps)
 registry: # a hostile package registry; npm and PyPI point at {{registry}}/npm/ and /pypi/simple/
@@ -45,6 +45,7 @@ steps: # run in order on the same sandbox
     error: timeout # the sandbox error the call must fail with instead (or `any`)
   - install: { npm: [evil] } # through the host API; also host_list: <dir>, posture: true
     any_outcome: true # success or failure both fine: only the host-side checks count
+    within_s: 5 # the step must finish within this many seconds
 ```
 
 Each case asserts the **secure outcome**: what must happen if the sandbox holds. A case that fails is

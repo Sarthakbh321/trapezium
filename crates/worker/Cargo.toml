@@ -23,6 +23,7 @@ trapezium-lockdown-linux = { version = "0.0.0", path = "../lockdown-linux" }
 [dev-dependencies]
 base64 = "0.23.1"
 flate2 = "1.1.11"
+libc = "0.2.191"
 pretty_assertions = "1.4.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.0.0"

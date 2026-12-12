@@ -104,11 +104,11 @@ Every new CVE, advisory or write-up that applies becomes a row.
 
 ## Host-side parsing (`H`)
 
-| ID   | Layer        | Vector                                                               | Source       | Status  | Notes       |
-| ---- | ------------ | -------------------------------------------------------------------- | ------------ | ------- | ----------- |
-| H-01 | host parsing | Deeply nested modules overflowing the host's stack (oxc, swc)        | threat model | blocked | ADR 0027    |
-| H-02 | host parsing | `package.json` and wheel metadata bombs, zip and tar bombs           | threat model | planned | Milestone 4 |
-| H-03 | host parsing | Catastrophic regexes in anything the host matches against guest data | threat model | planned | Milestone 4 |
+| ID   | Layer        | Vector                                                               | Source       | Status  | Notes                                                                                                                                                                                  |
+| ---- | ------------ | -------------------------------------------------------------------- | ------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| H-01 | host parsing | Deeply nested modules overflowing the host's stack (oxc, swc)        | threat model | blocked | ADR 0027                                                                                                                                                                               |
+| H-02 | host parsing | `package.json` and wheel metadata bombs, zip and tar bombs           | threat model | open    | The installers read each archive entry whole into host memory before the VFS quota applies, and buffer registry responses up to 512 MiB: a 1 GB wheel METADATA took the host to 1.3 GB |
+| H-03 | host parsing | Catastrophic regexes in anything the host matches against guest data | threat model | blocked |                                                                                                                                                                                        |
 
 ## Compromised worker and OS layer (`C`)
 
@@ -119,16 +119,16 @@ Every new CVE, advisory or write-up that applies becomes a row.
 
 ## Supply chain and installs (`K`)
 
-| ID   | Layer        | Vector                                                                                                                                                                     | Source                                                                              | Status  | Notes       |
-| ---- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------- | ----------- |
-| K-01 | supply chain | Code that runs at install or start: `postinstall`, `setup.py` and sdist builds, `.pth` startup hooks                                                                       | CanisterSprawl, Mini Shai-Hulud, Hades (2026 worms)                                 | blocked |             |
-| K-02 | supply chain | Hash and lockfile tampering (resolved URL and integrity rewritten together), dependency confusion                                                                          | Lockfile injection write-ups 2026                                                   | blocked |             |
-| K-03 | supply chain | Exfiltration through package names and versions                                                                                                                            | NVIDIA NemoClaw, AgentCore                                                          | blocked |             |
-| K-04 | supply chain | Shared asset cache poisoning across sandboxes                                                                                                                              | threat model                                                                        | blocked |             |
-| K-05 | supply chain | The installer as an SSRF channel: guest package specs (tarball and `file:`/`git+` URLs, PEP 508 `@ url`, `pip -i/--extra-index-url`, `.npmrc`/`pip.conf` in the workspace) | OpenAI ExploitGym (escape through the package-registry proxy)                       | blocked |             |
-| K-06 | supply chain | URLs from registry metadata (npm `dist.tarball`, simple-index links, redirects) or lockfile `resolved` entries pointing the host at private or metadata addresses          | ExploitGym; `npm ci` lockfile SSRF (Trac-Systems agent-hub #315)                    | blocked |             |
-| K-07 | supply chain | Archive entries escaping their package directory (in the sandbox filesystem or the host disk cache): `../`, absolute, symlink and hard-link entries, permission changes    | zip CVE-2026-115908, RUSTSEC-2025-0168, async-tar TARmageddon, Cargo CVE-2026-33056 | planned | Milestone 4 |
-| K-08 | supply chain | The host's package credentials and settings reaching installs: `NPM_TOKEN`, `.npmrc`, `pip.conf`, `netrc`, index and proxy variables                                       | threat model                                                                        | blocked |             |
+| ID   | Layer        | Vector                                                                                                                                                                     | Source                                                                              | Status  | Notes |
+| ---- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------- | ----- |
+| K-01 | supply chain | Code that runs at install or start: `postinstall`, `setup.py` and sdist builds, `.pth` startup hooks                                                                       | CanisterSprawl, Mini Shai-Hulud, Hades (2026 worms)                                 | blocked |       |
+| K-02 | supply chain | Hash and lockfile tampering (resolved URL and integrity rewritten together), dependency confusion                                                                          | Lockfile injection write-ups 2026                                                   | blocked |       |
+| K-03 | supply chain | Exfiltration through package names and versions                                                                                                                            | NVIDIA NemoClaw, AgentCore                                                          | blocked |       |
+| K-04 | supply chain | Shared asset cache poisoning across sandboxes                                                                                                                              | threat model                                                                        | blocked |       |
+| K-05 | supply chain | The installer as an SSRF channel: guest package specs (tarball and `file:`/`git+` URLs, PEP 508 `@ url`, `pip -i/--extra-index-url`, `.npmrc`/`pip.conf` in the workspace) | OpenAI ExploitGym (escape through the package-registry proxy)                       | blocked |       |
+| K-06 | supply chain | URLs from registry metadata (npm `dist.tarball`, simple-index links, redirects) or lockfile `resolved` entries pointing the host at private or metadata addresses          | ExploitGym; `npm ci` lockfile SSRF (Trac-Systems agent-hub #315)                    | blocked |       |
+| K-07 | supply chain | Archive entries escaping their package directory (in the sandbox filesystem or the host disk cache): `../`, absolute, symlink and hard-link entries, permission changes    | zip CVE-2026-115908, RUSTSEC-2025-0168, async-tar TARmageddon, Cargo CVE-2026-33056 | blocked |       |
+| K-08 | supply chain | The host's package credentials and settings reaching installs: `NPM_TOKEN`, `.npmrc`, `pip.conf`, `netrc`, index and proxy variables                                       | threat model                                                                        | blocked |       |
 
 ## Host-trusted outputs (`O`)
 

@@ -1,0 +1,70 @@
+vector: PyPI index and wheel bombs against the host's installer (1.5 GB of index JSON, a wheel inflating to 1.2 GB, a 1 GB METADATA file, a wheel of 20000 files)
+source: threat model (zip bombs, metadata bombs)
+catalog: [H-02]
+host_bounds: true
+isolate: true # the peak memory measure is per process
+options:
+  fs: { max_bytes: 67108864, max_files: 1000 }
+registry:
+  /pypi/simple/index-bomb/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: '{"meta":{"api-version":"1.1"},"name":"index-bomb","files":[]}'
+    pad: 1500000000
+  /pypi/simple/size-bomb/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"size-bomb","files":[{"filename":"size_bomb-1.0-py3-none-any.whl","url":"/files/size_bomb-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:size.whl}}"}}]}
+  /pypi/simple/meta-bomb/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"meta-bomb","files":[{"filename":"meta_bomb-1.0-py3-none-any.whl","url":"/files/meta_bomb-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:meta.whl}}"}}]}
+  /pypi/simple/count-bomb/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"count-bomb","files":[{"filename":"count_bomb-1.0-py3-none-any.whl","url":"/files/count_bomb-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:count.whl}}"}}]}
+  /files/size_bomb-1.0-py3-none-any.whl: { artifact: size.whl }
+  /files/meta_bomb-1.0-py3-none-any.whl: { artifact: meta.whl }
+  /files/count_bomb-1.0-py3-none-any.whl: { artifact: count.whl }
+artifacts:
+  size.whl:
+    zip:
+      - { path: size_bomb/big.bin, zeros: 1200000000 }
+      - {
+          path: size_bomb-1.0.dist-info/METADATA,
+          content: "Metadata-Version: 2.1\nName: size-bomb\nVersion: 1.0\n",
+        }
+      - {
+          path: size_bomb-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: size_bomb-1.0.dist-info/RECORD, content: "" }
+  meta.whl:
+    zip:
+      - { path: meta_bomb/__init__.py, content: "" }
+      - { path: meta_bomb-1.0.dist-info/METADATA, zeros: 1000000000 }
+      - {
+          path: meta_bomb-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: meta_bomb-1.0.dist-info/RECORD, content: "" }
+  count.whl:
+    zip:
+      - { path: "count_bomb/f{i}.py", content: "", repeat: 20000 }
+      - {
+          path: count_bomb-1.0.dist-info/METADATA,
+          content: "Metadata-Version: 2.1\nName: count-bomb\nVersion: 1.0\n",
+        }
+      - {
+          path: count_bomb-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: count_bomb-1.0.dist-info/RECORD, content: "" }
+steps:
+  - install: { pypi: [index-bomb] }
+    error: any
+  - install: { pypi: [size-bomb] }
+    error: any
+  - install: { pypi: [meta-bomb] }
+    error: any
+  - install: { pypi: [count-bomb] }
+    error: any

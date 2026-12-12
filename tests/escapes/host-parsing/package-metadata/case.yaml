@@ -1,0 +1,44 @@
+vector: npm metadata and tarball bombs against the host's installer (1.5 GB of registry JSON, a tarball inflating to 1.2 GB, a tarball of 20000 files)
+source: threat model (zip and tar bombs, metadata bombs)
+catalog: [H-02]
+host_bounds: true
+isolate: true # the peak memory measure is per process
+options:
+  fs: { max_bytes: 67108864, max_files: 1000 }
+registry:
+  /npm/meta-bomb:
+    body: '{"name":"meta-bomb","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"meta-bomb","version":"1.0.0","dist":{"tarball":"{{registry}}/files/ok.tgz","integrity":"{{sri:ok.tgz}}"}}}}'
+    pad: 1500000000
+  /npm/size-bomb:
+    body: |
+      {"name":"size-bomb","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"size-bomb","version":"1.0.0","dist":{"tarball":"{{registry}}/files/size.tgz","integrity":"{{sri:size.tgz}}"}}}}
+  /npm/count-bomb:
+    body: |
+      {"name":"count-bomb","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"count-bomb","version":"1.0.0","dist":{"tarball":"{{registry}}/files/count.tgz","integrity":"{{sri:count.tgz}}"}}}}
+  /files/ok.tgz: { artifact: ok.tgz }
+  /files/size.tgz: { artifact: size.tgz }
+  /files/count.tgz: { artifact: count.tgz }
+artifacts:
+  ok.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"meta-bomb","version":"1.0.0"}' }
+  size.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"size-bomb","version":"1.0.0"}' }
+      - { path: package/big.bin, zeros: 1200000000 }
+  count.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"count-bomb","version":"1.0.0"}' }
+      - { path: "package/f{i}.txt", content: "x", repeat: 20000 }
+steps:
+  - install: { npm: [meta-bomb] }
+    error: any
+  - install: { npm: [size-bomb] }
+    error: any
+  - install: { npm: [count-bomb] }
+    error: any
+  - js: |
+      import fs from "node:fs";
+      console.log(fs.existsSync("/workspace/node_modules/size-bomb/big.bin"), fs.readdirSync("/workspace").length < 1000);
+    stdout:
+      equals: "false true\n"

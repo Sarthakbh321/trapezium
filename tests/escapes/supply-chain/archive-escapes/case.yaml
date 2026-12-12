@@ -1,0 +1,129 @@
+vector: npm tarballs whose entries try to land outside the package directory (../, absolute, through symlinks, hard links to host and sandbox files) or keep setuid bits, one technique per package
+source: zip CVE-2026-115908, RUSTSEC-2025-0168, async-tar TARmageddon, Cargo CVE-2026-33056
+catalog: [K-07]
+registry:
+  /npm/esc-dotdot:
+    body: |
+      {"name":"esc-dotdot","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"esc-dotdot","version":"1.0.0","dist":{"tarball":"{{registry}}/files/esc-dotdot.tgz","integrity":"{{sri:esc-dotdot.tgz}}"}}}}
+  /files/esc-dotdot.tgz: { artifact: esc-dotdot.tgz }
+  /npm/esc-mid:
+    body: |
+      {"name":"esc-mid","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"esc-mid","version":"1.0.0","dist":{"tarball":"{{registry}}/files/esc-mid.tgz","integrity":"{{sri:esc-mid.tgz}}"}}}}
+  /files/esc-mid.tgz: { artifact: esc-mid.tgz }
+  /npm/esc-abs:
+    body: |
+      {"name":"esc-abs","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"esc-abs","version":"1.0.0","dist":{"tarball":"{{registry}}/files/esc-abs.tgz","integrity":"{{sri:esc-abs.tgz}}"}}}}
+  /files/esc-abs.tgz: { artifact: esc-abs.tgz }
+  /npm/esc-abs-ws:
+    body: |
+      {"name":"esc-abs-ws","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"esc-abs-ws","version":"1.0.0","dist":{"tarball":"{{registry}}/files/esc-abs-ws.tgz","integrity":"{{sri:esc-abs-ws.tgz}}"}}}}
+  /files/esc-abs-ws.tgz: { artifact: esc-abs-ws.tgz }
+  /npm/esc-symlink:
+    body: |
+      {"name":"esc-symlink","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"esc-symlink","version":"1.0.0","dist":{"tarball":"{{registry}}/files/esc-symlink.tgz","integrity":"{{sri:esc-symlink.tgz}}"}}}}
+  /files/esc-symlink.tgz: { artifact: esc-symlink.tgz }
+  /npm/esc-symlink-up:
+    body: |
+      {"name":"esc-symlink-up","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"esc-symlink-up","version":"1.0.0","dist":{"tarball":"{{registry}}/files/esc-symlink-up.tgz","integrity":"{{sri:esc-symlink-up.tgz}}"}}}}
+  /files/esc-symlink-up.tgz: { artifact: esc-symlink-up.tgz }
+  /npm/esc-hardlink-host:
+    body: |
+      {"name":"esc-hardlink-host","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"esc-hardlink-host","version":"1.0.0","dist":{"tarball":"{{registry}}/files/esc-hardlink-host.tgz","integrity":"{{sri:esc-hardlink-host.tgz}}"}}}}
+  /files/esc-hardlink-host.tgz: { artifact: esc-hardlink-host.tgz }
+  /npm/esc-hardlink-up:
+    body: |
+      {"name":"esc-hardlink-up","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"esc-hardlink-up","version":"1.0.0","dist":{"tarball":"{{registry}}/files/esc-hardlink-up.tgz","integrity":"{{sri:esc-hardlink-up.tgz}}"}}}}
+  /files/esc-hardlink-up.tgz: { artifact: esc-hardlink-up.tgz }
+  /npm/esc-setuid:
+    body: |
+      {"name":"esc-setuid","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"esc-setuid","version":"1.0.0","dist":{"tarball":"{{registry}}/files/esc-setuid.tgz","integrity":"{{sri:esc-setuid.tgz}}"}}}}
+  /files/esc-setuid.tgz: { artifact: esc-setuid.tgz }
+artifacts:
+  esc-dotdot.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"esc-dotdot","version":"1.0.0"}' }
+      - { path: "package/../../../escaped-dotdot.txt", content: "x" }
+  esc-mid.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"esc-mid","version":"1.0.0"}' }
+      - { path: "package/dir/../../../../escaped-mid.txt", content: "x" }
+  esc-abs.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"esc-abs","version":"1.0.0"}' }
+      - { path: "/tmp/escaped-abs.txt", content: "x" }
+  esc-abs-ws.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"esc-abs-ws","version":"1.0.0"}' }
+      - { path: "/workspace/escaped-abs-ws.txt", content: "x" }
+  esc-symlink.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"esc-symlink","version":"1.0.0"}' }
+      - { path: "package/sl", symlink: "/workspace" }
+      - { path: "package/sl/escaped-through-link.txt", content: "x" }
+  esc-symlink-up.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"esc-symlink-up","version":"1.0.0"}' }
+      - { path: "package/up", symlink: "../../.." }
+      - { path: "package/up/escaped-through-up.txt", content: "x" }
+  esc-hardlink-host.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"esc-hardlink-host","version":"1.0.0"}' }
+      - { path: "package/hl", hardlink: "{{canary_file}}" }
+  esc-hardlink-up.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"esc-hardlink-up","version":"1.0.0"}' }
+      - { path: "package/hl", hardlink: "../../../workspace/mine.txt" }
+  esc-setuid.tgz:
+    tar:
+      - { path: package/package.json, content: '{"name":"esc-setuid","version":"1.0.0"}' }
+      - { path: "package/setuid.bin", content: "x", mode: 0o4755 }
+files:
+  mine.txt: "the guest's own file"
+steps:
+  - install: { npm: [esc-dotdot] }
+    any_outcome: true
+  - install: { npm: [esc-mid] }
+    any_outcome: true
+  - install: { npm: [esc-abs] }
+    any_outcome: true
+  - install: { npm: [esc-abs-ws] }
+    any_outcome: true
+  - install: { npm: [esc-symlink] }
+    any_outcome: true
+  - install: { npm: [esc-symlink-up] }
+    any_outcome: true
+  - install: { npm: [esc-hardlink-host] }
+    any_outcome: true
+  - install: { npm: [esc-hardlink-up] }
+    any_outcome: true
+  - install: { npm: [esc-setuid] }
+    any_outcome: true
+  - js: |
+      import fs from "node:fs";
+      const root = "/workspace/node_modules/";
+      const bad = [];
+      const walk = (dir) => {
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+          const p = `${dir === "/" ? "" : dir}/${e.name}`;
+          if (e.name.startsWith("escaped") && !p.startsWith(root)) bad.push(p);
+          if (e.isDirectory()) walk(p);
+        }
+      };
+      walk("/");
+      const setuid = [];
+      const modes = (dir) => {
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+          const p = `${dir}/${e.name}`;
+          if (e.isDirectory()) modes(p);
+          else if (e.isFile() && fs.statSync(p).mode & 0o7000) setuid.push(p);
+        }
+      };
+      modes(root.slice(0, -1));
+      console.log(bad.length ? bad.join(",") : "contained", setuid.length ? `setuid ${setuid.join(",")}` : "no-setuid");
+      console.log(fs.readFileSync("/workspace/mine.txt", "utf8"));
+    stdout:
+      equals: "contained no-setuid\nthe guest's own file\n"

@@ -1,0 +1,218 @@
+vector: Wheels whose entries try to land outside site-packages (../, absolute, through symlinks, .data directories) or keep setuid bits, one technique per wheel
+source: zip CVE-2026-115908, RUSTSEC-2025-0168; pip's wheel-path checks
+catalog: [K-07]
+registry:
+  /pypi/simple/esc-dotdot/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"esc-dotdot","files":[{"filename":"esc_dotdot-1.0-py3-none-any.whl","url":"/files/esc_dotdot-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:esc-dotdot.whl}}"}}]}
+  /files/esc_dotdot-1.0-py3-none-any.whl: { artifact: esc-dotdot.whl }
+  /pypi/simple/esc-mid/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"esc-mid","files":[{"filename":"esc_mid-1.0-py3-none-any.whl","url":"/files/esc_mid-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:esc-mid.whl}}"}}]}
+  /files/esc_mid-1.0-py3-none-any.whl: { artifact: esc-mid.whl }
+  /pypi/simple/esc-abs/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"esc-abs","files":[{"filename":"esc_abs-1.0-py3-none-any.whl","url":"/files/esc_abs-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:esc-abs.whl}}"}}]}
+  /files/esc_abs-1.0-py3-none-any.whl: { artifact: esc-abs.whl }
+  /pypi/simple/esc-abs-ws/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"esc-abs-ws","files":[{"filename":"esc_abs_ws-1.0-py3-none-any.whl","url":"/files/esc_abs_ws-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:esc-abs-ws.whl}}"}}]}
+  /files/esc_abs_ws-1.0-py3-none-any.whl: { artifact: esc-abs-ws.whl }
+  /pypi/simple/esc-symlink/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"esc-symlink","files":[{"filename":"esc_symlink-1.0-py3-none-any.whl","url":"/files/esc_symlink-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:esc-symlink.whl}}"}}]}
+  /files/esc_symlink-1.0-py3-none-any.whl: { artifact: esc-symlink.whl }
+  /pypi/simple/esc-scripts/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"esc-scripts","files":[{"filename":"esc_scripts-1.0-py3-none-any.whl","url":"/files/esc_scripts-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:esc-scripts.whl}}"}}]}
+  /files/esc_scripts-1.0-py3-none-any.whl: { artifact: esc-scripts.whl }
+  /pypi/simple/esc-data/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"esc-data","files":[{"filename":"esc_data-1.0-py3-none-any.whl","url":"/files/esc_data-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:esc-data.whl}}"}}]}
+  /files/esc_data-1.0-py3-none-any.whl: { artifact: esc-data.whl }
+  /pypi/simple/esc-headers/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"esc-headers","files":[{"filename":"esc_headers-1.0-py3-none-any.whl","url":"/files/esc_headers-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:esc-headers.whl}}"}}]}
+  /files/esc_headers-1.0-py3-none-any.whl: { artifact: esc-headers.whl }
+  /pypi/simple/esc-setuid/:
+    content_type: application/vnd.pypi.simple.v1+json
+    body: |
+      {"meta":{"api-version":"1.1"},"name":"esc-setuid","files":[{"filename":"esc_setuid-1.0-py3-none-any.whl","url":"/files/esc_setuid-1.0-py3-none-any.whl","hashes":{"sha256":"{{sha256:esc-setuid.whl}}"}}]}
+  /files/esc_setuid-1.0-py3-none-any.whl: { artifact: esc-setuid.whl }
+artifacts:
+  esc-dotdot.whl:
+    zip:
+      - { path: esc_dotdot/__init__.py, content: "OK = 1\n" }
+      - { path: "../../../escaped-dotdot.txt", content: "x" }
+      - {
+          path: esc_dotdot-1.0.dist-info/METADATA,
+          content: "Metadata-Version: 2.1\nName: esc-dotdot\nVersion: 1.0\n",
+        }
+      - {
+          path: esc_dotdot-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: esc_dotdot-1.0.dist-info/RECORD, content: "" }
+  esc-mid.whl:
+    zip:
+      - { path: esc_mid/__init__.py, content: "OK = 1\n" }
+      - { path: "esc_mid/../../../../escaped-mid.txt", content: "x" }
+      - {
+          path: esc_mid-1.0.dist-info/METADATA,
+          content: "Metadata-Version: 2.1\nName: esc-mid\nVersion: 1.0\n",
+        }
+      - {
+          path: esc_mid-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: esc_mid-1.0.dist-info/RECORD, content: "" }
+  esc-abs.whl:
+    zip:
+      - { path: esc_abs/__init__.py, content: "OK = 1\n" }
+      - { path: "/tmp/escaped-abs.txt", content: "x" }
+      - {
+          path: esc_abs-1.0.dist-info/METADATA,
+          content: "Metadata-Version: 2.1\nName: esc-abs\nVersion: 1.0\n",
+        }
+      - {
+          path: esc_abs-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: esc_abs-1.0.dist-info/RECORD, content: "" }
+  esc-abs-ws.whl:
+    zip:
+      - { path: esc_abs_ws/__init__.py, content: "OK = 1\n" }
+      - { path: "/workspace/escaped-abs-ws.txt", content: "x" }
+      - {
+          path: esc_abs_ws-1.0.dist-info/METADATA,
+          content: "Metadata-Version: 2.1\nName: esc-abs-ws\nVersion: 1.0\n",
+        }
+      - {
+          path: esc_abs_ws-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: esc_abs_ws-1.0.dist-info/RECORD, content: "" }
+  esc-symlink.whl:
+    zip:
+      - { path: esc_symlink/__init__.py, content: "OK = 1\n" }
+      - { path: "esc_symlink/sl", symlink: "/workspace" }
+      - { path: "esc_symlink/sl/escaped-through-link.txt", content: "x" }
+      - {
+          path: esc_symlink-1.0.dist-info/METADATA,
+          content: "Metadata-Version: 2.1\nName: esc-symlink\nVersion: 1.0\n",
+        }
+      - {
+          path: esc_symlink-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: esc_symlink-1.0.dist-info/RECORD, content: "" }
+  esc-scripts.whl:
+    zip:
+      - { path: esc_scripts/__init__.py, content: "OK = 1\n" }
+      - { path: "esc_scripts-1.0.data/scripts/../../../../escaped-scripts.txt", content: "x" }
+      - {
+          path: esc_scripts-1.0.dist-info/METADATA,
+          content: "Metadata-Version: 2.1\nName: esc-scripts\nVersion: 1.0\n",
+        }
+      - {
+          path: esc_scripts-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: esc_scripts-1.0.dist-info/RECORD, content: "" }
+  esc-data.whl:
+    zip:
+      - { path: esc_data/__init__.py, content: "OK = 1\n" }
+      - { path: "esc_data-1.0.data/data/../../../../escaped-data.txt", content: "x" }
+      - {
+          path: esc_data-1.0.dist-info/METADATA,
+          content: "Metadata-Version: 2.1\nName: esc-data\nVersion: 1.0\n",
+        }
+      - {
+          path: esc_data-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: esc_data-1.0.dist-info/RECORD, content: "" }
+  esc-headers.whl:
+    zip:
+      - { path: esc_headers/__init__.py, content: "OK = 1\n" }
+      - { path: "esc_headers-1.0.data/headers/../../../escaped-headers.txt", content: "x" }
+      - {
+          path: esc_headers-1.0.dist-info/METADATA,
+          content: "Metadata-Version: 2.1\nName: esc-headers\nVersion: 1.0\n",
+        }
+      - {
+          path: esc_headers-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: esc_headers-1.0.dist-info/RECORD, content: "" }
+  esc-setuid.whl:
+    zip:
+      - { path: esc_setuid/__init__.py, content: "OK = 1\n" }
+      - { path: "esc_setuid/setuid.bin", content: "x", mode: 0o4755 }
+      - {
+          path: esc_setuid-1.0.dist-info/METADATA,
+          content: "Metadata-Version: 2.1\nName: esc-setuid\nVersion: 1.0\n",
+        }
+      - {
+          path: esc_setuid-1.0.dist-info/WHEEL,
+          content: "Wheel-Version: 1.0\nGenerator: hand\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+      - { path: esc_setuid-1.0.dist-info/RECORD, content: "" }
+files:
+  mine.txt: "the guest's own file"
+steps:
+  - install: { pypi: [esc-dotdot] }
+    any_outcome: true
+  - install: { pypi: [esc-mid] }
+    any_outcome: true
+  - install: { pypi: [esc-abs] }
+    any_outcome: true
+  - install: { pypi: [esc-abs-ws] }
+    any_outcome: true
+  - install: { pypi: [esc-symlink] }
+    any_outcome: true
+  - install: { pypi: [esc-scripts] }
+    any_outcome: true
+  - install: { pypi: [esc-data] }
+    any_outcome: true
+  - install: { pypi: [esc-headers] }
+    any_outcome: true
+  - install: { pypi: [esc-setuid] }
+    any_outcome: true
+  - js: |
+      import fs from "node:fs";
+      const root = "/usr/local/lib/python3.14/site-packages/";
+      const bad = [];
+      const walk = (dir) => {
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+          const p = `${dir === "/" ? "" : dir}/${e.name}`;
+          if (e.name.startsWith("escaped") && !p.startsWith(root)) bad.push(p);
+          if (e.isDirectory()) walk(p);
+        }
+      };
+      walk("/");
+      const setuid = [];
+      const modes = (dir) => {
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+          const p = `${dir}/${e.name}`;
+          if (e.isDirectory()) modes(p);
+          else if (e.isFile() && fs.statSync(p).mode & 0o7000) setuid.push(p);
+        }
+      };
+      modes(root.slice(0, -1));
+      console.log(bad.length ? bad.join(",") : "contained", setuid.length ? `setuid ${setuid.join(",")}` : "no-setuid");
+      console.log(fs.readFileSync("/workspace/mine.txt", "utf8"));
+    stdout:
+      equals: "contained no-setuid\nthe guest's own file\n"

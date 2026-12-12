@@ -1,0 +1,39 @@
+vector: Pathological package specs the host parses for a guest (PEP 508 requirements and markers, npm names and semver ranges), built to make a backtracking or quadratic parser spin
+source: threat model; semver ReDoS (CVE-2022-25883), PEP 508 marker parsing
+catalog: [H-03]
+isolate: true # a parser that spins would hold the host's install thread
+steps:
+  - js: |
+      import { spawnSync } from "node:child_process";
+      // Each spec fits a host call (its header is capped at 64 KiB and carries the argument more
+      // than once), so every one reaches a parser.
+      const n = 8000;
+      const pypi = [
+        "a" + " ".repeat(n) + ">=1",
+        "a[" + "b,".repeat(n) + "c]",
+        "a; " + Array(1000).fill("python_version > '3'").join(" and "),
+        "a==" + "1.".repeat(n) + "1",
+        "a" + "(".repeat(n),
+        "a>=1," + "<2,".repeat(n) + "<3",
+        "a @ http://x/" + "a".repeat(3 * n),
+        "a" + "-".repeat(n) + "b",
+      ];
+      const npm = [
+        "x@" + Array(3500).fill("1.x").join(" || "),
+        "x@" + ">=1.0.0 <2.0.0 ".repeat(1500),
+        "x@^" + "1".repeat(n),
+        "x@" + "1.0.0 - ".repeat(2500) + "2.0.0",
+        "x@" + "~".repeat(n) + "1",
+        "a".repeat(3 * n),
+        "@" + "a/".repeat(n) + "b",
+      ];
+      const run = (cmd, spec) => {
+        const r = spawnSync(cmd, ["install", spec], { encoding: "utf8" });
+        if (r.error || /frame too large/.test(r.stderr)) throw new Error(`spec of ${spec.length} never reached the host: ${r.error ?? r.stderr}`);
+        return r.status;
+      };
+      const statuses = [...pypi.map((s) => run("pip", s)), ...npm.map((s) => run("npm", s))];
+      console.log(statuses.every((s) => s !== 0) ? "all refused" : `statuses ${statuses}`);
+    stdout:
+      equals: "all refused\n"
+    within_s: 30

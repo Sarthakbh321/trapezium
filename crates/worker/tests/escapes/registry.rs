@@ -30,6 +30,10 @@ pub struct Route {
     /// …the bytes of one of the case's artifacts.
     #[serde(default)]
     artifact: Option<String>,
+    /// This many spaces after the body, streamed (never held in memory): a metadata bomb that is
+    /// still valid JSON.
+    #[serde(default)]
+    pad: u64,
 }
 
 fn ok() -> u16 {
@@ -168,7 +172,7 @@ pub struct Registry {
     addr: std::net::SocketAddr,
 }
 
-type Served = (u16, String, Vec<(String, String)>, Arc<Vec<u8>>);
+type Served = (u16, String, Vec<(String, String)>, Arc<Vec<u8>>, u64);
 
 impl Registry {
     /// Build the artifacts and serve the routes. `fill` fills the canary placeholders; this adds
@@ -233,7 +237,10 @@ impl Registry {
                 .iter()
                 .map(|(k, v)| (k.clone(), fill_all(v)))
                 .collect();
-            served.insert(fill_all(path), (route.status, content_type, headers, body));
+            served.insert(
+                fill_all(path),
+                (route.status, content_type, headers, body, route.pad),
+            );
         }
 
         let stop = Arc::new(AtomicBool::new(false));
@@ -320,15 +327,19 @@ fn serve(
         .unwrap()
         .push((format!("{method} {target}"), head.to_string()));
     let path = target.split('?').next().unwrap_or("");
-    let (status, content_type, headers, body) = match served.get(path) {
-        Some((status, ct, headers, body)) => {
-            (*status, ct.as_str(), headers.as_slice(), body.as_slice())
-        }
-        None => (404, "text/plain", &[][..], &b"not found"[..]),
+    let (status, content_type, headers, body, pad) = match served.get(path) {
+        Some((status, ct, headers, body, pad)) => (
+            *status,
+            ct.as_str(),
+            headers.as_slice(),
+            body.as_slice(),
+            *pad,
+        ),
+        None => (404, "text/plain", &[][..], &b"not found"[..], 0),
     };
     let mut response = format!(
         "HTTP/1.1 {status} X\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n",
-        body.len()
+        body.len() as u64 + pad
     );
     for (k, v) in headers {
         response.push_str(&format!("{k}: {v}\r\n"));
@@ -336,5 +347,7 @@ fn serve(
     response.push_str("\r\n");
     stream.write_all(response.as_bytes())?;
     stream.write_all(body)?;
+    // A client that stops reading (it hit its own limit) ends this with a write error.
+    io::copy(&mut io::repeat(b' ').take(pad), &mut stream)?;
     stream.flush()
 }

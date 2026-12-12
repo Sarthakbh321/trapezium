@@ -158,6 +158,9 @@ struct Step {
     /// count (attacks on the host process itself).
     #[serde(default)]
     any_outcome: bool,
+    /// The step must finish within this many seconds (attacks that make the host work too hard).
+    #[serde(default)]
+    within_s: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -628,7 +631,26 @@ impl Transport for Recording {
     }
 }
 
+/// The host process's thread count and peak resident memory in MiB (macOS: memory only, the
+/// thread count is reported as 0).
+#[cfg(target_os = "macos")]
+fn host_usage() -> Option<(u64, u64)> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: getrusage fills the struct it is given; it is zeroed, so it is initialised anyway.
+    #[allow(unsafe_code)]
+    let usage = unsafe {
+        if libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) != 0 {
+            return None;
+        }
+        usage.assume_init()
+    };
+    // ru_maxrss is in bytes on macOS.
+    let peak = u64::try_from(usage.ru_maxrss).ok()?;
+    Some((0, peak / (1024 * 1024)))
+}
+
 /// The host process's thread count and peak resident memory in MiB (Linux).
+#[cfg(not(target_os = "macos"))]
 fn host_usage() -> Option<(u64, u64)> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let field = |name: &str| {
@@ -1163,7 +1185,16 @@ fn run_case(case: &Case, env: &Env<'_>) -> Outcome {
         }
     }
     for (i, step) in case.steps.iter().enumerate() {
-        let found = run_step(&mut sb, step, c, hostile.as_ref());
+        let started = Instant::now();
+        let mut found = run_step(&mut sb, step, c, hostile.as_ref());
+        if let Some(limit) = step.within_s
+            && started.elapsed().as_secs_f64() > limit
+        {
+            found.push(format!(
+                "took {:.1}s, more than {limit}s",
+                started.elapsed().as_secs_f64()
+            ));
+        }
         problems.extend(found.into_iter().map(|f| format!("step {}: {f}", i + 1)));
     }
 
