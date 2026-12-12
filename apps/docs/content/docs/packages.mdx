@@ -5,12 +5,20 @@ description: Install PyPI and npm packages in a Trapezium sandbox, including num
 
 Install packages from your own code, or let the agent do it from a script. Both use the same installer:
 
+<Tabs groupId="language" persist items={["Python", "TypeScript"]}>
+  <Tab value="Python">
 ```python
 sb.install(pypi=["pandas"], npm=["zod"])
 sb.shell("pip install -r requirements.txt && npm install")
 ```
-
-In TypeScript it's `await sb.install({ pypi: ["pandas"], npm: ["zod"] })`.
+  </Tab>
+  <Tab value="TypeScript">
+```ts
+await sb.install({ pypi: ["pandas"], npm: ["zod"] });
+await sb.shell("pip install -r requirements.txt && npm install");
+```
+  </Tab>
+</Tabs>
 
 ## Which packages work
 
@@ -30,5 +38,5 @@ Trapezium downloads packages itself and checks every file against the hash its r
 Install scripts such as `postinstall` and `setup.py` never run. The sandboxed code chooses package
 names only.
 
-To turn installs off, use `Sandbox(packages={"install": False})`. To use your own registry, set
-`packages.registries`.
+To turn installs off, set `packages.install` to `false`. To use your own registry, set
+`packages.registries`. See [Configuration](/docs/configuration).

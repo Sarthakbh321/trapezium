@@ -6,12 +6,24 @@ description: Every common Trapezium sandbox option and its default, covering tim
 Pass options when you create a sandbox. They have the same names in Python and TypeScript, and an
 unknown name is an error.
 
+<Tabs groupId="language" persist items={["Python", "TypeScript"]}>
+  <Tab value="Python">
 ```python
 sb = Sandbox(
     limits={"timeout_s": 120, "memory_mb": 2048},
     env={"REPORT_MONTH": "2026-01"},
 )
 ```
+  </Tab>
+  <Tab value="TypeScript">
+```ts
+const sb = await Sandbox.create({
+  limits: { timeout_s: 120, memory_mb: 2048 },
+  env: { REPORT_MONTH: "2026-01" },
+});
+```
+  </Tab>
+</Tabs>
 
 | Option | Default | What it does |
 |---|---|---|
@@ -28,7 +40,8 @@ sb = Sandbox(
 
 ## Presets
 
-A preset sets several options at once, for example `Sandbox(preset="strict")`. Your own options win.
+A preset sets several options at once, for example `preset="strict"` in Python or `preset: "strict"` in
+TypeScript. Your own options win.
 
 | Preset | What it sets |
 |---|---|
