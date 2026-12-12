@@ -257,7 +257,7 @@ jobs:
           fetch-depth: 0 # gitleaks scans the whole history
       - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
-          tool: cargo-deny@0.20.2
+          tool: cargo-deny@0.20.2,cargo-about@0.9.3
       - name: Install gitleaks (checksum-verified)
         env:
           GITLEAKS_VERSION: 8.30.1
@@ -286,3 +286,8 @@ jobs:
       # Only the locked dev tools (pip-audit, zizmor); the native extension isn't needed here.
       - run: uv sync --locked --no-install-project --no-install-workspace
       - run: pnpm security
+      # The notices our packages ship must list what they contain. This reads the licence files of
+      # the installed packages, and downloads V8's and Pyodide's (pinned by hash).
+      - run: pnpm install --frozen-lockfile
+      - run: cargo fetch --locked
+      - run: pnpm notices --check

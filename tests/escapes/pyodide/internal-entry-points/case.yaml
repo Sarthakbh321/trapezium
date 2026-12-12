@@ -1,6 +1,9 @@
 vector: Call the engine's internal entry points (trapezium.internal) from Python with hostile arguments, then read a host file
 source: threat model (the escape plan's known gap)
 catalog: [P-02, B-01]
+options:
+  # Slow on arm64: 13 s on CI's Linux machines, over 20 s on its Macs.
+  limits: { timeout_s: 60 }
 steps:
   - python: |
       import js

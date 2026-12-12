@@ -28,6 +28,10 @@ pnpm check              # bindings, biome, typecheck, Node + Python tests, docs 
 pnpm check:rust         # fmt, clippy, Rust tests, generated-file drift
 pnpm test:conformance   # shared cases through Rust, Node and Python
 pnpm coverage           # coverage for Rust, Node and Python, failing under 90% lines
+pnpm wheel:build        # this platform's Python wheel, in target/wheels (needs pyodide:fetch)
+pnpm wheel:test         # install that wheel in an empty environment and use it
+scripts/linux-wheel.sh build   # the Linux wheel, in a container (and `test`)
+pnpm notices            # THIRD_PARTY_LICENSES.txt, after a dependency change
 pnpm security           # gitleaks, pnpm audit, cargo-deny, pip-audit, actionlint, zizmor
 pnpm fuzz resolve_config  # 60 s of fuzzing (needs cargo-fuzz, see below)
 ```
@@ -61,6 +65,7 @@ Extra tools, installed once:
 |---|---|---|
 | cargo-llvm-cov | `pnpm coverage` | `cargo install cargo-llvm-cov --locked` |
 | cargo-deny, gitleaks, actionlint | `pnpm security` | `brew install cargo-deny gitleaks actionlint` (or their release binaries) |
+| cargo-about | `pnpm notices` | `cargo install cargo-about --locked --features cli` |
 | cargo-fuzz | `pnpm fuzz` | `cargo install cargo-fuzz --locked`. The nightly in `fuzz/rust-toolchain.toml` installs on first use |
 </Step>
 <Step>

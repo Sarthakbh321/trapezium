@@ -1,0 +1,73 @@
+name: Packages
+
+# Builds and tests what users install. A release build on three machines is slow, so this never runs
+# on pull requests or commits: only by hand, and from the release workflow once there is one.
+# The npm packages will be built here too, from the same worker.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CLICOLOR_FORCE: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # The packages users install, built as a release builds them: without a cache, so nothing left over
+  # from another run can end up inside.
+  wheel:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Python wheel (Linux, x64)
+            runner: ubuntu-latest
+            artifact: wheel-linux-x64
+          - name: Python wheel (Linux, arm64)
+            runner: ubuntu-24.04-arm
+            artifact: wheel-linux-arm64
+          - name: Python wheel (macOS)
+            runner: macos-26
+            artifact: wheel-macos-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: node scripts/fetch-pyodide.mjs
+      - name: Build in a manylinux container
+        if: runner.os == 'Linux'
+        run: scripts/linux-wheel.sh build
+      - name: Use it in clean containers (glibc 2.28 and current Debian)
+        if: runner.os == 'Linux'
+        run: scripts/linux-wheel.sh test
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: runner.os == 'macOS'
+      - name: Build on macOS
+        if: runner.os == 'macOS'
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          uv sync --locked --no-install-project --no-install-workspace
+          uv run --no-sync python scripts/build-wheel.py
+      - name: Use it in an empty environment
+        if: runner.os == 'macOS'
+        run: uv run --no-sync python scripts/test-wheel.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: target/wheels/*.whl
+          if-no-files-found: error
+          retention-days: 7
