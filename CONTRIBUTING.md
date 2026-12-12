@@ -6,7 +6,11 @@
    enforced by a git hook. Scopes are package names (`docs`, `docs-dev`, `docs-kit`) or `core`,
    `bindings`, `repo`, `deps`, `ci`, `release`.
 4. Verify: `pnpm check && pnpm check:rust` (`pnpm check` also runs on push).
-5. Open a PR using the template. PRs are squash-merged, so the PR title must be a Conventional Commit.
+5. Open a PR using the template, with a Conventional Commit as its title. `main` takes changes only
+   through PRs, and all CI checks must pass on a branch that is up to date.
+6. Merge by **squash** (the default: the PR title becomes the commit) or by **rebase**, when every commit
+   in the PR is worth keeping and has a Conventional Commit message. For a large change, prefer a
+   [stack of small PRs](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests).
 
 Read the developer docs first (`pnpm docs:dev`), especially the security model and testing strategy.
 

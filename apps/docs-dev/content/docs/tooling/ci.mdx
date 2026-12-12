@@ -67,6 +67,17 @@ user, with **no extra container flags**.
 
 ## Merge gates (branch protection)
 
+In force now, as the `main` ruleset on GitHub:
+
+- Changes reach `main` only through pull requests, merged by squash or rebase (linear history). No
+  approvals are required while there is one maintainer; review threads must be resolved.
+- All 8 jobs of `ci.yml` pass, on a branch up to date with `main`. **Renaming a job changes its check's
+  name:** update the ruleset too, or every pull request waits for a check that never comes.
+- No force pushes to `main`, and it can't be deleted. An admin can merge a pull request past a failing
+  check in an emergency, but can't push directly.
+
+Planned:
+
 - All `pr.yml` jobs are green. No skipped required jobs.
 - Coverage and mutation gates (see the [requirements matrix](/docs/testing/requirements-matrix)).
 - CODEOWNERS approval for security-critical paths.
