@@ -1,7 +1,19 @@
 {
-  "name": "trapezium",
+  "name": "trapezium-sandbox",
   "version": "0.0.0",
-  "description": "An embeddable sandbox for AI agents: files, shell, Python and JS/TS with real packages. No containers, VMs or services.",
+  "description": "Open-source sandbox library that runs AI-generated code inside your app: files, a shell, Python and JavaScript with real packages. No VMs, containers or hosted services.",
+  "keywords": [
+    "sandbox",
+    "ai-agents",
+    "code-execution",
+    "code-interpreter",
+    "llm",
+    "agent-tools",
+    "pyodide",
+    "typescript"
+  ],
+  "homepage": "https://trapezium.dev",
+  "bugs": "https://github.com/Sarthakbh321/trapezium/issues",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

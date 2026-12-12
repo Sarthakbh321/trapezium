@@ -81,8 +81,8 @@ reference it as `"catalog:"`), `cargo add -p <crate> <dep>`, `uv add <pkg>`. Nev
 ```mermaid
 flowchart LR
   RS["crates/core/src/config (Rust types)"] -->|cargo xtask gen| G["schema/*.json, TS types, Python TypedDicts"]
-  RS --> N["bindings/node (napi-rs) → trapezium on npm"]
-  RS --> P["bindings/python (PyO3) → trapezium on PyPI"]
+  RS --> N["bindings/node (napi-rs) → trapezium-sandbox on npm"]
+  RS --> P["bindings/python (PyO3) → trapezium-sandbox on PyPI"]
   C["tests/conformance/cases/*.json"] --> T1["Rust runner"]
   C --> T2["vitest runner"]
   C --> T3["pytest runner"]

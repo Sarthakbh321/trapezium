@@ -19,7 +19,7 @@ You need [Rust](https://rustup.rs), [uv](https://docs.astral.sh/uv/), [pnpm](htt
 nvm use && pnpm install
 pnpm pyodide:fetch                # the Python runtime
 pnpm build:native                 # the worker and both bindings
-pnpm --filter trapezium build     # the TypeScript API
+pnpm --filter trapezium-sandbox build  # the TypeScript API
 ```
 
 - **Python:** run a script from the repo with `uv run --no-sync python app.py`.

@@ -8,7 +8,7 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "trapezium",
+    "trapezium-sandbox",
 ]
 
 [manifest.dependency-groups]
@@ -1470,7 +1470,7 @@ wheels = [
 ]
 
 [[package]]
-name = "trapezium"
+name = "trapezium-sandbox"
 source = { editable = "bindings/python" }
 
 [[package]]

@@ -23,8 +23,8 @@ No containers, no VMs, no accounts.
 </div>
 
 > [!WARNING]
-> **Pre-alpha: the packages aren't published yet.** `pip install trapezium` will work from the first
-> release. Don't install `trapezium` from npm: that name belongs to an unrelated package.
+> **Pre-alpha: the packages aren't published yet.** `trapezium-sandbox` will be on PyPI and
+> npm from the first release. Don't install `trapezium` from npm: it's an unrelated package.
 
 ```python
 from trapezium import Sandbox
@@ -52,7 +52,7 @@ Install the package and you're ready. It includes the Python and JavaScript runt
 ### Python
 
 ```sh
-pip install trapezium
+pip install trapezium-sandbox
 ```
 
 ```python
@@ -66,10 +66,12 @@ with Sandbox() as sb:
 
 ### TypeScript
 
-The npm package name will be announced with the first release.
+```sh
+npm install trapezium-sandbox
+```
 
 ```ts
-import { Sandbox } from "trapezium";
+import { Sandbox } from "trapezium-sandbox";
 
 const sb = await Sandbox.create();
 await sb.install({ npm: ["zod"] });
@@ -177,9 +179,9 @@ is a request that the host checks.
 - **Attack tests:** CI runs a [suite of escape attempts](tests/escapes) on every push.
 
 > [!CAUTION]
-> trapezium hasn't had an external security audit. It also isn't a virtual machine: an attacker who
+> Trapezium hasn't had an external security audit. It also isn't a virtual machine: an attacker who
 > breaks both the JavaScript engine and the Linux kernel reaches the host. If you run hostile code
-> from many tenants, put trapezium inside gVisor or a microVM.
+> from many tenants, put Trapezium inside gVisor or a microVM.
 
 Anything you pass in, including `env` values and files, is visible to guest code, so never pass
 secrets. The [security model](apps/docs-dev/content/docs/architecture/security.mdx) has the details.

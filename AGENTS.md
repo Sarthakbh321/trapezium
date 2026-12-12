@@ -50,5 +50,5 @@ Run from the repo root with Node from `.nvmrc` (`nvm use`).
 | `pnpm docs:dev` / `pnpm docs:user` | Developer docs (:4322) / user docs (:4321)                                                   |
 | `pnpm docs:build`                  | Build both docs sites (static)                                                               |
 
-Scope to one package: `pnpm --filter trapezium test`, `uv run --no-sync pytest bindings/python/tests`,
+Scope to one package: `pnpm --filter trapezium-sandbox test`, `uv run --no-sync pytest bindings/python/tests`,
 `cargo test -p trapezium-core`.
