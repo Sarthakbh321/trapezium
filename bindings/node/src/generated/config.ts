@@ -95,7 +95,10 @@ export interface JavaScriptRuntimeOptions {
 
 /** Resource limits. */
 export interface Limits {
-  /** Maximum executions running at once in one sandbox. */
+  /**
+   * Maximum executions running at once in one sandbox. Only `1` is supported so far: calls on one
+   * sandbox wait for each other. Use a sandbox each to run code in parallel.
+   */
   max_concurrent_execs: number;
   /**
    * Memory limit per sandbox, in MiB: everything the worker process uses (JavaScript heap,
@@ -111,7 +114,10 @@ export interface Limits {
 
 /** Resource limits. */
 export interface LimitsOptions {
-  /** Maximum executions running at once in one sandbox. */
+  /**
+   * Maximum executions running at once in one sandbox. Only `1` is supported so far: calls on one
+   * sandbox wait for each other. Use a sandbox each to run code in parallel.
+   */
   max_concurrent_execs?: number;
   /**
    * Memory limit per sandbox, in MiB: everything the worker process uses (JavaScript heap,
@@ -167,7 +173,7 @@ export interface NetworkOptions {
 
 /** Package installation. */
 export interface Packages {
-  /** Where downloaded packages are cached. */
+  /** Where downloaded packages are cached. Only `auto` and `memory` work so far. */
   cache: CacheMode;
   /** Cache directory when `cache` is `disk`. `null` picks the user cache directory. */
   cache_dir: string | null;
@@ -181,7 +187,7 @@ export interface Packages {
 
 /** Package installation. */
 export interface PackagesOptions {
-  /** Where downloaded packages are cached. */
+  /** Where downloaded packages are cached. Only `auto` and `memory` work so far. */
   cache?: CacheMode;
   /** Cache directory when `cache` is `disk`. `null` picks the user cache directory. */
   cache_dir?: string | null;
@@ -195,13 +201,13 @@ export interface PackagesOptions {
 
 /** Pre-warmed worker pool. */
 export interface Pool {
-  /** Number of idle workers kept ready, process-wide. `0` disables pre-warming. */
+  /** Number of idle workers kept ready, process-wide. Only `0` (none) is supported so far. */
   size: number;
 }
 
 /** Pre-warmed worker pool. */
 export interface PoolOptions {
-  /** Number of idle workers kept ready, process-wide. `0` disables pre-warming. */
+  /** Number of idle workers kept ready, process-wide. Only `0` (none) is supported so far. */
   size?: number;
 }
 
@@ -211,7 +217,11 @@ export interface PythonRuntime {
   enabled: boolean;
   /** When the interpreter starts. */
   load: LoadMode;
-  /** Packages imported into the startup snapshot, e.g. `["numpy", "pandas"]`. */
+  /**
+   * Python packages installed when the sandbox is created, e.g. `["numpy", "pandas"]`. They're
+   * your choice, not the guest's, so they install even when `packages.install` is off. With
+   * `load = "eager"` they're also loaded into the interpreter.
+   */
   preload: string[];
 }
 
@@ -221,7 +231,11 @@ export interface PythonRuntimeOptions {
   enabled?: boolean;
   /** When the interpreter starts. */
   load?: LoadMode;
-  /** Packages imported into the startup snapshot, e.g. `["numpy", "pandas"]`. */
+  /**
+   * Python packages installed when the sandbox is created, e.g. `["numpy", "pandas"]`. They're
+   * your choice, not the guest's, so they install even when `packages.install` is off. With
+   * `load = "eager"` they're also loaded into the interpreter.
+   */
   preload?: string[];
 }
 

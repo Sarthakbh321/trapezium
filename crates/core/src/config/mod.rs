@@ -81,7 +81,9 @@ pub struct PythonRuntime {
     pub enabled: bool,
     /// When the interpreter starts.
     pub load: LoadMode,
-    /// Packages imported into the startup snapshot, e.g. `["numpy", "pandas"]`.
+    /// Python packages installed when the sandbox is created, e.g. `["numpy", "pandas"]`. They're
+    /// your choice, not the guest's, so they install even when `packages.install` is off. With
+    /// `load = "eager"` they're also loaded into the interpreter.
     pub preload: Vec<String>,
 }
 
@@ -225,7 +227,7 @@ pub struct Packages {
     pub registries: Registries,
     /// Install scripts (`postinstall`, `setup.py`). Never run.
     pub scripts: ScriptsPolicy,
-    /// Where downloaded packages are cached.
+    /// Where downloaded packages are cached. Only `auto` and `memory` work so far.
     pub cache: CacheMode,
     /// Cache directory when `cache` is `disk`. `null` picks the user cache directory.
     pub cache_dir: Option<String>,
@@ -278,11 +280,12 @@ pub enum ScriptsPolicy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CacheMode {
-    /// User cache directory, then the temp directory, then memory (works on read-only filesystems).
+    /// The best place available. For now that's memory.
     Auto,
-    /// In memory only.
+    /// In the host process's memory, until it ends. Holds the packages Pyodide builds (numpy,
+    /// pandas...); others are downloaded for each sandbox.
     Memory,
-    /// On disk at `cache_dir`.
+    /// On disk at `cache_dir`. Not supported yet.
     Disk,
 }
 
@@ -298,7 +301,8 @@ pub struct Limits {
     pub memory_mb: u64,
     /// Maximum bytes captured per output stream; the rest is truncated with a marker.
     pub output_bytes: u64,
-    /// Maximum executions running at once in one sandbox.
+    /// Maximum executions running at once in one sandbox. Only `1` is supported so far: calls on one
+    /// sandbox wait for each other. Use a sandbox each to run code in parallel.
     pub max_concurrent_execs: u32,
 }
 
@@ -308,7 +312,7 @@ impl Default for Limits {
             timeout_s: 60,
             memory_mb: 1024,
             output_bytes: 1 << 20,
-            max_concurrent_execs: 4,
+            max_concurrent_execs: 1,
         }
     }
 }
@@ -372,15 +376,9 @@ pub enum Backend {
 }
 
 /// Pre-warmed worker pool.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Pool {
-    /// Number of idle workers kept ready, process-wide. `0` disables pre-warming.
+    /// Number of idle workers kept ready, process-wide. Only `0` (none) is supported so far.
     pub size: u32,
-}
-
-impl Default for Pool {
-    fn default() -> Self {
-        Self { size: 1 }
-    }
 }

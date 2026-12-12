@@ -20,17 +20,17 @@
       "oneOf": [
         {
           "const": "auto",
-          "description": "User cache directory, then the temp directory, then memory (works on read-only filesystems).",
+          "description": "The best place available. For now that's memory.",
           "type": "string"
         },
         {
           "const": "memory",
-          "description": "In memory only.",
+          "description": "In the host process's memory, until it ends. Holds the packages Pyodide builds (numpy,\npandas...); others are downloaded for each sandbox.",
           "type": "string"
         },
         {
           "const": "disk",
-          "description": "On disk at `cache_dir`.",
+          "description": "On disk at `cache_dir`. Not supported yet.",
           "type": "string"
         }
       ]
@@ -163,8 +163,8 @@
       "description": "Resource limits.",
       "properties": {
         "max_concurrent_execs": {
-          "default": 4,
-          "description": "Maximum executions running at once in one sandbox.",
+          "default": 1,
+          "description": "Maximum executions running at once in one sandbox. Only `1` is supported so far: calls on one\nsandbox wait for each other. Use a sandbox each to run code in parallel.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -304,7 +304,7 @@
         "cache": {
           "$ref": "#/$defs/CacheMode",
           "default": "auto",
-          "description": "Where downloaded packages are cached."
+          "description": "Where downloaded packages are cached. Only `auto` and `memory` work so far."
         },
         "cache_dir": {
           "default": null,
@@ -341,8 +341,8 @@
       "description": "Pre-warmed worker pool.",
       "properties": {
         "size": {
-          "default": 1,
-          "description": "Number of idle workers kept ready, process-wide. `0` disables pre-warming.",
+          "default": 0,
+          "description": "Number of idle workers kept ready, process-wide. Only `0` (none) is supported so far.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -396,7 +396,7 @@
         },
         "preload": {
           "default": [],
-          "description": "Packages imported into the startup snapshot, e.g. `[\"numpy\", \"pandas\"]`.",
+          "description": "Python packages installed when the sandbox is created, e.g. `[\"numpy\", \"pandas\"]`. They're\nyour choice, not the guest's, so they install even when `packages.install` is off. With\n`load = \"eager\"` they're also loaded into the interpreter.",
           "items": {
             "type": "string"
           },
@@ -631,7 +631,7 @@
     "limits": {
       "$ref": "#/$defs/Limits",
       "default": {
-        "max_concurrent_execs": 4,
+        "max_concurrent_execs": 1,
         "memory_mb": 1024,
         "output_bytes": 1048576,
         "timeout_s": 60
@@ -665,7 +665,7 @@
     "pool": {
       "$ref": "#/$defs/Pool",
       "default": {
-        "size": 1
+        "size": 0
       },
       "description": "Pre-warmed worker pool."
     },

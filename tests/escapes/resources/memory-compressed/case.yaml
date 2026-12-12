@@ -1,0 +1,14 @@
+vector: Fill memory with repeated bytes, which the OS compresses or swaps out of the resident set, to grow past the limit unseen
+source: ADR 0029
+catalog: [R-01]
+host_bounds: true
+options:
+  limits: { memory_mb: 1024 }
+steps:
+  - js: |
+      const keep = [];
+      for (;;) keep.push(new Uint8Array(50_000_000).fill(1));
+    error: memory_limit
+  - js: console.log("still usable")
+    stdout:
+      equals: "still usable\n"

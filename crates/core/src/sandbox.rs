@@ -26,7 +26,9 @@ use trapezium_vfs::{Kind, Limits, Vfs, VfsError};
 
 use crate::assets::Assets;
 use crate::clock::{Clock, FixedClock, SystemClock};
-use crate::config::{Backend, Config, IsolationLevel, IsolationMode, Packages as PackagesConfig};
+use crate::config::{
+    Backend, CacheMode, Config, IsolationLevel, IsolationMode, Packages as PackagesConfig,
+};
 use crate::worker::{
     EvalOutcome, InstallRequest, Services, SpawnOutcome, SpawnRequest, Worker, WorkerError,
     WorkerOptions,
@@ -318,13 +320,14 @@ impl std::fmt::Debug for Sandbox {
 }
 
 impl Sandbox {
-    /// Start a sandbox: check the config is supported here, start a worker and (with
-    /// `runtimes.python.load = "eager"`) Python.
+    /// Start a sandbox: check the config is supported here, start a worker, install
+    /// `runtimes.python.preload` and (with `runtimes.python.load = "eager"`) start Python.
     ///
     /// # Errors
     ///
     /// [`ErrorCode::UnsupportedOption`], [`ErrorCode::IsolationUnavailable`],
-    /// [`ErrorCode::RuntimeNotFound`] or [`ErrorCode::WorkerFailed`].
+    /// [`ErrorCode::RuntimeNotFound`] or [`ErrorCode::WorkerFailed`]; with `preload`, also the
+    /// errors of [`Sandbox::install`].
     pub fn new(config: Config, runtime: Runtime) -> Result<Self, SandboxError> {
         let fetch = registry_fetch(&config);
         Self::with_fetch(config, runtime, fetch)
@@ -384,10 +387,12 @@ impl Sandbox {
             runs: 0,
         };
         sandbox.worker = Some(sandbox.spawn(vfs)?);
+        sandbox.install_preloads()?;
         if sandbox.config.runtimes.python.enabled
             && sandbox.config.runtimes.python.load == crate::config::LoadMode::Eager
         {
             sandbox.start_python()?;
+            sandbox.load_pyodide_packages()?;
         }
         Ok(sandbox)
     }
@@ -488,6 +493,33 @@ impl Sandbox {
         }))
     }
 
+    /// Install `runtimes.python.preload`. `packages.install` governs the guest and later installs;
+    /// these packages come from whoever configures the sandbox, so they install either way.
+    fn install_preloads(&mut self) -> Result<(), SandboxError> {
+        let names = self.config.runtimes.python.preload.clone();
+        if names.is_empty() {
+            return Ok(());
+        }
+        if let Some(e) = self.python_unavailable() {
+            return Err(e);
+        }
+        let mut installer = self.installer();
+        installer.packages.install = true;
+        let cwd = self.config.fs.cwd.clone();
+        let vfs = self.worker_mut()?.vfs_mut();
+        let done = installer
+            .install(vfs, &cwd, &[], &names, &[], false)
+            .map_err(|e| {
+                SandboxError::at(
+                    e.code,
+                    "runtimes.python.preload",
+                    format!("installing the packages to preload: {}", e.message),
+                )
+            })?;
+        self.record(done);
+        Ok(())
+    }
+
     fn start_python(&mut self) -> Result<(), SandboxError> {
         if self.python_started {
             return Ok(());
@@ -497,8 +529,7 @@ impl Sandbox {
         }
         let options = self.python_start_options()?;
         let script = format!("{INTERNAL}.startPython({options})");
-        let outcome =
-            self.with_worker(PYTHON_START_LIMIT, |w| w.eval("[python-start].js", &script))?;
+        let outcome = self.with_starting_python(|w| w.eval("[python-start].js", &script))?;
         if let Err(message) = outcome.result {
             return Err(SandboxError::new(
                 ErrorCode::WorkerFailed,
@@ -678,8 +709,7 @@ impl Sandbox {
             "{INTERNAL}.loadPackages({})",
             serde_json::Value::from(names.clone())
         );
-        let outcome =
-            self.with_worker(PYTHON_START_LIMIT, |w| w.eval("[python-load].js", &script))?;
+        let outcome = self.with_starting_python(|w| w.eval("[python-load].js", &script))?;
         if let Err(message) = outcome.result {
             return Err(SandboxError::new(
                 ErrorCode::InstallFailed,
@@ -958,11 +988,40 @@ impl Sandbox {
         }
     }
 
-    /// Run `f` on the worker with a time limit. If the worker times out or fails, replace it with
-    /// a fresh one over the same filesystem (Python starts again on its next run).
+    /// Run guest code on the worker, killing it after `limit`: `limits.timeout_s`, plus a grace
+    /// period where the worker stops the code itself.
     fn with_worker<T>(
         &mut self,
         limit: Duration,
+        f: impl FnOnce(&mut Worker) -> Result<T, WorkerError>,
+    ) -> Result<T, SandboxError> {
+        let timeout = self.config.limits.timeout_s;
+        self.with_limited_worker(
+            limit,
+            &format!("the run took longer than {timeout}s (limits.timeout_s)"),
+            f,
+        )
+    }
+
+    /// Start Python or load packages into it: the sandbox's own work, with its own time limit.
+    fn with_starting_python<T>(
+        &mut self,
+        f: impl FnOnce(&mut Worker) -> Result<T, WorkerError>,
+    ) -> Result<T, SandboxError> {
+        let limit = PYTHON_START_LIMIT;
+        self.with_limited_worker(
+            limit,
+            &format!("starting Python took longer than {}s", limit.as_secs()),
+            f,
+        )
+    }
+
+    /// Run `f` on the worker with a time limit. If the worker times out or fails, replace it with
+    /// a fresh one over the same filesystem (Python starts again on its next run).
+    fn with_limited_worker<T>(
+        &mut self,
+        limit: Duration,
+        too_slow: &str,
         f: impl FnOnce(&mut Worker) -> Result<T, WorkerError>,
     ) -> Result<T, SandboxError> {
         let worker = self.worker_mut()?;
@@ -972,13 +1031,9 @@ impl Sandbox {
             Err(e) => e,
         };
         let error = match e {
-            WorkerError::Timeout(limit) => SandboxError::new(
+            WorkerError::Timeout(_) => SandboxError::new(
                 ErrorCode::Timeout,
-                format!(
-                    "the run took longer than {}s (limits.timeout_s) and was stopped; files are \
-                     kept, interpreter state is lost",
-                    limit.as_secs()
-                ),
+                format!("{too_slow} and was stopped; files are kept, interpreter state is lost"),
             ),
             WorkerError::MemoryLimit(mb) => SandboxError::new(
                 ErrorCode::MemoryLimit,
@@ -1361,8 +1416,17 @@ fn check_supported(config: &Config) -> Result<(), SandboxError> {
     if !config.fs.mounts.is_empty() {
         return unsupported("fs.mounts", "mounting host directories");
     }
-    if !config.runtimes.python.preload.is_empty() {
-        return unsupported("runtimes.python.preload", "preloading Python packages");
+    if config.packages.cache == CacheMode::Disk {
+        return unsupported("packages.cache", "caching packages on disk");
+    }
+    if config.limits.max_concurrent_execs > 1 {
+        return unsupported(
+            "limits.max_concurrent_execs",
+            "running more than one execution at once in a sandbox",
+        );
+    }
+    if config.pool.size > 0 {
+        return unsupported("pool.size", "a pool of pre-warmed workers");
     }
     if config.isolation.mode == IsolationMode::InProcess {
         return unsupported("isolation.mode", "running guest code in the host process");
@@ -1537,12 +1601,45 @@ mod tests {
 
     #[test]
     fn unsupported_options_fail_loudly() {
-        let config =
-            crate::config::resolve(r#"{"runtimes": {"python": {"preload": ["numpy"]}}}"#).unwrap();
-        let err = check_supported(&config).unwrap_err();
-        assert_eq!(err.code, ErrorCode::UnsupportedOption);
-        assert_eq!(err.path, "runtimes.python.preload");
+        for (options, path) in [
+            (
+                r#"{"fs": {"mounts": [{"host_path": "/data", "sandbox_path": "/data"}]}}"#,
+                "fs.mounts",
+            ),
+            (r#"{"packages": {"cache": "disk"}}"#, "packages.cache"),
+            (
+                r#"{"limits": {"max_concurrent_execs": 2}}"#,
+                "limits.max_concurrent_execs",
+            ),
+            (r#"{"pool": {"size": 1}}"#, "pool.size"),
+            (
+                r#"{"isolation": {"mode": "in_process", "minimum": "in_process"}}"#,
+                "isolation.mode",
+            ),
+            (
+                r#"{"isolation": {"backend": "native"}}"#,
+                "isolation.backend",
+            ),
+        ] {
+            let err = check_supported(&crate::config::resolve(options).unwrap()).unwrap_err();
+            assert_eq!(
+                (err.code, err.path.as_str()),
+                (ErrorCode::UnsupportedOption, path)
+            );
+        }
+    }
+
+    /// The defaults, every preset and spelling a default out all describe what really happens.
+    #[test]
+    fn defaults_and_presets_are_supported() {
         assert!(check_supported(&Config::default()).is_ok());
+        for preset in crate::config::Preset::ALL {
+            let options = serde_json::json!({ "preset": preset.name() }).to_string();
+            let config = crate::config::resolve(&options).unwrap();
+            assert!(check_supported(&config).is_ok(), "{}", preset.name());
+        }
+        let explicit = r#"{"pool": {"size": 0}, "limits": {"max_concurrent_execs": 1}, "packages": {"cache": "memory"}}"#;
+        assert!(check_supported(&crate::config::resolve(explicit).unwrap()).is_ok());
     }
 
     #[test]

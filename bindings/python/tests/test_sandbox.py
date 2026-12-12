@@ -100,8 +100,8 @@ def test_bad_options_raise_config_error() -> None:
 
 def test_options_it_cannot_honour_yet() -> None:
     with pytest.raises(SandboxError) as info:
-        Sandbox(**{**HOST, "runtimes": {"python": {"preload": ["numpy"]}}})
-    assert (info.value.code, info.value.path) == ("unsupported_option", "runtimes.python.preload")
+        Sandbox(**{**HOST, "packages": {"cache": "disk"}})
+    assert (info.value.code, info.value.path) == ("unsupported_option", "packages.cache")
 
 
 def test_requests_off_the_allowlist_are_refused() -> None:

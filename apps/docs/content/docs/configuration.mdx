@@ -34,6 +34,7 @@ const sb = await Sandbox.create({
 | `network.mode` | `"off"` | `"allowlist"` allows the hosts in `network.allow`. `"on"` allows any public host |
 | `network.allow` | `[]` | Hosts as `host:port` |
 | `packages.install` | `true` | Whether packages can be installed |
+| `runtimes.python.preload` | `[]` | Python packages to install when the sandbox is created, such as `["numpy"]`. They install even when `packages.install` is `false` |
 | `packages.registries` | npm, PyPI, Pyodide | Where packages come from |
 | `env` | `{}` | Extra environment variables for the code |
 | `isolation.minimum` | `"locked"` | The weakest isolation to accept. `"process"` runs without the operating system lock |
@@ -47,4 +48,5 @@ TypeScript. Your own options win.
 |---|---|
 | `offline` | No package installs |
 | `strict` | No package installs, 256 MiB of memory, 15 seconds per run |
+| `datascience` | Python ready with numpy, pandas and matplotlib, 2 GiB of memory. Creating the first sandbox takes longer, because it downloads them |
 | `dev_agent` | Network access to GitHub, npm and PyPI, 5 minutes per run, 4 GiB of files |

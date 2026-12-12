@@ -105,14 +105,13 @@ describe("Sandbox.create", () => {
   });
 
   it("refuses options it can't honour yet", async () => {
-    const err = await Sandbox.create({
-      ...host,
-      runtimes: { python: { preload: ["numpy"] } },
-    }).catch((e: unknown) => e);
+    const err = await Sandbox.create({ ...host, packages: { cache: "disk" } }).catch(
+      (e: unknown) => e,
+    );
     expect(err).toMatchObject({
       name: "SandboxError",
       code: "unsupported_option",
-      path: "runtimes.python.preload",
+      path: "packages.cache",
     });
   });
 
