@@ -7,9 +7,9 @@ description: Phases, each gated by the tests that prove its requirements.
 |---|---|---|
 | **0. Foundations** (done) | Scaffold the monorepo, toolchain, CI skeleton (`pr.yml` static + unit), both docs sites, config schema + codegen, testkit (fake clock, fixture registry) | `pnpm check` green locally and in CI. Docs build |
 | **1. Spike** (done) | deno_core host + Pyodide. Node API core (fs/path/buffer). npm and PyPI install into the VFS. Seccomp/Landlock worker in Docker and kind. Size measurement | [Spike exit criteria](/docs/research/findings#spike-exit-criteria). ADRs 0002/0003 accepted or revised |
-| **2. Linux MVP** | VFS (guest writes, `sb.fs` [file API](/docs/architecture#files-in-and-out)), shell, installer (npm + PyPI/Pyodide), JS/TS + Python guests, [Node API layer](#node-api-layer), policy, limits, both bindings, escape suite v1, conformance v1, E2E install matrix, [workload corpus](#workload-corpus) runner and gate. Lambda lockdown probe (moved from phase 1; needs an AWS account) | R1–R8 gating tests green on Linux. Workload support matrix published, no `supported` workload failing. First alpha on PyPI and npm |
+| **2. Linux MVP** | VFS (guest writes, `sb.fs` [file API](/docs/architecture#files-in-and-out)), shell, installer (npm + PyPI/Pyodide), JS/TS + Python guests, [Node API layer](#node-api-layer), policy, limits, both bindings, escape suite v1, conformance v1, E2E install matrix, [workload corpus](#workload-corpus) runner and gate. Lambda lockdown probe (moved from phase 1; needs an AWS account) | R1–R8 gating tests green on Linux. Workload support matrix published, no `supported` workload failing. |
 | **2b. Integrations** | An [MCP server](#integrations) (`trapezium mcp`, stdio), then thin adapters for agent frameworks: LangChain/LangGraph (Python + JS) and the Vercel AI SDK, then the OpenAI Agents SDK, smolagents and Pydantic AI, then others on demand. Separate packages over the public API, with secure defaults | Each published with an example agent. CI runs a real tool call per adapter against a pinned framework version. Escape suite green through the MCP server |
-| **3. macOS** | Seatbelt lockdown, macOS wheels and packages, macOS escape suite | Gates green on macOS |
+| **3. macOS and the first alpha** | [Seatbelt lockdown, macOS packages and CI](#macos-before-the-alpha), then the packaging and release workflow for Linux and macOS | Gates and the escape suite green on macOS with `isolation.minimum = "locked"`. Packages install and run on clean Linux and macOS machines. First alpha on PyPI and npm |
 | **4. Windows + edge** | AppContainer lockdown. `in-process` mode for edge runtimes | Gates green on Windows |
 | **4b. Performance** | Startup: Pyodide memory snapshots, V8 compiled-WASM cache, pre-warmed pool. Measured against the [performance targets](/docs/architecture#performance-targets-to-be-validated-in-phase-4b) | Targets met, or revised with measurements |
 | **5. Hardening → 1.0** | OSS-Fuzz, mutation gates, deploy canaries, red-team loop, external security audit, `native` backend (opt-in) | Audit findings closed |
@@ -78,6 +78,33 @@ description: Phases, each gated by the tests that prove its requirements.
 |---|---|---|
 | Remove the `deny.toml` exceptions for hickory 0.25 (17 RUSTSEC advisories) and `rustls-pemfile` | deno_fetch 0.285 requires hickory-resolver 0.25; the fixes are in 0.26. The code is compiled into the worker but never runs (the engine replaces deno_fetch's network ops) | A deno_fetch release on hickory 0.26 ([denoland/deno#36322](https://github.com/denoland/deno/pull/36322)); drop the exceptions and `cargo deny check` stays green |
 | `curl` with bundled short flags (`-sL`, `-fsSL`) | bashkit 0.23's `curl` parses each flag separately, and its builtin can't be wrapped | Fixed in bashkit (upstream issue), then a test with `curl -fsSL` |
+
+
+## macOS before the alpha
+
+The alpha ships for Linux and macOS together, so most developers can try it without giving up the OS
+lockdown. Until then a Mac needs `isolation.minimum = "process"`.
+
+**Feasibility (measured 2026-12-12, macOS 26.4, arm64).** A probe applied the Seatbelt profile
+`(version 1)(deny default)`, with no exceptions, to the real worker after its engine had started.
+JavaScript (with the JIT), Python, the shell, child processes and pandas all ran. Opening files,
+creating files, connecting, forking, starting programs and signalling the parent all failed with
+`EPERM`. A bare `socket()` call still succeeds, but can't connect.
+
+| Step | Work | Done when |
+|---|---|---|
+| 1. Lockdown | `crates/lockdown-macos`: `sandbox_init` with deny-all, applied where the Linux worker applies seccomp; resource limits; exit when the parent dies. `LockdownReport` gains the Seatbelt state and `is_locked` accepts it. An ADR | `Sandbox()` works on a Mac with the defaults |
+| 2. Proof | Lockdown tests like Linux's (files, network, processes, signals, shared memory, Mach services). The escape suite and conformance cases run with `locked` on macOS | All green on Apple silicon and Intel |
+| 3. CI | A macOS job on pull requests, required by the `main` ruleset | Green and required |
+| 4. Packages | Wheels and npm packages for macOS arm64 and x64 next to Linux's, with a signed worker | A clean Mac installs and runs the README example |
+| 5. Docs | Remove the macOS workaround from the README, website and docs; update the threat model | No page asks Mac users to weaken isolation |
+
+**Known limits:**
+- `sandbox_init` is deprecated. It has no replacement for command-line programs, and Chrome relies on
+  it too. Each macOS release needs a test run.
+- A process that is already in a Seatbelt sandbox can't apply a second one (confirmed by the probe).
+  Apps in the Mac App Sandbox, and coding agents that sandbox their commands, get
+  `isolation_unavailable` with an error that explains why. It never falls back silently.
 
 ## Node API layer
 
