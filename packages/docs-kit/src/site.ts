@@ -17,13 +17,15 @@ export interface DocsSite {
   layout: () => BaseLayoutProps;
 }
 
-/** trapezium's mark: a trapezium on an ink tile (theme-aware). */
+/** trapezium's mark: three layers on a tile. The same drawing as `assets/favicon.svg`. */
 const Logo = () =>
   createElement(
     "svg",
     { viewBox: "0 0 32 32", width: 20, height: 20, "aria-hidden": true },
-    createElement("rect", { width: 32, height: 32, rx: 7, fill: "var(--color-fd-foreground)" }),
-    createElement("path", { d: "M11 9h10l5 14H6z", fill: "var(--color-fd-primary)" }),
+    createElement("rect", { width: 32, height: 32, rx: 7, fill: "#24104F" }),
+    createElement("path", { d: "M10 8H22L23 12H9Z", fill: "#F2EDFF" }),
+    createElement("path", { d: "M8.5 14H23.5L24.5 18H7.5Z", fill: "#B79BFA" }),
+    createElement("path", { d: "M7 20H25L26 24H6Z", fill: "#7F52EA" }),
   );
 
 export function defineDocsSite(
