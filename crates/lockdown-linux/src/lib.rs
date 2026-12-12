@@ -188,7 +188,7 @@ fn seccomp() -> Result<(), String> {
     let last = fail_filters(FAIL_LAST)?;
     // Stacked filters: the strictest result wins, so FAIL syscalls get their errno (stricter than
     // the allowlist's "allow") and everything unlisted is killed (stricter than any errno).
-    // Installing a filter calls `prctl`, so the filter that fails `prctl` goes on last.
+    // Installing a filter calls `prctl` and `seccomp`, so the filter that fails them goes on last.
     for filter in fail.iter().chain([&allow]).chain(&last) {
         seccompiler::apply_filter_all_threads(filter).map_err(|e| e.to_string())?;
     }

@@ -22,14 +22,18 @@ pub const FAIL: &[(i64, i32)] = &[
     (SYS_clone3, ENOSYS),
 ];
 
-/// Like [`FAIL`], but installed after the allowlist: installing a filter calls `prctl`
-/// (`PR_SET_NO_NEW_PRIVS`), so these must come last or the filters after them never go on.
+/// Like [`FAIL`], but installed last, after the allowlist: installing a filter calls `prctl`
+/// (`PR_SET_NO_NEW_PRIVS`) and then `seccomp`, so failing either earlier keeps the later filters
+/// off. The allowlist lets both through; this last filter is what fails them.
 pub const FAIL_LAST: &[(i64, i32)] = &[
     // V8 on arm64 calls `prctl` while it sets up an engine: a `node` command or a child process
     // after lockdown was killed for it (syscall 167 in the audit log; x86_64 never calls it).
     // EINVAL ("option not supported") leaves V8 on its fallback, and still nothing can change the
     // process's attributes (dumpable, no_new_privs, seccomp) once it is locked down.
     (SYS_prctl, EINVAL),
+    // Only needed to install the filters. Afterwards a compromised worker can't add a filter of
+    // its own either (it could only restrict itself further, but there is no need to allow it).
+    (SYS_seccomp, EINVAL),
 ];
 
 /// Syscall numbers the worker may make. Anything not here or in [`FAIL`] kills the process.
