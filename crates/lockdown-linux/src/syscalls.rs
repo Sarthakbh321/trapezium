@@ -26,15 +26,18 @@ pub const FAIL: &[(i64, i32)] = &[
 /// (`PR_SET_NO_NEW_PRIVS`) and then `seccomp`, so failing either earlier keeps the later filters
 /// off. The allowlist lets both through; this last filter is what fails them.
 pub const FAIL_LAST: &[(i64, i32)] = &[
-    // V8 on arm64 calls `prctl` while it sets up an engine: a `node` command or a child process
-    // after lockdown was killed for it (syscall 167 in the audit log; x86_64 never calls it).
-    // EINVAL ("option not supported") leaves V8 on its fallback, and still nothing can change the
-    // process's attributes (dumpable, no_new_privs, seccomp) once it is locked down.
+    // Nothing can change the process's attributes (dumpable, no_new_privs, seccomp) once it is
+    // locked down. One option is answered differently: see [`PRCTL_IGNORED`].
     (SYS_prctl, EINVAL),
     // Only needed to install the filters. Afterwards a compromised worker can't add a filter of
     // its own either (it could only restrict itself further, but there is no need to allow it).
     (SYS_seccomp, EINVAL),
 ];
+
+/// The `prctl` option that reports success without running. V8 on arm64 labels its memory regions
+/// with it, and aborts if that fails after it frees pages, as it does on every exit (x86_64 never
+/// calls it). The label only shows in `/proc/<pid>/maps`, so nothing depends on it being set.
+pub const PRCTL_IGNORED: c_int = PR_SET_VMA;
 
 /// Syscall numbers the worker may make. Anything not here or in [`FAIL`] kills the process.
 pub const ALLOWED: &[i64] = &[

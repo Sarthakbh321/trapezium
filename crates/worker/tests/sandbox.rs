@@ -822,3 +822,39 @@ fn workers_outlive_the_threads_that_start_them() {
         .unwrap();
     assert_eq!(out.stdout, "still here\n");
 }
+
+/// The worker's own stderr is the host's, so anything the engine prints there reaches our users. A
+/// worker that crashes while it exits has already sent its results, so only this output shows it:
+/// V8 on arm64 aborted on every exit when the lockdown refused to let it label memory.
+#[test]
+fn workers_exit_without_a_word() {
+    const CHILD: &str = "TRZ_QUIET_EXIT";
+    if std::env::var_os(CHILD).is_some() {
+        let mut sb = sandbox(json!({}));
+        let js = "const a = []; for (let i = 0; i < 1e5; i++) a.push({ i }); console.log('js')";
+        assert_eq!(sb.run(Language::Javascript, js).unwrap().stdout, "js\n");
+        assert_eq!(sb.shell("node -e 'console.log(1)'").unwrap().stdout, "1\n");
+        if pyodide_dir().is_some() {
+            let out = sb.run(Language::Python, "print('py')").unwrap();
+            assert_eq!(out.stdout, "py\n", "{}", out.stderr);
+        }
+        sb.close();
+        return;
+    }
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "workers_exit_without_a_word", "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&child.stderr);
+    assert!(child.status.success(), "{stderr}");
+    let stderr: Vec<&str> = stderr
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with("skipped: "))
+        .collect();
+    assert!(
+        stderr.is_empty(),
+        "the worker printed:\n{}",
+        stderr.join("\n")
+    );
+}

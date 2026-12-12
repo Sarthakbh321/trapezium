@@ -18,10 +18,13 @@ use landlock::{
 use rustix::process::{
     Resource, Rlimit, Signal, getppid, set_parent_process_death_signal, setrlimit,
 };
-use seccompiler::{BpfProgram, SeccompAction, SeccompFilter, SeccompRule, TargetArch};
+use seccompiler::{
+    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
+    SeccompRule, TargetArch,
+};
 use trapezium_ipc::LockdownReport;
 
-pub use syscalls::{ALLOWED, FAIL, FAIL_LAST};
+pub use syscalls::{ALLOWED, FAIL, FAIL_LAST, PRCTL_IGNORED};
 
 /// The newest Landlock ABI we know how to use. Older kernels get the best they support.
 const LANDLOCK_ABI: ABI = ABI::V6;
@@ -160,12 +163,35 @@ pub fn allowlist_filter() -> Result<BpfProgram, String> {
     .map_err(|e| e.to_string())
 }
 
+/// Matches `prctl` calls whose option is (`Eq`) or isn't (`Ne`) [`PRCTL_IGNORED`].
+fn prctl_option(op: SeccompCmpOp) -> Result<SeccompRule, String> {
+    let option = u64::try_from(PRCTL_IGNORED).map_err(|e| e.to_string())?;
+    // The kernel reads the option as an `int`, so the argument's upper half doesn't count.
+    SeccompCondition::new(0, SeccompCmpArgLen::Dword, op, option)
+        .and_then(|condition| SeccompRule::new(vec![condition]))
+        .map_err(|e| e.to_string())
+}
+
+/// `prctl` with [`PRCTL_IGNORED`] returns 0 and doesn't run: an "error" of 0 is success.
+fn ignore_filter() -> Result<BpfProgram, String> {
+    let arch = target_arch().ok_or("unsupported architecture")?;
+    let rules = BTreeMap::from([(libc::SYS_prctl, vec![prctl_option(SeccompCmpOp::Eq)?])]);
+    SeccompFilter::new(rules, SeccompAction::Allow, SeccompAction::Errno(0), arch)
+        .and_then(TryInto::try_into)
+        .map_err(|e| e.to_string())
+}
+
 /// One filter per errno in `list`: matching syscalls fail with it, everything else passes.
 fn fail_filters(list: &[(i64, i32)]) -> Result<Vec<BpfProgram>, String> {
     let arch = target_arch().ok_or("unsupported architecture")?;
     let mut by_errno: BTreeMap<i32, BTreeMap<i64, Vec<SeccompRule>>> = BTreeMap::new();
     for &(nr, errno) in list {
-        by_errno.entry(errno).or_default().insert(nr, Vec::new());
+        let rules = if nr == libc::SYS_prctl {
+            vec![prctl_option(SeccompCmpOp::Ne)?]
+        } else {
+            Vec::new()
+        };
+        by_errno.entry(errno).or_default().insert(nr, rules);
     }
     by_errno
         .into_iter()
@@ -186,11 +212,12 @@ fn fail_filters(list: &[(i64, i32)]) -> Result<Vec<BpfProgram>, String> {
 fn seccomp() -> Result<(), String> {
     let fail = fail_filters(FAIL)?;
     let allow = allowlist_filter()?;
+    let ignore = ignore_filter()?;
     let last = fail_filters(FAIL_LAST)?;
     // Stacked filters: the strictest result wins, so FAIL syscalls get their errno (stricter than
     // the allowlist's "allow") and everything unlisted is killed (stricter than any errno).
     // Installing a filter calls `prctl` and `seccomp`, so the filter that fails them goes on last.
-    for filter in fail.iter().chain([&allow]).chain(&last) {
+    for filter in fail.iter().chain([&allow, &ignore]).chain(&last) {
         seccompiler::apply_filter_all_threads(filter).map_err(|e| e.to_string())?;
     }
     Ok(())
