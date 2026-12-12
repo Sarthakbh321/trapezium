@@ -7,7 +7,6 @@
 
 pub mod assets;
 pub mod calls;
-mod cjs;
 pub mod clock;
 pub mod config;
 pub mod envelope;

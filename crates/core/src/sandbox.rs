@@ -25,7 +25,6 @@ use trapezium_pkg::{Fetch, HttpFetch, Installed, PkgError, npm, pyodide, pypi};
 use trapezium_vfs::{Kind, Limits, Vfs, VfsError};
 
 use crate::assets::Assets;
-use crate::calls::strip_types;
 use crate::clock::{Clock, FixedClock, SystemClock};
 use crate::config::{Backend, Config, IsolationLevel, IsolationMode, Packages as PackagesConfig};
 use crate::worker::{
@@ -436,23 +435,13 @@ impl Sandbox {
         }
         self.runs += 1;
         let cwd = self.config.fs.cwd.trim_end_matches('/');
-        let (path, code) = if language == Language::Typescript {
-            let path = format!("{cwd}/[run-{}].ts", self.runs);
-            match strip_types(&path, code.to_owned()) {
-                Ok(code) => (path, code),
-                // A syntax error is the guest's error, like any other.
-                Err(e) => {
-                    return Ok(RunOutcome::Exit {
-                        code: 1,
-                        stdout: String::new(),
-                        stderr: format!("{}\n", e.message),
-                        dropped: (0, 0),
-                    });
-                }
-            }
+        // TypeScript is sent as written: the worker strips its types (ADR 0027).
+        let ext = if language == Language::Typescript {
+            "ts"
         } else {
-            (format!("{cwd}/[run-{}].mjs", self.runs), code.to_owned())
+            "mjs"
         };
+        let (path, code) = (format!("{cwd}/[run-{}].{ext}", self.runs), code.to_owned());
         let timeout = self.timeout();
         let mut installed = Vec::new();
         let mut services = self.services(&mut installed);

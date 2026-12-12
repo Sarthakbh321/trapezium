@@ -331,12 +331,7 @@ pub(crate) struct Loaded {
 }
 
 pub(crate) fn load(state: &OpState, path: String) -> Result<(ModuleFormat, String), JsErrorBox> {
-    match host_call(state, Call::LoadModule { path: path.clone() })? {
-        (Reply::Module { format }, body) => String::from_utf8(body)
-            .map(|source| (format, source))
-            .map_err(|_| JsErrorBox::generic(format!("[EINVAL] {path} isn't UTF-8"))),
-        (other, _) => Err(unexpected(&other)),
-    }
+    crate::source::load(state.borrow::<SharedCalls>().as_ref(), &path).map_err(|e| call_error(&e))
 }
 
 /// `{ format: "esm" | "commonjs" | "json", source }`

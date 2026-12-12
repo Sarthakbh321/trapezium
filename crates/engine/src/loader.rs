@@ -1,7 +1,8 @@
 //! ES module loader. Three kinds of specifier load, none of them from the host OS:
 //!
-//! - `file:///…`: guest modules in the VFS. The host resolves them (Node's algorithm) and loads
-//!   them (TypeScript type-stripped). CommonJS modules are wrapped in an ES facade.
+//! - `file:///…`: guest modules in the VFS. The host resolves them (Node's algorithm) and reads
+//!   them; types are stripped and the format detected here ([`crate::source`]). CommonJS modules
+//!   are wrapped in an ES facade.
 //! - `node:<name>`: the built-in Node modules bundled from packages/node-api
 //!   (`js/generated/node-api.js`).
 //! - `asset:///…`: the engine's read-only assets (Pyodide).
@@ -17,6 +18,8 @@ use std::sync::LazyLock;
 
 use deno_error::JsErrorBox;
 use trapezium_ipc::{Call, ModuleFormat, Reply, ResolveMode};
+
+use crate::source;
 
 use crate::{GUEST_CWD, SharedAssets, SharedCalls};
 
@@ -99,18 +102,9 @@ impl Loader {
             .ok()
             .and_then(|p| p.to_str().map(str::to_owned))
             .ok_or_else(|| JsErrorBox::type_error(format!("Module not found: {specifier}")))?;
-        let (format, body) = match self
-            .calls
-            .call(Call::LoadModule { path: path.clone() }, &[])
-        {
-            Ok((Reply::Module { format }, body)) => (format, body),
-            Ok((other, _)) => {
-                return Err(JsErrorBox::type_error(format!(
-                    "unexpected reply {other:?}"
-                )));
-            }
-            Err(e) => return Err(JsErrorBox::type_error(e.message)),
-        };
+        let (format, code) = source::load(self.calls.as_ref(), &path)
+            .map_err(|e| JsErrorBox::type_error(e.message))?;
+        let body = code.into_bytes();
         let (module_type, code) = match format {
             ModuleFormat::Esm => (ModuleType::JavaScript, body),
             ModuleFormat::Json => (ModuleType::Json, body),
@@ -128,22 +122,10 @@ impl Loader {
 
     /// The ES module an importer of CommonJS gets, as in Node: the module runs through `require`
     /// (so its cache is shared), `module.exports` is the default export, and each name the host
-    /// finds it exporting ([`Call::CjsExports`]) is a named export, read once it has run.
+    /// it exports ([`source::cjs_exports`]) is a named export, read once it has run.
     fn cjs_facade(&self, path: &str) -> Result<String, JsErrorBox> {
-        let names = match self.calls.call(
-            Call::CjsExports {
-                path: path.to_owned(),
-            },
-            &[],
-        ) {
-            Ok((Reply::CjsExports { names }, _)) => names,
-            Ok((other, _)) => {
-                return Err(JsErrorBox::type_error(format!(
-                    "unexpected reply {other:?}"
-                )));
-            }
-            Err(e) => return Err(JsErrorBox::type_error(e.message)),
-        };
+        let names = source::cjs_exports(self.calls.as_ref(), path)
+            .map_err(|e| JsErrorBox::type_error(e.message))?;
         let path = serde_json::to_string(path).unwrap_or_default();
         let mut code = format!(
             "const m = {INTERNAL}.requireCjs({path});\nexport default m;\nexport {{ m as \"module.exports\" }};\n"

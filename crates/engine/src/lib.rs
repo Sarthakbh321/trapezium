@@ -4,11 +4,13 @@
 //! [`AssetSource`], guest files and modules from [`HostCalls`] (the host's VFS), and guest output
 //! is captured into [`Output`]. See ADR 0004.
 
+mod cjs;
 mod embed;
 mod fetch;
 mod loader;
 mod ops;
 mod process;
+mod source;
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -316,7 +318,8 @@ impl Engine {
             .map_err(|e| self.js_error(&e))
     }
 
-    /// Run `code` (JavaScript, ESM) as a module named `path`, and drive the event loop until it and
+    /// Run `code` (an ES module; TypeScript when `path` ends in `.ts`, `.mts` or `.cts`) as a module
+    /// named `path`, and drive the event loop until it and
     /// everything it scheduled has finished. Its imports resolve from `path`'s directory; nothing is
     /// read from the VFS for `path` itself. Unlike [`Engine::run_module`] this can be called any
     /// number of times, each with a new `path`.
@@ -329,6 +332,11 @@ impl Engine {
         let _guard = self.tokio.enter();
         let specifier = ModuleSpecifier::from_file_path(path)
             .map_err(|()| EngineError::Js(format!("not an absolute path: {path}")))?;
+        let code = if source::is_typescript(path) {
+            source::strip_types(path, code).map_err(EngineError::Js)?
+        } else {
+            code
+        };
         self.code_modules.borrow_mut().insert(specifier.clone());
         let runtime = &mut self.runtime;
         self.tokio

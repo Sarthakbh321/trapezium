@@ -70,7 +70,9 @@ sequenceDiagram
 
 ## Guest runtimes
 
-- **JS/TS:** runs directly in V8 with JIT. TS is type-stripped on the host side by swc. ESM and CJS
+- **JS/TS:** runs directly in V8 with JIT. TS is type-stripped by swc in the worker, which also
+  detects ES modules and finds CommonJS export names: the host never parses guest source
+  ([ADR 0027](/docs/decisions/0027-guest-source-is-parsed-in-the-worker)). ESM and CJS
   resolution happens over the VFS `node_modules`. `node:*` built-ins are implemented on our ops
   (fs, path, buffer, events, stream, url, util, crypto, timers, process-lite).
   `child_process` runs each process in a new worker's shell

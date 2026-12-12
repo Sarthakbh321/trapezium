@@ -1209,7 +1209,11 @@ fn run_isolated(id: &str) -> Outcome {
     let mut outcome = match out {
         Ok(out) => {
             let stdout = String::from_utf8_lossy(&out.stdout);
-            match stdout.lines().find_map(|l| l.strip_prefix(RESULT_PREFIX)) {
+            // libtest may print `test escape_suite ... ` on the same line first.
+            match stdout
+                .lines()
+                .find_map(|l| l.split_once(RESULT_PREFIX).map(|(_, json)| json))
+            {
                 Some(json) => serde_json::from_str(json).unwrap_or_else(|e| Outcome {
                     problems: vec![format!("unreadable result from the child process: {e}")],
                     ..Outcome::default()

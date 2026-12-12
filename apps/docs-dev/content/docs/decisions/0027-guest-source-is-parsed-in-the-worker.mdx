@@ -1,0 +1,44 @@
+---
+title: "0027: Guest source is parsed in the worker"
+description: TypeScript type stripping, ES module detection and the CommonJS export scan move from the host to the locked-down worker, so source that crashes a parser costs one worker, not the host process.
+---
+
+**Status:** Accepted · 2026-12-12
+
+## Context
+The host parsed guest-written JavaScript and TypeScript with swc in three places: stripping types
+(`run_ts` and every `.ts` module), deciding whether a `.js` file is an ES module (Node's syntax
+detection), and finding a CommonJS module's export names for `import { x } from "cjs"`
+([ADR 0009](/docs/decisions/0009-host-side-modules-and-installs),
+[ADR 0017](/docs/decisions/0017-cjs-named-exports)). The calls ran under `catch_unwind`, which
+turns a panic into an error but can't catch a stack overflow: swc's parser, visitors and drop glue
+recurse, so a file with a few hundred thousand nested brackets aborted the host process. The escape
+suite's H-01 case did exactly that from guest code.
+
+swc's `stacker` feature grows the stack for the parser only, and caps on nesting depth or a
+big-stack thread only move the limit. Any parser of guest input on the host is a way to crash it.
+
+## Decision
+- **The worker parses guest source.** Type stripping, syntax detection and the CommonJS export
+  scan run in the engine (`crates/engine/src/source.rs`, `cjs.rs`). The host no longer depends on
+  swc.
+- **`LoadModule` returns the file as written** (protocol 13): `Reply::Module { format }` with the
+  raw source as the body, where `format` is what the extension or the nearest `package.json`
+  `type` says, or `None` when only the syntax can tell. The engine strips types, then detects.
+- **`CjsExports` is gone.** The engine follows a module's re-exports itself, with `Resolve` and
+  `LoadModule` calls, at most 256 modules per import as before.
+- **`run_ts` sends the TypeScript**, and the engine strips it before running. A syntax error is
+  still the guest's error (exit 1, the message on stderr).
+- The host still resolves specifiers (`oxc_resolver`) and reads `package.json` files with
+  `serde_json`, whose nesting limit (128) turns deep JSON into an error. These stay under
+  `catch_unwind`.
+
+## Consequences
+- Source that overflows a parser's stack kills only the worker: that run fails with
+  `worker_failed`, files are kept, and the next run starts a new worker.
+- A CommonJS import with re-exports makes one host call per module instead of one in total. Module
+  loading is batched and cached in phase 4b if this shows up in measurements.
+- The worker binary grows by swc's parser and type stripper; the host's native modules shrink by
+  the same. The size gate covers the worker.
+- A compromised worker can now lie about the format of its own modules, which only affects
+  itself.

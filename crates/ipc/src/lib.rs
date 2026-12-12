@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 12;
+pub const PROTOCOL_VERSION: u32 = 13;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -133,12 +133,10 @@ pub enum Call {
         referrer: String,
         mode: ResolveMode,
     },
-    /// Load a module for execution (TypeScript is type-stripped). Replies [`Reply::Module`].
+    /// Read a module's source as written, with what its extension or `package.json` says about its
+    /// format. The worker strips types and detects the format itself: the host never parses guest
+    /// source. Replies [`Reply::Module`].
     LoadModule { path: String },
-    /// The names a CommonJS module exports, found without running it (as Node's cjs-module-lexer
-    /// does), its re-exports followed. ES modules importing it get them as named exports. Replies
-    /// [`Reply::CjsExports`].
-    CjsExports { path: String },
     /// Write the call's body to a file. Replies [`Reply::Done`].
     WriteFile { path: String, mode: WriteMode },
     /// Create a directory (and, if `recursive`, its missing parents). Replies [`Reply::Done`].
@@ -298,10 +296,9 @@ pub enum Reply {
     Dir {},
     /// `path` is an absolute VFS path, or `node:<name>` for a built-in module.
     Resolved { path: String },
-    /// Body = the JavaScript source (or JSON text).
-    Module { format: ModuleFormat },
-    /// The export names of a CommonJS module, sorted, without `default`.
-    CjsExports { names: Vec<String> },
+    /// Body = the source as written (TypeScript not stripped). `format` is set when the extension
+    /// or the nearest `package.json` `type` decides it, `None` when only the syntax can tell.
+    Module { format: Option<ModuleFormat> },
     /// The change was made.
     Done {},
     /// The result of [`Call::Install`]. A failed install (no such package, a conflict...) is
@@ -606,7 +603,7 @@ mod tests {
             HostMsg::Reply {
                 id: 5,
                 result: Ok(Reply::Module {
-                    format: ModuleFormat::CommonJs,
+                    format: Some(ModuleFormat::CommonJs),
                 }),
             },
             b"module.exports = 1",
@@ -614,20 +611,9 @@ mod tests {
         roundtrip(
             HostMsg::Reply {
                 id: 7,
-                result: Ok(Reply::CjsExports {
-                    names: vec!["utils".into(), "with-dash".into()],
-                }),
+                result: Ok(Reply::Module { format: None }),
             },
-            b"",
-        );
-        roundtrip(
-            WorkerMsg::Call {
-                id: 10,
-                call: Call::CjsExports {
-                    path: "/w/node_modules/xlsx/xlsx.js".into(),
-                },
-            },
-            b"",
+            b"export const a: number = 1;",
         );
         roundtrip(
             HostMsg::Reply {

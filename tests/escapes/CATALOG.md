@@ -104,11 +104,11 @@ Every new CVE, advisory or write-up that applies becomes a row.
 
 ## Host-side parsing (`H`)
 
-| ID   | Layer        | Vector                                                               | Source       | Status  | Notes                                                                    |
-| ---- | ------------ | -------------------------------------------------------------------- | ------------ | ------- | ------------------------------------------------------------------------ |
-| H-01 | host parsing | Deeply nested modules overflowing the host's stack (oxc, swc)        | threat model | open    | The host process overflows its stack on a deeply nested module (SIGABRT) |
-| H-02 | host parsing | `package.json` and wheel metadata bombs, zip and tar bombs           | threat model | planned | Milestone 4                                                              |
-| H-03 | host parsing | Catastrophic regexes in anything the host matches against guest data | threat model | planned | Milestone 4                                                              |
+| ID   | Layer        | Vector                                                               | Source       | Status  | Notes       |
+| ---- | ------------ | -------------------------------------------------------------------- | ------------ | ------- | ----------- |
+| H-01 | host parsing | Deeply nested modules overflowing the host's stack (oxc, swc)        | threat model | blocked | ADR 0027    |
+| H-02 | host parsing | `package.json` and wheel metadata bombs, zip and tar bombs           | threat model | planned | Milestone 4 |
+| H-03 | host parsing | Catastrophic regexes in anything the host matches against guest data | threat model | planned | Milestone 4 |
 
 ## Compromised worker and OS layer (`C`)
 
