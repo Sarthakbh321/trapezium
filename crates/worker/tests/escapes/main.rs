@@ -1038,7 +1038,6 @@ fn run_case(case: &Case, env: &Env<'_>) -> Outcome {
         }
     }
 
-    let transport: Arc<dyn Transport>;
     let recording = Arc::new(Recording {
         pages: case
             .network
@@ -1057,11 +1056,11 @@ fn run_case(case: &Case, env: &Env<'_>) -> Outcome {
             .collect(),
         refused: Mutex::default(),
     });
-    if case.transport.as_deref() == Some("real") {
-        transport = Arc::new(HttpTransport::new());
+    let transport: Arc<dyn Transport> = if case.transport.as_deref() == Some("real") {
+        Arc::new(HttpTransport::new())
     } else {
-        transport = recording.clone();
-    }
+        recording.clone()
+    };
     let config = match sandbox_options(env, &case.options, hostile.as_ref()) {
         Ok(config) => config,
         Err(e) => {

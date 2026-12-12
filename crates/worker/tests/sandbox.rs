@@ -567,8 +567,10 @@ fn installs_pyodide_packages_and_reloads_them_after_a_restart() {
         eprintln!("skipped: run `pnpm pyodide:fetch pandas`");
         return;
     }
+    // Room for importing pandas in a debug build on a busy CI runner (about 5 s on a laptop); the
+    // limit is only reached on purpose below, to force a new worker.
     let config = options(json!({
-        "limits": { "timeout_s": 10 },
+        "limits": { "timeout_s": 30 },
         "packages": { "registries": { "pyodide": PYODIDE_INDEX } },
     }));
     let core = core_only_pyodide(&full, "pyodide-install");
