@@ -28,7 +28,42 @@ installed by the guest. Assume it is actively hostile and knows our source.
 - Data the developer explicitly mounts or allows.
 
 For hostile multi-tenant SaaS workloads at large scale we recommend one sandbox per worker process
-(the default), plus OS-level separation between tenants.
+(the default), plus OS-level separation between tenants ([when to add a VM](#when-to-add-a-vm)).
+
+## When to add a VM
+
+Kata, gVisor and Firecracker are recommended for "true" sandboxes because they defend against kernel
+bugs. A plain container makes syscalls straight to the shared host kernel, so one kernel exploit
+reaches the host and every tenant on it. gVisor puts a user-space kernel in front of the real one; a
+microVM gives the guest its own kernel behind a small hypervisor interface.
+
+trapezium takes the browser's approach instead (Chrome's renderers, Cloudflare Workers): guest code
+never runs native code or makes syscalls of its own. To reach the kernel an attacker must first break
+V8 (or Pyodide, then V8), and then attack it through the worker's ~35 allowlisted syscalls with no
+files or sockets. That is a much smaller kernel surface than a container's, but it is not a VM
+boundary:
+
+- **V8 bugs are frequent.** Chrome ships fixes for several exploited ones a year, so our security
+  depends on prompt engine updates.
+- **The kernel is the second layer, not a third.** A V8 exploit followed by a bug in an allowlisted
+  syscall (`mmap`, `futex`, ...) reaches the host kernel, where a VM would still stand in the way.
+- **Side channels** between processes on one machine are out of scope (see above).
+
+The layers compose: trapezium's filesystem, policy and packages run the same inside gVisor or a
+microVM. The lockdown needs no privileges, so it applies there too; under gVisor Landlock may be
+missing and the worker keeps seccomp only.
+
+| Workload | Recommendation |
+|---|---|
+| One app or tenant running its own agent's code | trapezium alone |
+| Several tenants on a shared host, modest risk | One host process per tenant, each in its own container |
+| Hostile multi-tenant code at scale | trapezium inside gVisor or a microVM per tenant |
+
+**What hosted sandboxes (Modal, E2B, Daytona) add** beyond a VM boundary: full Linux compatibility
+(any binary, `apt`, native wheels such as PyTorch), GPUs, inbound networking to a sandbox's server,
+and fleet operations (warm pools, snapshots, persistence, quotas, billing, compliance). trapezium
+trades those for no network round trip, no account or per-use cost, offline use, and deploying
+wherever a library can, including where VMs can't run (Lambda, locked-down Kubernetes).
 
 ## Layers
 
