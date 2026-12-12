@@ -14,10 +14,10 @@ target for later phases.
 
 | Job | Runs on | Command |
 |---|---|---|
-| **check** | Linux | `pnpm check`: native build, biome, tsc, vitest, ruff, pyright, pytest, both docs builds |
-| **rust** | Linux | fmt, clippy `-D warnings`, fetch pinned Pyodide, `cargo test` (includes the fixture registry, fuzz replay and Pyodide engine tests), `cargo xtask gen --check` |
+| **check** | Linux x64 | `pnpm check`: native build, biome, tsc, vitest, ruff, pyright, pytest, both docs builds |
+| **rust** | Linux x64, macOS | fmt, clippy `-D warnings`, fetch pinned Pyodide, `cargo test` (includes the fixture registry, fuzz replay and Pyodide engine tests), `cargo xtask gen --check` |
 | **lockdown** | Linux x64 and arm64 | Builds the worker and its tests on the runner, then runs them in `ubuntu:24.04` under Docker's default seccomp profile as an unprivileged user: the lockdown tests, the escape suite, the conformance run cases and Pyodide/pandas in a locked-down worker. Runs on `ubuntu-latest` (x86_64) and `ubuntu-24.04-arm` (arm64, as AWS Graviton, Azure Cobalt and Google Axion), since the seccomp filter is built per architecture. Prints seccomp kills from `dmesg` on failure |
-| **workloads** | Linux x64 and arm64 | Every supported workload through the Python API, in `ubuntu:24.04` under Docker's default seccomp profile, as an unprivileged user and without a network. Their packages are pinned by hash and downloaded in a step before ([ADR 0031](/docs/decisions/0031-workloads-run-on-pinned-packages)) |
+| **workloads** | Linux x64 and arm64, macOS | Every supported workload through the Python API. On Linux in `ubuntu:24.04` under Docker's default seccomp profile, as an unprivileged user and without a network. Their packages are pinned by hash and downloaded in a step before ([ADR 0031](/docs/decisions/0031-workloads-run-on-pinned-packages)) |
 | **kind** | Linux | `scripts/kind-lockdown.sh`: the same tests in a kind cluster, in a namespace enforcing the `restricted` Pod Security Standard (checked by a rejected privileged pod), as non-root with no capabilities and a read-only root (the tests get a scratch `emptyDir` at `/tmp`) |
 | **size** | Linux | Release worker + Pyodide core: `scripts/measure-size.sh` writes installed and compressed sizes to the job summary and fails above 60 MB compressed |
 | **coverage** | Linux | `pnpm coverage`: cargo-llvm-cov, vitest v8, coverage.py. Each fails below 90% lines. Pyodide (with pandas) is fetched first, so the Python paths are measured. Reports are uploaded as an artifact. Code that runs after lockdown (`crates/lockdown-linux`, the worker binary) can't write coverage profiles, so it's excluded here and verified by the escape tests and the **lockdown** job |
@@ -30,9 +30,16 @@ and pip-audit and zizmor through `uv.lock`. There is no scheduled workflow yet.
 before a release. It runs the whole corpus with today's packages from npm, PyPI and Pyodide, on x64 and
 arm64, and keeps the versions it used as an artifact. It blocks no pull request.
 
-macOS and fuzzing run locally for now, to keep CI cheap: macOS runners cost far more than Linux
-ones, and the fixed-run fuzz job took close to an hour. Before a change to the worker, the engine
-or a parser, run `pnpm check:rust` on a Mac and `FUZZ_RUNS=1000000 pnpm fuzz <target>` for the
+The macOS runs use macOS 26 on Apple silicon, and the worker is locked down in all of them. The **rust** job
+there includes the macOS lockdown tests and the escape suite.
+**check** stays on Linux: lint, types and docs don't depend on the system, and neither does the code of the Node
+and Python libraries. That the compiled libraries load on each platform is for the
+[install tests](#e2e-install-matrix), and the workloads already show it for Python. The release is pinned, since the lockdown's
+allowlist depends on Apple's libraries ([ADR 0032](/docs/decisions/0032-macos-seatbelt-allowlist)). On failure
+each job prints the calls the sandbox denied.
+
+Fuzzing runs locally for now: the fixed-run fuzz job took close to an hour. Before a change to the
+worker, the engine or a parser, run `FUZZ_RUNS=1000000 pnpm fuzz <target>` for the
 targets it touches. `cargo test` still replays every fuzz seed and regression in CI.
 
 ## Target workflows
@@ -52,7 +59,7 @@ targets it touches. `cargo test` still replays every fuzz seed and regression in
 |---|---|---|
 | linux x64 / arm64 (glibc, manylinux_2_28) | ✓ | ✓ |
 | linux x64 / arm64 (musl) | ✓ | ✓ |
-| macOS x64 / arm64 | ✓ | ✓ |
+| macOS arm64 | ✓ | ✓ |
 | Windows x64 / arm64 | ✓ (phase 4) | ✓ (phase 4) |
 
 Python wheels are abi3 (one wheel per platform for CPython ≥ 3.10). Node supports the active LTS releases, plus Bun
@@ -68,7 +75,7 @@ user, with **no extra container flags**.
 | `debian:stable-slim`, `ubuntu:24.04` (AppArmor userns restriction), `alpine` (musl), `amazonlinux:2023`, distroless | Common bases |
 | Docker default seccomp + `--read-only` rootfs | PaaS and Lambda-like constraints |
 | kind cluster, Pod Security `restricted`, `RuntimeDefault` seccomp | Kubernetes |
-| GitHub macOS 14/15, Windows 2022 | Desktop and dev machines |
+| GitHub macOS 26, Windows 2022 | Desktop and dev machines |
 
 ## Merge gates (branch protection)
 
