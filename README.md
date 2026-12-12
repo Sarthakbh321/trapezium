@@ -62,8 +62,8 @@ from trapezium import Sandbox
 
 with Sandbox() as sb:
     sb.fs.write("notes.txt", "buy milk\nTODO: call Sam\nTODO: book flights\n")
-    print(sb.shell("grep -c TODO notes.txt").stdout)         # 2
-    print(sb.run_python("print(sum(range(10)))").stdout)     # 45
+    print(sb.shell("grep -c TODO notes.txt").stdout)  # 2
+    print(sb.run_python("print(sum(range(10)))").stdout)  # 45
 ```
 
 ### TypeScript
@@ -101,6 +101,7 @@ files and installed packages carry over between calls:
 
 ```python
 sb = Sandbox()
+
 
 def bash(script: str) -> str:
     """Run a bash script. python, node, pip install and npm install work. Files persist."""
@@ -267,8 +268,10 @@ proxy, or to add credentials that guest code never sees:
 ```python
 from trapezium import HttpRequest, HttpResponse, Sandbox
 
+
 def handler(request: HttpRequest) -> HttpResponse:
     return HttpResponse(body='{"ok": true}')
+
 
 sb = Sandbox(
     network={"mode": "allowlist", "allow": ["api.example.com:443"]},
