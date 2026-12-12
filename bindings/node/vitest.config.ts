@@ -6,6 +6,10 @@ export default defineConfig({
     reporters: process.env.CI ? ["dot", "github-actions"] : ["default"],
     // Deterministic order is the default; shuffled runs happen in the nightly flake hunt.
     sequence: { shuffle: false },
+    // Most tests start a real sandbox, and starting Python takes seconds on a busy CI runner with
+    // coverage on. Runs have their own limits (`limits.timeout_s`); this only catches a hang.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
     // Only collected with `--coverage` (`pnpm coverage:js`).
     coverage: {
       provider: "v8",
