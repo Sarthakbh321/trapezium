@@ -55,8 +55,18 @@ jobs:
       - run: cargo xtask gen --check
 
   lockdown:
-    name: Worker lockdown (default Docker)
-    runs-on: ubuntu-latest
+    name: Worker lockdown (default Docker, ${{ matrix.arch }})
+    # Both CPU architectures the clouds rent: x86_64, and arm64 (AWS Graviton, Azure Cobalt,
+    # Google Axion). The seccomp filter is built per architecture, so each needs its own run.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,9 +74,13 @@ jobs:
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: scripts/ci-v8-cache-guard.sh # see the script: rust-cache drops librusty_v8.a
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
       - run: node scripts/fetch-pyodide.mjs pandas
       # Build on the runner, run inside a container with Docker's default seccomp profile, as an
-      # unprivileged user: the environment the worker lockdown must work in (ADR 0003).
+      # unprivileged user: the environment the worker lockdown must work in (ADR 0003). The image
+      # digest is a multi-architecture index, so each runner gets its own architecture's image.
       - name: Build test binaries
         run: |
           cargo test --locked -p trapezium-worker -p trapezium-lockdown-linux --no-run --message-format=json \
