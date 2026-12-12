@@ -29,3 +29,8 @@ pretty_assertions = "1.4.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+
+# Also plays a compromised worker (started through a symlink), so it has its own `main`.
+[[test]]
+name = "forged_worker"
+harness = false
