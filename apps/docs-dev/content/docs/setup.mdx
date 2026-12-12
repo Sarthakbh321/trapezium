@@ -47,6 +47,14 @@ default 1 GB VM (more memory and CPUs make it faster):
 pnpm linux cargo test -p trapezium-worker -p trapezium-lockdown-linux
 ```
 
+A Mac build skips the Linux lockdown, so a change to what it shares (such as `LockdownReport`) can break it
+unnoticed. Without a container, at least compile it:
+
+```sh
+rustup target add aarch64-unknown-linux-gnu
+cargo clippy -p trapezium-lockdown-linux --all-targets --target aarch64-unknown-linux-gnu
+```
+
 Extra tools, installed once:
 
 | Tool | For | Install |
