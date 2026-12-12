@@ -17,6 +17,7 @@ target for later phases.
 | **check** | Linux | `pnpm check`: native build, biome, tsc, vitest, ruff, pyright, pytest, both docs builds |
 | **rust** | Linux | fmt, clippy `-D warnings`, fetch pinned Pyodide, `cargo test` (includes the fixture registry, fuzz replay and Pyodide engine tests), `cargo xtask gen --check` |
 | **lockdown** | Linux x64 and arm64 | Builds the worker and its tests on the runner, then runs them in `ubuntu:24.04` under Docker's default seccomp profile as an unprivileged user: the lockdown tests, the escape suite, the conformance run cases and Pyodide/pandas in a locked-down worker. Runs on `ubuntu-latest` (x86_64) and `ubuntu-24.04-arm` (arm64, as AWS Graviton, Azure Cobalt and Google Axion), since the seccomp filter is built per architecture. Prints seccomp kills from `dmesg` on failure |
+| **workloads** | Linux x64 and arm64 | Every supported workload through the Python API, in `ubuntu:24.04` under Docker's default seccomp profile, as an unprivileged user and without a network. Their packages are pinned by hash and downloaded in a step before ([ADR 0031](/docs/decisions/0031-workloads-run-on-pinned-packages)) |
 | **kind** | Linux | `scripts/kind-lockdown.sh`: the same tests in a kind cluster, in a namespace enforcing the `restricted` Pod Security Standard (checked by a rejected privileged pod), as non-root with no capabilities and a read-only root (the tests get a scratch `emptyDir` at `/tmp`) |
 | **size** | Linux | Release worker + Pyodide core: `scripts/measure-size.sh` writes installed and compressed sizes to the job summary and fails above 60 MB compressed |
 | **coverage** | Linux | `pnpm coverage`: cargo-llvm-cov, vitest v8, coverage.py. Each fails below 90% lines. Pyodide (with pandas) is fetched first, so the Python paths are measured. Reports are uploaded as an artifact. Code that runs after lockdown (`crates/lockdown-linux`, the worker binary) can't write coverage profiles, so it's excluded here and verified by the escape tests and the **lockdown** job |
@@ -24,6 +25,10 @@ target for later phases.
 
 Tool binaries are pinned: actions by SHA, cargo-deny by version, gitleaks and actionlint by version and SHA-256,
 and pip-audit and zizmor through `uv.lock`. There is no scheduled workflow yet.
+
+`workloads-live.yml` is started by hand (Actions → **Workloads, live registries** → Run workflow) and
+before a release. It runs the whole corpus with today's packages from npm, PyPI and Pyodide, on x64 and
+arm64, and keeps the versions it used as an artifact. It blocks no pull request.
 
 macOS and fuzzing run locally for now, to keep CI cheap: macOS runners cost far more than Linux
 ones, and the fixed-run fuzz job took close to an hour. Before a change to the worker, the engine
@@ -71,7 +76,7 @@ In force now, as the `main` ruleset on GitHub:
 
 - Changes reach `main` only through pull requests, merged by squash or rebase (linear history). No
   approvals are required while there is one maintainer; review threads must be resolved.
-- All 8 jobs of `ci.yml` pass, on a branch up to date with `main`. **Renaming a job changes its check's
+- Every job of `ci.yml` passes, on a branch up to date with `main`. **Renaming a job changes its check's
   name:** update the ruleset too, or every pull request waits for a check that never comes.
 - No force pushes to `main`, and it can't be deleted. An admin can merge a pull request past a failing
   check in an emergency, but can't push directly.

@@ -18,7 +18,7 @@ typeCheckingMode = "strict"
 pythonVersion = "3.10"
 
 [tool.pytest.ini_options]
-testpaths = ["bindings/python/tests"]
+testpaths = ["bindings/python/tests", "scripts/tests"]
 addopts = "-q -p no:randomly"
 
 [tool.coverage.run]

@@ -2,24 +2,29 @@
 # (Glue over untyped document readers; the bindings themselves are checked strictly.)
 """Run the workload corpus (tests/workloads) through the public Python API.
 
-    pnpm workloads:run [--all] [--verbose] [FILTER ...]
+    pnpm workloads:run [--live [--all]] [--verbose] [--corpus FILE] [FILTER ...]
 
 Each workload gets a fresh ``Sandbox``: its packages are installed, its files written, its steps
 run in order, and the files it leaves behind are re-read on the host by independent readers
 (pypdf, openpyxl, python-docx, python-pptx, the standard library). See tests/workloads/README.md.
 
 - By default only ``supported`` workloads run, and any that doesn't pass fails the run (the gate).
+  Packages come from a registry on localhost serving what ``packages.lock.json`` pins, so the run
+  needs no network (``pnpm workloads:fetch`` downloads the files once).
+- ``--live`` installs from the real registries instead: what users get today. It notes the versions
+  it used in ``target/workloads-live.json``, for ``pnpm workloads:lock``.
 - ``--all`` also runs ``gap`` and ``unsupported`` ones, to see what the gaps still block and
   whether ``unsupported`` ones fail with their documented error: the sandbox raises it, or the
   step exits nonzero naming it on stderr (exit 127 for ``command_not_found``). They never fail
-  the run.
+  the run. It needs ``--live``: only the supported workloads' packages are pinned.
+- ``--corpus`` reads the corpus from a file made with ``cargo xtask workloads --json``, where
+  there is no Rust toolchain.
 - ``FILTER`` keeps workloads whose id contains any of the given strings.
 
 ``sh`` steps run through ``Sandbox.shell``. A workload's recorded ``network`` responses are served
 by a network handler, with the network allowlisted to their hosts: requests to other hosts are
 refused by the sandbox's policy (``network_denied``), and requests for other pages fail. A step
-the API can't drive yet (``snapshot``, ``restore``) makes a workload *blocked*. Package installs
-use the real registries.
+the API can't drive yet (``snapshot``, ``restore``) makes a workload *blocked*.
 """
 
 from __future__ import annotations
@@ -33,7 +38,8 @@ import sys
 import tarfile
 import time
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -42,6 +48,7 @@ from urllib.parse import parse_qsl, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lib import ui
+from lib.packages import PackageError, PinnedRegistry, Used, artifacts, read_lock, verified
 from trapezium import HttpRequest, HttpResponse, Language, Sandbox, SandboxError, SandboxOptions
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -49,7 +56,9 @@ CORPUS = ROOT / "tests" / "workloads"
 RUN_STEPS = ("python", "js", "ts", "sh")
 LANGUAGES: dict[str, Language] = {"python": "python", "js": "javascript", "ts": "typescript"}
 OUTPUT_EXCERPT = 1200
-USAGE = "pnpm workloads:run [--all] [--verbose] [FILTER ...]"
+LIVE = ROOT / "target" / "workloads-live.json"
+SITE_PACKAGES = "/usr/local/lib/python3.14/site-packages"
+USAGE = "pnpm workloads:run [--live [--all]] [--verbose] [--corpus FILE] [FILTER ...]"
 
 
 class CheckFailed(Exception):
@@ -66,9 +75,17 @@ class Outcome:
     detail: str = ""
     seconds: float = 0.0
     log: list[str] = field(default_factory=list[str])
+    used: Used | None = None  # With --live: the package versions it ended up with.
 
 
-def load(filters: list[str]) -> list[dict[str, Any]]:
+def load(filters: list[str], path: str | None) -> list[dict[str, Any]]:
+    corpus: list[dict[str, Any]] = json.loads(Path(path).read_text() if path else export_corpus())
+    if filters:
+        corpus = [w for w in corpus if any(f in w["id"] for f in filters)]
+    return corpus
+
+
+def export_corpus() -> str:
     out = subprocess.run(
         ["cargo", "xtask", "workloads", "--json"],
         cwd=ROOT,
@@ -78,10 +95,7 @@ def load(filters: list[str]) -> list[dict[str, Any]]:
     )
     if out.returncode != 0:
         ui.die(f"loading the corpus failed:\n{out.stderr.strip()}")
-    corpus: list[dict[str, Any]] = json.loads(out.stdout)
-    if filters:
-        corpus = [w for w in corpus if any(f in w["id"] for f in filters)]
-    return corpus
+    return out.stdout
 
 
 def expectation(workload: dict[str, Any]) -> str:
@@ -140,7 +154,7 @@ def network_setup(
 # Running.
 
 
-def run(workload: dict[str, Any], options: SandboxOptions) -> Outcome:
+def run(workload: dict[str, Any], options: SandboxOptions, *, note_used: bool = False) -> Outcome:
     start = time.monotonic()
     outcome = Outcome("pass")
     try:
@@ -151,6 +165,8 @@ def run(workload: dict[str, Any], options: SandboxOptions) -> Outcome:
         network, handler = network_setup(workload)
         with Sandbox(**{**options, **network}, network_handler=handler) as sb:
             execute(sb, workload, outcome)
+            if note_used:
+                outcome.used = packages_in(sb, workload)
     except Blocked as e:
         outcome.status, outcome.detail = "blocked", str(e)
     except CheckFailed as e:
@@ -180,6 +196,58 @@ def execute(sb: Sandbox, workload: dict[str, Any], outcome: Outcome) -> None:
         except SandboxError as e:
             raise CheckFailed(f"output {spec['path']}: {e.code}") from e
         check_output(spec, data)
+
+
+def packages_in(sb: Sandbox, workload: dict[str, Any]) -> Used:
+    """The versions of every package installed in the sandbox, by the runner or by a script."""
+    npm: set[str] = set()
+    for directory in npm_packages(sb, "/workspace"):
+        try:
+            manifest = json.loads(sb.fs.read(f"{directory}/package.json"))
+        except SandboxError:
+            continue
+        npm.add(f"{manifest['name']}@{manifest['version']}")
+    pypi: set[str] = set()
+    if sb.fs.exists(SITE_PACKAGES):
+        for entry in sb.fs.list(SITE_PACKAGES):
+            if entry.name.endswith(".dist-info"):
+                name, _, version = entry.name.removesuffix(".dist-info").partition("-")
+                pypi.add(f"{name}=={version}")
+    scripts = [step["sh"] or "" for step in workload["steps"]]
+    python = workload["packages"]["pypi"] or any("pip " in script for script in scripts)
+    pyodide = pyodide_packages(sb) if python else []
+    return {"npm": sorted(npm), "pypi": sorted(pypi), "pyodide": pyodide}
+
+
+def npm_packages(sb: Sandbox, directory: str) -> Iterator[str]:
+    """The package directories in every `node_modules` under ``directory``, nested ones included."""
+    for entry in sb.fs.list(directory):
+        path = f"{directory}/{entry.name}"
+        if entry.kind != "directory":
+            continue
+        if entry.name != "node_modules":
+            yield from npm_packages(sb, path)
+            continue
+        for child in sb.fs.list(path):
+            if child.kind != "directory" or child.name.startswith("."):
+                continue
+            scoped = sb.fs.list(f"{path}/{child.name}") if child.name.startswith("@") else []
+            names = [f"{child.name}/{s.name}" for s in scoped] or [child.name]
+            for name in names:
+                yield f"{path}/{name}"
+                if sb.fs.exists(f"{path}/{name}/node_modules"):
+                    yield from npm_packages(sb, f"{path}/{name}")
+
+
+def pyodide_packages(sb: Sandbox) -> list[str]:
+    """The packages loaded from Pyodide's distribution: they live in the interpreter, not in the
+    sandbox's files."""
+    code = "import json, pyodide_js\nprint(json.dumps(list(pyodide_js.loadedPackages.to_py())))"
+    result = sb.run_python(code)
+    if result.exit_code != 0:
+        raise CheckFailed(f"listing Pyodide's packages: {error_line(result.stderr)}")
+    names: list[str] = json.loads(result.stdout)
+    return sorted(re.sub(r"[-_.]+", "-", name).lower() for name in names)
 
 
 def run_step(sb: Sandbox, n: int, step: dict[str, Any], outcome: Outcome) -> None:
@@ -484,41 +552,86 @@ def verdict(workload: dict[str, Any], outcome: Outcome) -> tuple[str, ui.Style, 
     return ("! not as documented", ui.yellow, False)
 
 
+def pinned_registry() -> PinnedRegistry:
+    """The localhost registry, once every file it serves is here."""
+    try:
+        lock = read_lock()
+    except PackageError as e:
+        ui.die(str(e))
+    if not all(verified(a) for a in artifacts(lock)):
+        ui.die("the workloads' packages aren't all here; run `pnpm workloads:fetch`")
+    return PinnedRegistry(lock)
+
+
+def save_used(used: dict[str, Used]) -> None:
+    """Add to what earlier live runs noted."""
+    before = json.loads(LIVE.read_text()) if LIVE.exists() else {}
+    LIVE.parent.mkdir(exist_ok=True)
+    LIVE.write_text(json.dumps({**before, **used}, indent=1, sort_keys=True) + "\n")
+    ui.ok(f"package versions noted in {LIVE.relative_to(ROOT)}")
+
+
 def main(argv: list[str]) -> int:
+    path = None
+    if "--corpus" in argv:
+        at = argv.index("--corpus")
+        if at + 1 == len(argv):
+            ui.die(f"--corpus needs a file; usage: {USAGE}")
+        path = argv[at + 1]
+        argv = argv[:at] + argv[at + 2 :]
     flags = {a for a in argv if a.startswith("--")}
-    unknown = flags - {"--all", "--verbose"}
+    unknown = flags - {"--all", "--live", "--verbose"}
     if unknown:
         ui.die(f"unknown option {sorted(unknown)[0]}; usage: {USAGE}")
+    live = "--live" in flags
+    if "--all" in flags and not live:
+        ui.die("--all needs --live: only the supported workloads' packages are pinned")
     filters = [a for a in argv if not a.startswith("--")]
-    corpus = load(filters)
+    corpus = load(filters, path)
     if "--all" not in flags:
         corpus = [w for w in corpus if w["expect"] == "supported"]
     if not corpus:
         ui.die("no workloads match")
 
     options = host_options()
-    ui.heading(f"Workloads · {len(corpus)} through the Python API")
-    if options:
+    registry = None if live else pinned_registry()
+    if registry:
+        pinned: Any = {"registries": registry.registries}
+        options["packages"] = pinned
+    source = "live registries" if live else "pinned packages"
+    ui.heading(f"Workloads · {len(corpus)} through the Python API, {source}")
+    if "isolation" in options:
         ui.warn(f'no OS lockdown on {sys.platform}: running with isolation.minimum = "process"')
 
     rows: list[list[ui.Cell]] = [["Workload", "Expect", "Result", "Time", "Detail"]]
     failures: list[tuple[dict[str, Any], Outcome]] = []
-    for workload in corpus:
-        outcome = run(workload, options)
-        text, style, fails = verdict(workload, outcome)
-        print(f"  {workload['id']}  {style(text)}  {ui.dim(f'{outcome.seconds:.1f}s')}", flush=True)
-        detail = outcome.detail if len(outcome.detail) <= 70 else outcome.detail[:69] + "…"
-        rows.append(
-            [
-                workload["id"],
-                expectation(workload),
-                (text, style),
-                f"{outcome.seconds:.1f}s",
-                (detail, ui.dim),
-            ]
-        )
-        if fails or ("--verbose" in flags and outcome.status == "fail"):
-            failures.append((workload, outcome))
+    used: dict[str, Used] = {}
+    with registry or nullcontext():
+        for workload in corpus:
+            if registry:
+                registry.misses.clear()
+            outcome = run(workload, options, note_used=live)
+            if registry and registry.misses and outcome.status == "fail":
+                outcome.log.append("not pinned: " + ", ".join(registry.misses))
+            if outcome.used and outcome.status == "pass":
+                used[workload["id"]] = outcome.used
+            text, style, fails = verdict(workload, outcome)
+            seconds = f"{outcome.seconds:.1f}s"
+            print(f"  {workload['id']}  {style(text)}  {ui.dim(seconds)}", flush=True)
+            detail = outcome.detail if len(outcome.detail) <= 70 else outcome.detail[:69] + "…"
+            rows.append(
+                [
+                    workload["id"],
+                    expectation(workload),
+                    (text, style),
+                    seconds,
+                    (detail, ui.dim),
+                ]
+            )
+            if fails or ("--verbose" in flags and outcome.status == "fail"):
+                failures.append((workload, outcome))
+    if live:
+        save_used(used)
 
     ui.heading("Results")
     ui.table(rows, right=[3])
