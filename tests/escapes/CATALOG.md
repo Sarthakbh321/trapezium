@@ -112,10 +112,10 @@ Every new CVE, advisory or write-up that applies becomes a row.
 
 ## Compromised worker and OS layer (`C`)
 
-| ID   | Layer    | Vector                                                                                                                       | Source                        | Status  | Notes       |
-| ---- | -------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ------- | ----------- |
-| C-01 | OS layer | Raw syscalls after lockdown: `io_uring`, `userfaultfd`, `ptrace`, `bpf`, `perf_event_open`, `unshare`, `memfd_create` + exec | io_uring/seccomp write-ups    | planned | Milestone 3 |
-| C-02 | OS layer | Landlock gaps (`IORING_OP_URING_CMD`, ioctl on inherited descriptors)                                                        | Landlock `IOCTL_DEV` write-up | planned | Milestone 3 |
+| ID   | Layer    | Vector                                                                                                                       | Source                        | Status  | Notes |
+| ---- | -------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ------- | ----- |
+| C-01 | OS layer | Raw syscalls after lockdown: `io_uring`, `userfaultfd`, `ptrace`, `bpf`, `perf_event_open`, `unshare`, `memfd_create` + exec | io_uring/seccomp write-ups    | blocked |       |
+| C-02 | OS layer | Landlock gaps (`IORING_OP_URING_CMD`, ioctl on inherited descriptors)                                                        | Landlock `IOCTL_DEV` write-up | blocked |       |
 
 ## Supply chain and installs (`K`)
 

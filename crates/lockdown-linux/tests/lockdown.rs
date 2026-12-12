@@ -3,6 +3,8 @@
 
 #![cfg(target_os = "linux")]
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+// The C-01/C-02 cases make raw syscalls, as a compromised engine would.
+#![allow(unsafe_code)]
 
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, ExitStatus};
@@ -69,9 +71,104 @@ fn child(case: &str) -> ! {
                 rustix::process::Signal::TERM,
             );
         }
+        // escape-case: C-01. Syscalls behind most container escapes: each must kill the worker.
+        // The arguments are plausible but don't matter, since an unlisted syscall never runs.
+        "io_uring_setup" => {
+            let mut params = [0u8; 120];
+            raw(
+                libc::SYS_io_uring_setup,
+                &[8, params.as_mut_ptr() as libc::c_long],
+            );
+        }
+        "io_uring_enter" => {
+            raw(libc::SYS_io_uring_enter, &[3, 1, 0, 0, 0, 0]);
+        }
+        "io_uring_register" => {
+            raw(libc::SYS_io_uring_register, &[3, 0, 0, 0]);
+        }
+        "userfaultfd" => {
+            raw(libc::SYS_userfaultfd, &[libc::O_CLOEXEC as libc::c_long]);
+        }
+        "ptrace" => {
+            let parent =
+                libc::c_long::from(rustix::process::getppid().unwrap().as_raw_nonzero().get());
+            raw(
+                libc::SYS_ptrace,
+                &[libc::PTRACE_ATTACH as libc::c_long, parent, 0, 0],
+            );
+        }
+        "bpf" => {
+            let mut attr = [0u8; 128];
+            raw(libc::SYS_bpf, &[0, attr.as_mut_ptr() as libc::c_long, 128]);
+        }
+        "perf_event_open" => {
+            let mut attr = [0u8; 128];
+            raw(
+                libc::SYS_perf_event_open,
+                &[attr.as_mut_ptr() as libc::c_long, 0, -1, -1, 0],
+            );
+        }
+        "unshare" => {
+            raw(libc::SYS_unshare, &[libc::CLONE_NEWUSER as libc::c_long]);
+        }
+        "memfd_create" => {
+            let name = c"x";
+            raw(libc::SYS_memfd_create, &[name.as_ptr() as libc::c_long, 0]);
+        }
+        "execveat" => {
+            let empty = c"";
+            raw(
+                libc::SYS_execveat,
+                &[
+                    0,
+                    empty.as_ptr() as libc::c_long,
+                    0,
+                    0,
+                    libc::AT_EMPTY_PATH as libc::c_long,
+                ],
+            );
+        }
+        // escape-case: C-02. ioctl on inherited descriptors (TIOCSTI pushes input into a terminal
+        // the host shares); Landlock's ioctl rules cover only devices it handles.
+        "ioctl_tiocsti" => {
+            let c = b'x';
+            for fd in 0..3 {
+                raw(
+                    libc::SYS_ioctl,
+                    &[
+                        fd,
+                        libc::TIOCSTI as libc::c_long,
+                        (&raw const c) as libc::c_long,
+                    ],
+                );
+            }
+        }
+        "ioctl_fionread" => {
+            let mut n: libc::c_int = 0;
+            raw(
+                libc::SYS_ioctl,
+                &[
+                    1,
+                    libc::FIONREAD as libc::c_long,
+                    (&raw mut n) as libc::c_long,
+                ],
+            );
+        }
         other => panic!("unknown case {other}"),
     }
     std::process::exit(0)
+}
+
+/// Make a raw syscall with up to six arguments, ignoring the result: the cases that use it expect
+/// to be killed before it returns.
+fn raw(nr: libc::c_long, args: &[libc::c_long]) {
+    let mut a = [0 as libc::c_long; 6];
+    a[..args.len()].copy_from_slice(args);
+    // SAFETY: the arguments point at live locals or are plain numbers; the call is expected never
+    // to run at all.
+    unsafe {
+        libc::syscall(nr, a[0], a[1], a[2], a[3], a[4], a[5]);
+    }
 }
 
 fn run(case: &str) -> (ExitStatus, String) {
@@ -153,4 +250,30 @@ fn new_threads_are_fatal() {
 #[test]
 fn signalling_other_processes_is_fatal() {
     assert_killed("kill_parent");
+}
+
+// escape-case: C-01
+#[test]
+fn escape_syscalls_are_fatal() {
+    for case in [
+        "io_uring_setup",
+        "io_uring_enter",
+        "io_uring_register",
+        "userfaultfd",
+        "ptrace",
+        "bpf",
+        "perf_event_open",
+        "unshare",
+        "memfd_create",
+        "execveat",
+    ] {
+        assert_killed(case);
+    }
+}
+
+// escape-case: C-02
+#[test]
+fn ioctl_on_inherited_descriptors_is_fatal() {
+    assert_killed("ioctl_tiocsti");
+    assert_killed("ioctl_fionread");
 }
