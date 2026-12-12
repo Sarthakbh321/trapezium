@@ -18,6 +18,8 @@ No containers, no VMs, no accounts.
 ![Node 20+](https://img.shields.io/badge/node-20%2B-5FA04E?logo=nodedotjs&logoColor=white)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
+**[Website](https://trapezium.dev)** · **[Documentation](https://trapezium.dev/docs)**
+
 [Get started](#get-started) · [What works](#what-works) · [Platforms](#platforms) · [Security](#security) · [Configuration](#configuration)
 
 </div>
@@ -109,6 +111,9 @@ def bash(script: str) -> str:
 Errors in guest code come back as a nonzero exit code with the message on `stderr`, so the agent can
 read them and try again. Problems with the sandbox itself, such as a timeout, raise `SandboxError`
 with a stable `code`.
+
+The [documentation](https://trapezium.dev/docs) covers files, packages, network access and
+configuration in more detail.
 
 ---
 
@@ -279,6 +284,7 @@ The allowlist still applies: the handler gets only the requests it permits.
 
 - **What's next:** published packages, then an MCP server and adapters for agent frameworks, then the
   macOS and Windows lockdowns. See the [roadmap](apps/docs-dev/content/docs/roadmap.mdx).
+- **Documentation:** [trapezium.dev/docs](https://trapezium.dev/docs)
 - **Contributing, or building from source:** see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Licensed under [Apache 2.0](LICENSE).
