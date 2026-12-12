@@ -71,6 +71,18 @@ fn child(case: &str) -> ! {
                 rustix::process::Signal::TERM,
             );
         }
+        "prctl" => {
+            // Fails (V8 on arm64 calls it while setting up an engine) and changes nothing.
+            // SAFETY: plain integer arguments.
+            let r = unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 1, 0, 0, 0) };
+            let errno = std::io::Error::last_os_error().raw_os_error();
+            assert_eq!((r, errno), (-1, Some(libc::EINVAL)));
+            // SAFETY: plain integer arguments; the call is refused before it runs.
+            assert_eq!(
+                unsafe { libc::prctl(libc::PR_GET_DUMPABLE, 0, 0, 0, 0) },
+                -1
+            );
+        }
         // escape-case: C-01. Syscalls behind most container escapes: each must kill the worker.
         // The arguments are plausible but don't matter, since an unlisted syscall never runs.
         "io_uring_setup" => {
@@ -230,6 +242,11 @@ fn memory_past_the_data_limit_is_refused() {
 #[test]
 fn opening_files_fails() {
     assert!(run("open").0.success());
+}
+
+#[test]
+fn prctl_fails_without_killing() {
+    assert!(run("prctl").0.success());
 }
 
 #[test]

@@ -20,6 +20,11 @@ pub const FAIL: &[(i64, i32)] = &[
     // `clone3` passes its flags through a pointer that seccomp can't inspect. ENOSYS makes libc fall
     // back to `clone`, which the allowlist doesn't include, so new threads and processes are fatal.
     (SYS_clone3, ENOSYS),
+    // V8 on arm64 calls `prctl` while it sets up an engine: a `node` command or a child process
+    // after lockdown was killed for it (syscall 167 in the audit log; x86_64 never calls it).
+    // EINVAL ("option not supported") leaves V8 on its fallback, and still nothing can change the
+    // process's attributes (dumpable, no_new_privs, seccomp) once it is locked down.
+    (SYS_prctl, EINVAL),
 ];
 
 /// Syscall numbers the worker may make. Anything not here or in [`FAIL`] kills the process.
