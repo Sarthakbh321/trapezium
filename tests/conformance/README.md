@@ -55,7 +55,8 @@ Runners: `crates/core/tests/conformance.rs`, `bindings/node/test/conformance.tes
 - **Steps** use the envelope's operations and argument names (`crates/core/src/envelope.rs`):
   `run` (`language`, `code`), `shell` (`script`), `fs.write` (`path`, `text`), `fs.read` (`path`;
   the result is the text), `fs.list`, `fs.stat`, `fs.exists`, `fs.mkdir` (`path`), `fs.remove`
-  (`path`, `recursive`), `fs.rename` (`from`, `to`).
+  (`path`, `recursive`), `fs.rename` (`from`, `to`), `install` (`npm`, `pypi`), `info` (the result is
+  `{config, lockdown}`), `close`.
 - **Results** are compared in the envelope's shape, snake_case: a run is
   `{stdout, stderr, exit_code}` (`duration_ms` is never compared), a stat `{kind, size, modified_ms}`,
   a listing `[{name, kind, size}]`.

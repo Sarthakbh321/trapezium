@@ -1,0 +1,21 @@
+{
+  "description": "python in a script runs with its arguments, stdin and exit code",
+  "needs": ["python"],
+  "steps": [
+    {
+      "op": "fs.write",
+      "path": "args.py",
+      "text": "import sys\nprint(','.join(sys.argv[1:]), sys.stdin.read().strip())\nsys.exit(4)\n"
+    },
+    {
+      "op": "shell",
+      "script": "echo in | python args.py a b; echo \"exit $?\"",
+      "expect": {
+        "ok": {
+          "stdout": "a,b in\nexit 4\n",
+          "exit_code": 0
+        }
+      }
+    }
+  ]
+}

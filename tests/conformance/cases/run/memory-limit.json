@@ -1,0 +1,43 @@
+{
+  "description": "A run past limits.memory_mb is stopped with memory_limit; files are kept and the next run works",
+  "options": {
+    "limits": {
+      "memory_mb": 256
+    }
+  },
+  "steps": [
+    {
+      "op": "fs.write",
+      "path": "kept.txt",
+      "text": "kept"
+    },
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "const a = [];\nfor (;;) a.push(new Array(1e6).fill(1.5));",
+      "expect": {
+        "error": {
+          "code": "memory_limit"
+        }
+      }
+    },
+    {
+      "op": "fs.read",
+      "path": "kept.txt",
+      "expect": {
+        "ok": "kept"
+      }
+    },
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "console.log('again')",
+      "expect": {
+        "ok": {
+          "stdout": "again\n",
+          "exit_code": 0
+        }
+      }
+    }
+  ]
+}

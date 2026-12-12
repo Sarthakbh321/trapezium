@@ -1,0 +1,50 @@
+{
+  "description": "With packages.install off, installs are refused from the API and from scripts, naming the setting's error",
+  "options": {
+    "packages": {
+      "install": false
+    }
+  },
+  "steps": [
+    {
+      "op": "install",
+      "npm": ["zod"],
+      "expect": {
+        "error": {
+          "code": "install_disabled"
+        }
+      }
+    },
+    {
+      "op": "install",
+      "pypi": ["six"],
+      "expect": {
+        "error": {
+          "code": "install_disabled"
+        }
+      }
+    },
+    {
+      "op": "shell",
+      "script": "npm install zod",
+      "expect": {
+        "ok": {
+          "stderr": {
+            "$contains": "install_disabled"
+          }
+        }
+      }
+    },
+    {
+      "op": "shell",
+      "script": "pip install six",
+      "expect": {
+        "ok": {
+          "stderr": {
+            "$contains": "install_disabled"
+          }
+        }
+      }
+    }
+  ]
+}

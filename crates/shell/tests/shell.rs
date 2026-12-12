@@ -416,3 +416,14 @@ fn unzip_keeps_every_entry_inside_the_destination() {
         assert!(!host.vfs.exists(path), "{path}");
     }
 }
+
+#[test]
+fn output_past_the_limit_is_cut_and_flagged() {
+    let (mut shell, mut host) = setup(Duration::from_secs(600));
+    shell.options.output_bytes = 1024;
+    let out = run(&mut shell, &mut host, "yes x | head -c 5001");
+    assert_eq!(out.stdout.len(), 1024);
+    assert!(out.stdout_truncated, "stdout wasn't flagged as truncated");
+    let out = run(&mut shell, &mut host, "echo short");
+    assert!(!out.stdout_truncated);
+}

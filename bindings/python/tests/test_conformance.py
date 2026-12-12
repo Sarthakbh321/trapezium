@@ -108,6 +108,12 @@ def perform(sb: Sandbox, step: dict[str, Any]) -> Any:
         return sb.fs.remove(path, recursive=bool(step.get("recursive", False)))
     if op == "fs.rename":
         return sb.fs.rename(step["from"], step["to"])
+    if op == "install":
+        return sb.install(npm=step.get("npm", []), pypi=step.get("pypi", []))
+    if op == "info":
+        return sb.info()
+    if op == "close":
+        return sb.close()
     raise AssertionError(f"unknown op {op}")
 
 

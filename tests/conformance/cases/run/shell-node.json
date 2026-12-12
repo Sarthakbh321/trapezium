@@ -1,0 +1,30 @@
+{
+  "description": "node in a script runs with the guest environment, its arguments and its exit code",
+  "steps": [
+    {
+      "op": "fs.write",
+      "path": "args.js",
+      "text": "console.log(process.argv.slice(2).join(','), process.env.HOME);\nprocess.exitCode = 3;\n"
+    },
+    {
+      "op": "shell",
+      "script": "node args.js a b; echo \"exit $?\"",
+      "expect": {
+        "ok": {
+          "stdout": "a,b /workspace\nexit 3\n",
+          "exit_code": 0
+        }
+      }
+    },
+    {
+      "op": "shell",
+      "script": "echo hi | node -e 'process.stdin.on(\"data\", (d) => process.stdout.write(String(d).toUpperCase()))'",
+      "expect": {
+        "ok": {
+          "stdout": "HI\n",
+          "exit_code": 0
+        }
+      }
+    }
+  ]
+}

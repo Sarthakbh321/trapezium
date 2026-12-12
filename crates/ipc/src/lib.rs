@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
 pub const PROTOCOL_VERSION: u32 = 14;
+/// A dropped-byte count meaning "some, how many isn't known" ([`WorkerMsg::EvalDone`]).
+pub const DROPPED_UNKNOWN: u64 = u64::MAX;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -109,7 +111,8 @@ pub enum WorkerMsg {
         /// The body is stdout then stderr (UTF-8, at most the output limit each); stdout is its
         /// first `stdout_bytes` bytes. Output is never in the header, whose size is capped.
         stdout_bytes: u64,
-        /// Bytes past the output limit, not sent.
+        /// Bytes past the output limit, not sent; [`DROPPED_UNKNOWN`] when some were dropped but
+        /// not counted (the shell cuts its own output).
         stdout_dropped: u64,
         stderr_dropped: u64,
     },

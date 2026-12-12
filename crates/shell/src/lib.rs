@@ -125,6 +125,9 @@ pub struct Output {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     pub exit_code: i32,
+    /// Output past [`ShellOptions::output_bytes`] was dropped (how much isn't known).
+    pub stdout_truncated: bool,
+    pub stderr_truncated: bool,
 }
 
 /// Why a run stopped without a result.
@@ -423,6 +426,8 @@ impl Session {
                 stdout: r.stdout.into_bytes(),
                 stderr: r.stderr.into_bytes(),
                 exit_code: r.exit_code,
+                stdout_truncated: r.stdout_truncated,
+                stderr_truncated: r.stderr_truncated,
             }),
             Err(Error::ResourceLimit(LimitExceeded::Timeout(_)) | Error::Cancelled) => {
                 Err(ShellError::Timeout(self.options.timeout))
@@ -452,6 +457,7 @@ fn failed(exit_code: i32, stderr: String) -> Output {
         stdout: Vec::new(),
         stderr: stderr.into_bytes(),
         exit_code,
+        ..Output::default()
     }
 }
 

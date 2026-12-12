@@ -1,0 +1,41 @@
+{
+  "description": "Every call after close fails with closed",
+  "steps": [
+    {
+      "op": "fs.write",
+      "path": "a.txt",
+      "text": "a"
+    },
+    {
+      "op": "close"
+    },
+    {
+      "op": "fs.exists",
+      "path": "a.txt",
+      "expect": {
+        "error": {
+          "code": "closed"
+        }
+      }
+    },
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "console.log(1)",
+      "expect": {
+        "error": {
+          "code": "closed"
+        }
+      }
+    },
+    {
+      "op": "shell",
+      "script": "echo 1",
+      "expect": {
+        "error": {
+          "code": "closed"
+        }
+      }
+    }
+  ]
+}

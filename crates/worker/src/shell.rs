@@ -91,9 +91,11 @@ pub(crate) fn run(
         untimed: Duration::ZERO,
     };
     let mut result = ShellResult::default();
+    let mut cut = (false, false);
     let (stdout, stderr) = match shell.run(&request.script, stdin, &options, &mut served) {
         Ok(output) => {
             result.exit_code = output.exit_code;
+            cut = (output.stdout_truncated, output.stderr_truncated);
             (output.stdout, output.stderr)
         }
         Err(ShellError::Timeout(_)) => {
@@ -113,9 +115,9 @@ pub(crate) fn run(
     // The shell keeps output within the limit itself; this is the backstop.
     let limit = options.output_bytes;
     let mut out = Output::default();
-    for (bytes, kept, dropped) in [
-        (&stdout, &mut out.stdout, &mut out.stdout_dropped),
-        (&stderr, &mut out.stderr, &mut out.stderr_dropped),
+    for (bytes, kept, dropped, shell_cut) in [
+        (&stdout, &mut out.stdout, &mut out.stdout_dropped, cut.0),
+        (&stderr, &mut out.stderr, &mut out.stderr_dropped, cut.1),
     ] {
         let text = String::from_utf8_lossy(bytes);
         let mut end = limit.min(text.len());
@@ -124,6 +126,10 @@ pub(crate) fn run(
         }
         kept.push_str(&text[..end]);
         *dropped = (text.len() - end) as u64;
+        // bashkit drops output past the limit itself and only says that it did.
+        if shell_cut && *dropped == 0 {
+            *dropped = trapezium_ipc::DROPPED_UNKNOWN;
+        }
     }
     crate::eval_done(
         id,

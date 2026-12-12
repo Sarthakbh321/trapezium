@@ -1478,11 +1478,16 @@ fn truncate(mut text: String, limit: usize, already: u64) -> String {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    let dropped = (text.len() - end) as u64 + already;
+    let cut = (text.len() - end) as u64;
     text.truncate(end);
-    text.push_str(&format!(
-        "\n[trapezium: output truncated, {dropped} more bytes]\n"
-    ));
+    if already == trapezium_ipc::DROPPED_UNKNOWN {
+        text.push_str("\n[trapezium: output truncated]\n");
+    } else {
+        let dropped = cut.saturating_add(already);
+        text.push_str(&format!(
+            "\n[trapezium: output truncated, {dropped} more bytes]\n"
+        ));
+    }
     text
 }
 
@@ -1512,6 +1517,18 @@ mod tests {
         assert_eq!(
             truncate(text, 2, 0),
             "a\n[trapezium: output truncated, 11 more bytes]\n"
+        );
+    }
+
+    #[test]
+    fn marks_output_cut_by_an_unknown_amount() {
+        assert_eq!(
+            truncate("abc".into(), 3, trapezium_ipc::DROPPED_UNKNOWN),
+            "abc\n[trapezium: output truncated]\n"
+        );
+        assert_eq!(
+            truncate("abc".into(), 3, 5),
+            "abc\n[trapezium: output truncated, 5 more bytes]\n"
         );
     }
 

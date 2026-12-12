@@ -143,6 +143,15 @@ async function perform(sb: Sandbox, step: Step): Promise<unknown> {
       return sb.fs.remove(path, { recursive: Boolean(s.recursive) }).then(() => null);
     case "fs.rename":
       return sb.fs.rename(String(s.from), String(s.to)).then(() => null);
+    case "install":
+      return sb.install({
+        ...(s.npm ? { npm: s.npm as string[] } : {}),
+        ...(s.pypi ? { pypi: s.pypi as string[] } : {}),
+      });
+    case "info":
+      return sb.info();
+    case "close":
+      return sb.close().then(() => null);
     default:
       throw new Error(`unknown op ${step.op}`);
   }
