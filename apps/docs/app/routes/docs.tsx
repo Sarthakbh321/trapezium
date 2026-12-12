@@ -1,4 +1,6 @@
+import { docsMeta } from "@trapezium/docs-kit";
 import { getMDXComponents } from "@trapezium/docs-kit/mdx";
+import { SidebarFooter } from "@trapezium/docs-kit/sidebar-footer";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import {
@@ -29,16 +31,7 @@ export async function loader({ params }: Route.LoaderArgs) {
 
 export function meta({ loaderData }: Route.MetaArgs) {
   if (!loaderData) return [{ title: site.name }];
-  const canonical = new URL(loaderData.url, site.url).href;
-  return [
-    { title: `${loaderData.title} · ${site.name}` },
-    { name: "description", content: loaderData.description },
-    { tagName: "link", rel: "canonical", href: canonical },
-    { property: "og:title", content: loaderData.title },
-    { property: "og:description", content: loaderData.description },
-    { property: "og:url", content: canonical },
-    { property: "og:type", content: "article" },
-  ];
+  return docsMeta(site, loaderData);
 }
 
 function Content({ path, markdownUrl }: { path: string; markdownUrl: string }) {
@@ -63,7 +56,12 @@ function Content({ path, markdownUrl }: { path: string; markdownUrl: string }) {
 export default function Page({ loaderData }: Route.ComponentProps) {
   const { path, pageTree, markdownUrl } = useFumadocsLoader(loaderData);
   return (
-    <DocsLayout {...site.layout()} tree={pageTree}>
+    <DocsLayout
+      {...site.layout()}
+      tree={pageTree}
+      themeSwitch={{ enabled: false }}
+      sidebar={{ footer: <SidebarFooter /> }}
+    >
       <Content path={path} markdownUrl={markdownUrl} />
     </DocsLayout>
   );

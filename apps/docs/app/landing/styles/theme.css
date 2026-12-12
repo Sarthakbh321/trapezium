@@ -1,0 +1,63 @@
+@import "@fontsource-variable/hanken-grotesk/index.css";
+.landing {
+  --page: #ffffff;
+  --text: #1d1038;
+  --soft: #5d5275;
+  --rule: #ded8ea;
+  --tint: #ece6fd;
+  --lilac: #ddd4fb;
+  --light: #a07bf5;
+  --violet: #6231d8;
+  --tinted: #f4f0fe;
+  --ours: #24104f;
+  --ours-rule: #43297d;
+  --tile: #d3c5fb;
+  --tile-line: #e2d9fc;
+  --dot: #e2d9f9;
+
+  /* illustration */
+  --line: #1d0d40;
+  --agent: #f7f4ff;
+  --floor-top: #a07bf5;
+  --floor-middle: #6231d8;
+  --floor-bottom: #24104f;
+  --shirt: #cdbdfb;
+  --shirt-b: #ffffff;
+  --trousers: #6231d8;
+  --trousers-b: #a07bf5;
+  --skin-a: #9a5f49;
+  --skin-b: #f0bfa6;
+  --skin-c: #cf9272;
+  --hair: #24104f;
+
+  background: var(--page);
+  color: var(--text);
+  font-family: "Hanken Grotesk Variable", ui-sans-serif, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  overflow-x: clip;
+}
+.dark .landing {
+  --page: #140a2b;
+  --text: #f2edff;
+  --soft: #b5a8d3;
+  --rule: #382a5e;
+  --tint: #21133f;
+  --lilac: #2c1b55;
+  --light: #b79bfa;
+  --violet: #b79bfa;
+  --tinted: #1a0e36;
+  --ours: #43248a;
+  --ours-rule: #5b3aa8;
+  --tile: #3d2479;
+  --tile-line: #2a1a50;
+  --dot: #2a1a4e;
+
+  --line: #0d0520;
+  --floor-top: #cdbdfb;
+  --floor-middle: #8f67f0;
+  --floor-bottom: #4a2a9c;
+  --trousers: #a07bf5;
+  --trousers-b: #8f67f0;
+  --hair: #5b3aa8;
+}

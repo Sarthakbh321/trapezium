@@ -1,0 +1,90 @@
+.building {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.building :where(.outlined) {
+  stroke: var(--line);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.building :where(.outlined-thin) {
+  stroke: var(--line);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.building .solid {
+  fill: var(--line);
+}
+.building .feature {
+  stroke: var(--line);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  fill: none;
+}
+.building .agent-fill {
+  fill: var(--agent);
+}
+.building .paper {
+  fill: #ffffff;
+}
+.building .folder {
+  fill: #ddd4fb;
+}
+.agent-detail {
+  stroke: var(--line);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.agent-lamp {
+  fill: #ddd4fb;
+  stroke: var(--line);
+  stroke-width: 1.6;
+}
+.shirt {
+  fill: var(--shirt);
+}
+.trousers {
+  fill: var(--trousers);
+}
+.hair,
+.hair-b {
+  fill: var(--hair);
+}
+.shoe {
+  fill: #ffffff;
+}
+@keyframes blink {
+  0%,
+  93%,
+  100% {
+    transform: none;
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes sway {
+  50% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes lamp {
+  50% {
+    fill: #ffffff;
+  }
+}
+.agent-eyes,
+.blink {
+  animation: blink 4.2s infinite;
+}
+.blink-late,
+.floor-shell .agent-eyes {
+  animation-delay: -1.7s;
+}
+.agent-lamp {
+  animation: lamp 1.8s infinite;
+}

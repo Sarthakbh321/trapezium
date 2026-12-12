@@ -1,0 +1,334 @@
+.ground {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.floor-top {
+  fill: var(--floor-top);
+}
+.floor-middle {
+  fill: var(--floor-middle);
+}
+.floor-bottom {
+  fill: var(--floor-bottom);
+}
+.building .parcel {
+  fill: #cdbdfb;
+}
+.parcel-label {
+  font:
+    600 15px "IBM Plex Mono",
+    monospace;
+  fill: var(--line);
+}
+.building .screen {
+  fill: #1d0d40;
+}
+.screen-text {
+  font:
+    500 13px "IBM Plex Mono",
+    monospace;
+  fill: #f2edff;
+}
+.screen-dim {
+  fill: #b79bfa;
+}
+.cursor {
+  fill: #ddd4fb;
+}
+.prompt {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.building .bench {
+  stroke: #a07bf5;
+}
+.bar {
+  stroke: #6231d8;
+  stroke-width: 10;
+}
+.shirt-b {
+  fill: var(--shirt-b);
+}
+.skin-a {
+  fill: var(--skin-a);
+}
+.skin-b {
+  fill: var(--skin-b);
+}
+.plug {
+  fill: #f7f4ff;
+}
+.pins {
+  stroke: var(--line);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.cable-line {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+.laptop-back {
+  fill: #ddd4fb;
+}
+.glasses {
+  fill: #ffffff66;
+  stroke-width: 1.6;
+}
+.steam {
+  fill: none;
+  stroke: var(--soft);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+/* Motion. `translate` is for picking out a floor, `transform` for everything that loops. */
+@keyframes settle {
+  from {
+    transform: translateY(-60px);
+    opacity: 0;
+  }
+}
+@keyframes fly {
+  0%,
+  8% {
+    transform: translate(528px, 150px) rotate(-8deg);
+    opacity: 1;
+  }
+  34% {
+    transform: translate(566px, 92px) rotate(14deg);
+    opacity: 1;
+  }
+  50% {
+    transform: translate(594px, 132px) rotate(2deg);
+    opacity: 1;
+  }
+  54%,
+  92% {
+    transform: translate(594px, 146px);
+    opacity: 0;
+  }
+  93% {
+    transform: translate(524px, 160px) rotate(-8deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(528px, 150px) rotate(-8deg);
+    opacity: 1;
+  }
+}
+@keyframes drawer {
+  0%,
+  52% {
+    transform: none;
+  }
+  62%,
+  88% {
+    transform: translateX(12px);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes throw {
+  0%,
+  10% {
+    transform: none;
+  }
+  24% {
+    transform: translateY(-7px);
+  }
+  50%,
+  100% {
+    transform: none;
+  }
+}
+@keyframes tap {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+@keyframes drop {
+  0% {
+    transform: translateY(-78px);
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  22% {
+    transform: none;
+  }
+  26% {
+    transform: translateY(-5px);
+  }
+  30%,
+  92% {
+    transform: none;
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes type {
+  0%,
+  12% {
+    clip-path: inset(0 100% 0 0);
+  }
+  45%,
+  100% {
+    clip-path: inset(0 -4px 0 0);
+  }
+}
+@keyframes grow {
+  50% {
+    transform: scaleY(0.55);
+  }
+}
+@keyframes steam {
+  0% {
+    stroke-dashoffset: 40;
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -20;
+    opacity: 0;
+  }
+}
+.tail {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 9;
+  stroke-linecap: round;
+}
+.cat-eyes {
+  stroke: #ddd4fb;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.dark .building :is(.roof .solid, .cloud) {
+  fill: #3a2470;
+}
+.dark .building .tail {
+  stroke: #3a2470;
+}
+.dark .building .roof .outlined-thin {
+  stroke: var(--text);
+}
+@keyframes drift {
+  50% {
+    transform: translateX(46px);
+  }
+}
+@keyframes swish {
+  50% {
+    transform: skewX(-14deg);
+  }
+}
+.drift {
+  animation: drift 26s ease-in-out infinite;
+}
+.drift-late {
+  animation-delay: -11s;
+  animation-direction: reverse;
+}
+.building .tail {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+}
+.tail {
+  animation: swish 2.8s ease-in-out infinite;
+}
+.roof {
+  transition: translate 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  animation: settle 0.7s 0.45s cubic-bezier(0.3, 1.3, 0.5, 1) backwards;
+}
+.floor {
+  transition:
+    translate 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    opacity 0.3s;
+  animation: settle 0.7s cubic-bezier(0.3, 1.3, 0.5, 1) backwards;
+}
+.floor-shell {
+  animation-delay: 0.15s;
+}
+.floor-files {
+  animation-delay: 0.3s;
+}
+.floor:hover {
+  translate: 0 -10px;
+}
+.building :is(.agent-eyes, .blink, .bar) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.building .bar {
+  transform-origin: bottom;
+  animation: grow 3s ease-in-out infinite;
+}
+.bar-b {
+  animation-delay: -1.1s;
+}
+.bar-c {
+  animation-delay: -2s;
+}
+.bar-d {
+  animation-delay: -0.5s;
+}
+.flying-paper {
+  animation: fly 4.5s cubic-bezier(0.4, 0, 0.5, 1) infinite;
+}
+.drawer {
+  animation: drawer 4.5s ease-in-out infinite;
+}
+.arm-throw {
+  animation: throw 4.5s ease-in-out infinite;
+}
+.arm-type,
+.typing-hand {
+  animation: tap 0.36s ease-in-out infinite;
+}
+.arm-type-b {
+  animation-delay: -0.18s;
+}
+.parcel-drop {
+  animation: drop 5s cubic-bezier(0.5, 0, 0.9, 0.6) infinite;
+}
+.floor-packages .agent-eyes {
+  animation-delay: -2.9s;
+}
+.cursor {
+  animation: caret 1s steps(1) infinite;
+}
+.type-line {
+  animation: type 6s steps(15) infinite;
+}
+.plug-arm {
+  animation: sway 3.6s ease-in-out infinite;
+}
+.steam {
+  stroke-dasharray: 20;
+  animation: steam 3s linear infinite;
+}
+.steam-late {
+  animation-delay: -1.4s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flying-paper {
+    transform: translate(528px, 150px) rotate(-8deg);
+  }
+}

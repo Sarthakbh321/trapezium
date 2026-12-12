@@ -1,0 +1,108 @@
+.attacks {
+  background: #24104f;
+  color: #f2edff;
+  padding-block: clamp(96px, 12vw, 176px);
+  scroll-margin-top: 60px;
+}
+.attacks p {
+  color: #c9bceb;
+}
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+}
+.tabs button {
+  position: relative;
+  min-height: 52px;
+  padding: 0 0 4px;
+  border: 0;
+  background: none;
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-align: left;
+  color: #b9aae0;
+  border-bottom: 3px solid #4c3487;
+}
+.tabs button:hover,
+.tabs button[aria-selected="true"] {
+  color: #ffffff;
+}
+.progress {
+  position: absolute;
+  inset: auto 0 -3px;
+  height: 3px;
+  background: #ddd4fb;
+  transform-origin: left;
+  display: none;
+}
+.tabs [aria-selected="true"] .progress {
+  display: block;
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+[data-playing="true"] .progress {
+  animation: fill 7s linear;
+}
+.carousel:is(:hover, :focus-within) .progress {
+  animation-play-state: paused;
+}
+.attack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(40px, 7vw, 96px);
+  align-items: center;
+  padding-block: clamp(48px, 6vw, 80px) 32px;
+}
+.landing .attack h3 {
+  font-size: clamp(1.75rem, 3vw, 2.5rem);
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+.attack p {
+  margin-top: 20px;
+  max-width: 26em;
+  font-size: 1.1875rem;
+}
+.attack pre {
+  min-height: 240px;
+  padding: 32px 36px;
+  border-radius: 12px;
+  background: #160830;
+}
+.attack .out {
+  color: #cdbdfb;
+}
+.attacks {
+  position: relative;
+  isolation: isolate;
+}
+.attacks .tiles {
+  --tile: #43248a;
+  --tile-line: #371d72;
+  mask-image: linear-gradient(to left, #000000, transparent 62%);
+}
+.attacks {
+  background: #24104f;
+}
+
+@media (max-width: 860px) {
+  .attack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .tabs {
+    gap: 12px;
+  }
+  .tabs button {
+    font-size: 0.9375rem;
+  }
+  .attack pre {
+    padding: 24px;
+    font-size: 0.9375rem;
+  }
+}

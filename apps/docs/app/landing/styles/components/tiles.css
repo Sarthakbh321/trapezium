@@ -1,0 +1,16 @@
+.tiles {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+}
+.tile {
+  fill: var(--tile);
+}
+.tile-lines {
+  fill: none;
+  stroke: var(--tile-line);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}

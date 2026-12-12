@@ -1,0 +1,42 @@
+.scene {
+  padding: 20px 12px;
+  border-radius: 12px;
+  background: var(--lilac);
+}
+.scene-ground {
+  stroke: var(--line);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.building .scene-box {
+  fill: #a07bf5;
+}
+.building .scene-box-deep {
+  fill: #6231d8;
+}
+.scene-text {
+  font:
+    500 17px "IBM Plex Mono",
+    monospace;
+  fill: var(--line);
+}
+.building .scene-yes {
+  fill: #6231d8;
+}
+.scene-tick {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.scene-shackle,
+.scene-shackle-line {
+  fill: none;
+  stroke: #f7f4ff;
+  stroke-width: 9;
+}
+.scene-shackle-line {
+  stroke: var(--line);
+  stroke-width: 13;
+}

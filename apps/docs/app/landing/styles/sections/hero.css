@@ -1,0 +1,52 @@
+.hero {
+  position: relative;
+  padding-top: clamp(56px, 8vw, 112px);
+  border-bottom: 2px solid var(--text);
+}
+.hero-copy {
+  text-align: center;
+}
+.hero-copy > * {
+  animation: arrive 0.6s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.hero-copy > :nth-child(2) {
+  animation-delay: 0.08s;
+}
+.hero-copy > :nth-child(3) {
+  animation-delay: 0.16s;
+}
+.hero-copy p {
+  margin: 28px auto 0;
+  max-width: 40em;
+  font-size: 1.3125rem;
+}
+.hero .actions {
+  justify-content: center;
+}
+.hero-art {
+  width: min(100% - 48px, 860px);
+  margin: clamp(56px, 7vw, 96px) auto -1px;
+}
+.hero {
+  background: var(--tinted);
+}
+.hero {
+  position: relative;
+  isolation: isolate;
+}
+/* Keep the field off the words: it fades out where they are. */
+.hero .tiles {
+  mask-image: radial-gradient(ellipse 46% 40% at 50% 30%, transparent 55%, #000000 100%);
+}
+
+@media (max-width: 560px) {
+  .hero h1 br {
+    display: none;
+  }
+  .hero-art {
+    width: calc(100% - 16px);
+  }
+  .hero .tiles {
+    mask-image: linear-gradient(transparent 45%, #000000 70%);
+  }
+}

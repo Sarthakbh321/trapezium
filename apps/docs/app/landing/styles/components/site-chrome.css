@@ -1,0 +1,138 @@
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 1.5rem;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.logo svg {
+  width: 34px;
+}
+.logo path:nth-child(1) {
+  fill: #a07bf5;
+}
+.logo path:nth-child(2) {
+  fill: #6231d8;
+}
+.logo path:nth-child(3) {
+  fill: #24104f;
+}
+.dark .logo path:nth-child(1) {
+  fill: #f2edff;
+}
+.dark .logo path:nth-child(2) {
+  fill: #b79bfa;
+}
+.dark .logo path:nth-child(3) {
+  fill: #7f52ea;
+}
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 16px max(24px, calc((100% - 1120px) / 2));
+  background: var(--tinted);
+}
+.nav nav {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.nav nav a {
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-weight: 500;
+}
+.nav nav a:hover {
+  background: var(--tint);
+}
+.theme-toggle {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.theme-toggle svg {
+  width: 52px;
+}
+.sky {
+  fill: var(--tint);
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.sun {
+  fill: #ffffff;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.bite {
+  fill: var(--tint);
+  opacity: 0;
+}
+.stars {
+  stroke: var(--text);
+  stroke-width: 3;
+  stroke-linecap: round;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.orb {
+  transition: transform 0.4s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.dark .orb {
+  transform: translateX(25px);
+}
+.dark .sun {
+  fill: var(--text);
+}
+.dark :is(.bite, .stars) {
+  opacity: 1;
+}
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding-block: 56px;
+}
+.footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+}
+.footer a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 560px) {
+  .nav {
+    gap: 8px;
+    padding-inline: 20px;
+  }
+  .nav nav {
+    gap: 0;
+  }
+  .nav nav a {
+    padding-inline: 10px;
+  }
+  .nav nav a[href="#security"] {
+    display: none;
+  }
+  .logo {
+    font-size: 1.25rem;
+    gap: 7px;
+  }
+  .logo svg {
+    width: 28px;
+  }
+}

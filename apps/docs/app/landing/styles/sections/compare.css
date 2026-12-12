@@ -1,0 +1,77 @@
+.compare {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.compare :is(th, td) {
+  padding: 20px;
+  border-top: 2px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.compare tbody th {
+  padding-left: 0;
+  font-weight: 600;
+}
+.compare td {
+  color: var(--soft);
+}
+.compare thead :is(th, td) {
+  border-top: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.compare .ours {
+  background: var(--ours);
+  border-color: var(--ours-rule);
+  color: #ffffff;
+  font-weight: 600;
+}
+.compare thead .ours {
+  border-radius: 12px 12px 0 0;
+}
+.compare tbody tr:last-child .ours {
+  border-radius: 0 0 12px 12px;
+}
+.compare-pick {
+  display: none;
+}
+.compare-note {
+  max-width: 44em;
+  padding-top: 40px;
+  font-size: 1.125rem;
+}
+
+@media (max-width: 860px) {
+  /* Five columns don't fit: show ours beside the one picked above the table. */
+  .compare-pick {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+  .compare-pick button {
+    flex: 1;
+    min-height: 46px;
+    padding: 0 6px;
+    border: 2px solid var(--rule);
+    border-radius: 8px;
+    background: none;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.15;
+  }
+  .compare-pick button[aria-pressed="true"] {
+    border-color: var(--violet);
+    background: var(--page);
+  }
+  .compare td:not(.ours):not([data-picked="true"]) {
+    display: none;
+  }
+  .compare :is(th, td) {
+    padding: 16px 10px;
+    font-size: 0.9375rem;
+    overflow-wrap: break-word;
+  }
+}

@@ -10,12 +10,14 @@
     "typecheck": "react-router typegen && tsc -p ."
   },
   "dependencies": {
+    "@fontsource-variable/hanken-grotesk": "catalog:",
     "@trapezium/docs-kit": "workspace:*",
     "fumadocs-core": "catalog:",
     "fumadocs-mdx": "catalog:",
     "fumadocs-ui": "catalog:",
     "isbot": "catalog:",
     "lucide-react": "catalog:",
+    "next-themes": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-router": "catalog:"

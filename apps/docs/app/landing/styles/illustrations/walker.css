@@ -1,0 +1,31 @@
+.walker {
+  max-width: 400px;
+  margin: 0 auto -2px;
+}
+.skin-c {
+  fill: var(--skin-c);
+}
+.carried-a {
+  fill: #a07bf5;
+}
+.carried-b {
+  fill: #6231d8;
+}
+.carried-c {
+  fill: #24104f;
+}
+.dark .carried-a {
+  fill: #f2edff;
+}
+.dark .carried-b {
+  fill: #b79bfa;
+}
+.dark .carried-c {
+  fill: #7f52ea;
+}
+.walker .carried path {
+  stroke: var(--line);
+}
+.carried {
+  animation: sway 2.6s ease-in-out infinite;
+}

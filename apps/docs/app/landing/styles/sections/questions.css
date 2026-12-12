@@ -1,0 +1,82 @@
+.questions {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: clamp(32px, 7vw, 96px);
+}
+.questions .heading a {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.question {
+  border-bottom: 2px solid var(--rule);
+}
+.question:first-child {
+  border-top: 2px solid var(--rule);
+}
+.question button {
+  position: relative;
+  width: 100%;
+  padding: 24px 48px 24px 0;
+  border: 0;
+  background: none;
+  letter-spacing: inherit;
+  text-align: left;
+  transition: color 0.15s;
+}
+.question button:hover {
+  color: var(--violet);
+}
+/* A plus. Its upright shrinks away when the answer opens. */
+.question button::before,
+.question button::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1px);
+  right: 0;
+  width: 18px;
+  height: 2px;
+  background: var(--violet);
+}
+.question button::after {
+  top: calc(50% - 9px);
+  right: 8px;
+  width: 2px;
+  height: 18px;
+  transition: scale 0.2s ease-out;
+}
+.question button[aria-expanded="true"]::after {
+  scale: 1 0;
+}
+/* The row grows from nothing to the answer's own height, which CSS can't do with `height: auto`. */
+.answer {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.3s cubic-bezier(0.3, 0, 0.2, 1),
+    opacity 0.2s,
+    visibility 0.3s;
+}
+.question:has([aria-expanded="true"]) .answer {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  opacity: 1;
+}
+.answer p {
+  max-width: 38em;
+  overflow: hidden;
+}
+.answer p::after {
+  content: "";
+  display: block;
+  height: 28px;
+}
+
+@media (max-width: 860px) {
+  .questions {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

@@ -1,0 +1,97 @@
+.code-tabs {
+  display: flex;
+  gap: 28px;
+  margin-top: -10px;
+}
+.code-tabs button {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  font-size: 1.1875rem;
+  font-weight: 600;
+  color: var(--soft);
+}
+.code-tabs button[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--violet);
+}
+.command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 24px;
+  padding: 8px 8px 8px 28px;
+  border-radius: 12px;
+  background: var(--lilac);
+}
+.command code {
+  font:
+    500 1.0625rem / 1.5 "IBM Plex Mono",
+    ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+}
+.command button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  min-width: 112px;
+  min-height: 46px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--page);
+  font-weight: 600;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.command button:hover {
+  background: var(--text);
+  color: var(--page);
+}
+.command svg {
+  width: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.code {
+  margin-top: 16px;
+  border-radius: 12px;
+  background: #24104f;
+  color: #f2edff;
+}
+.code pre {
+  padding: 32px 28px 36px;
+  font-size: 1.0625rem;
+  line-height: 1.8;
+}
+.kw {
+  color: #b79bfa;
+}
+.str {
+  color: #ddd4fb;
+}
+
+@media (max-width: 560px) {
+  .command {
+    padding-left: 18px;
+  }
+  .command code {
+    font-size: 0.875rem;
+  }
+  .command button {
+    min-width: 96px;
+  }
+  .code pre {
+    padding: 24px 24px 32px;
+    font-size: 0.875rem;
+  }
+}

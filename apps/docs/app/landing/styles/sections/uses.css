@@ -1,0 +1,37 @@
+.uses {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(48px, 5vw, 72px) clamp(48px, 8vw, 112px);
+}
+.landing .uses h3 {
+  font-size: 1.625rem;
+  letter-spacing: -0.03em;
+}
+.uses p {
+  margin-top: 12px;
+}
+.landing .packages {
+  margin-top: 14px;
+  font:
+    500 0.9375rem / 1.6 "IBM Plex Mono",
+    ui-monospace,
+    monospace;
+  color: var(--violet);
+}
+.limits {
+  margin-top: clamp(64px, 8vw, 112px);
+  padding-top: 40px;
+  border-top: 2px solid var(--rule);
+}
+.limits p {
+  margin-top: 12px;
+}
+
+@media (max-width: 860px) {
+  .uses {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

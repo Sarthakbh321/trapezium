@@ -1,0 +1,43 @@
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 40px;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 0 26px;
+  border: 2px solid var(--text);
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--page);
+  font-weight: 600;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    border-color 0.15s,
+    translate 0.15s;
+}
+.button:hover {
+  background: var(--violet);
+  border-color: var(--violet);
+}
+.button:active {
+  translate: 0 2px;
+}
+.button-plain {
+  background: none;
+  color: var(--text);
+}
+.button-plain:hover {
+  color: var(--page);
+}
+
+@media (max-width: 560px) {
+  .actions .button {
+    width: 100%;
+    justify-content: center;
+  }
+}
