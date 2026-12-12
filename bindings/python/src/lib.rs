@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 
 #[pymodule]
 mod _native {
-    use std::sync::Arc;
+    use std::sync::{Arc, mpsc};
     use std::time::Duration;
 
     use pyo3::prelude::*;
@@ -30,26 +30,48 @@ mod _native {
         handle: Handle,
     }
 
-    /// Call the Python handler from the sandbox's thread (the GIL is taken for the call). An
-    /// exception or a malformed return value is the failure the guest sees.
+    /// Call the Python handler on a thread of its own (it takes the GIL) and wait at most
+    /// `timeout`, as the Node binding does: a handler that never returns fails the guest's request
+    /// once the run's time is up, instead of holding the run. Its thread can't be stopped and is
+    /// left to finish (or not) on its own. An exception or a malformed return value is the failure
+    /// the guest sees.
     fn python_handler(handler: Py<PyAny>) -> NetworkHandler {
+        let handler = Arc::new(handler);
         Arc::new(move |head: &str, body: &[u8], timeout: Option<Duration>| {
-            Python::attach(|py| {
-                let out = handler
-                    .call1(
-                        py,
-                        (
-                            head,
-                            PyBytes::new(py, body),
-                            timeout.map(|t| t.as_secs_f64()),
-                        ),
-                    )
-                    .map_err(|e| format!("the network handler raised {e}"))?;
-                let (json, bytes) = out
-                    .extract::<(String, Bound<'_, PyBytes>)>(py)
-                    .map_err(|e| format!("the network handler returned something else: {e}"))?;
-                Ok((json, bytes.as_bytes().to_vec()))
-            })
+            let (tx, rx) = mpsc::channel();
+            let (handler, head, body) = (Arc::clone(&handler), head.to_owned(), body.to_vec());
+            std::thread::Builder::new()
+                .name("trapezium-network-handler".into())
+                .spawn(move || {
+                    let out = Python::attach(|py| {
+                        let out = handler
+                            .call1(
+                                py,
+                                (
+                                    head.as_str(),
+                                    PyBytes::new(py, &body),
+                                    timeout.map(|t| t.as_secs_f64()),
+                                ),
+                            )
+                            .map_err(|e| format!("the network handler raised {e}"))?;
+                        let (json, bytes) = out
+                            .extract::<(String, Bound<'_, PyBytes>)>(py)
+                            .map_err(|e| {
+                                format!("the network handler returned something else: {e}")
+                            })?;
+                        Ok((json, bytes.as_bytes().to_vec()))
+                    });
+                    let _ = tx.send(out);
+                })
+                .map_err(|e| format!("the network handler couldn't be called: {e}"))?;
+            match timeout {
+                Some(t) => rx
+                    .recv_timeout(t)
+                    .map_err(|_| "the network handler timed out".to_owned())?,
+                None => rx
+                    .recv()
+                    .map_err(|_| "the network handler went away".to_owned())?,
+            }
         })
     }
 

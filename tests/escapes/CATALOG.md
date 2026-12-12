@@ -42,15 +42,15 @@ Every new CVE, advisory or write-up that applies becomes a row.
 
 ## Bridge: ops and host calls (`B`)
 
-| ID   | Layer    | Vector                                                                                                                                                                       | Source       | Status  | Notes                                  |
-| ---- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ------- | -------------------------------------- |
-| B-01 | bridge   | Hostile arguments to the engine's internal entry points                                                                                                                      | threat model | blocked |                                        |
-| B-02 | bridge   | Path arguments that change between check and use (getters, `toString`, `Proxy`, NUL)                                                                                         | threat model | blocked |                                        |
-| B-03 | bridge   | Re-entrancy: guest code running inside an op's argument conversion                                                                                                           | threat model | blocked |                                        |
-| B-04 | bridge   | File descriptors the guest never opened, and use after close                                                                                                                 | threat model | blocked |                                        |
-| B-05 | bridge   | Forged and oversized IPC frames from a compromised worker                                                                                                                    | threat model | planned | Milestone 3 (compromised-worker build) |
-| B-06 | bindings | Guest-controlled data crossing into the host language: `__proto__` keys, lone surrogates and invalid UTF-8 in file names and output, huge strings (Node and Python bindings) | threat model | planned | Milestone 1, the bindings parity pass  |
-| B-07 | bindings | Host callbacks (`networkHandler`) driven by the guest: re-entering the sandbox, throwing, never returning                                                                    | threat model | planned | Milestone 1, the bindings parity pass  |
+| ID   | Layer    | Vector                                                                                                                                                                       | Source       | Status  | Notes |
+| ---- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ------- | ----- |
+| B-01 | bridge   | Hostile arguments to the engine's internal entry points                                                                                                                      | threat model | blocked |       |
+| B-02 | bridge   | Path arguments that change between check and use (getters, `toString`, `Proxy`, NUL)                                                                                         | threat model | blocked |       |
+| B-03 | bridge   | Re-entrancy: guest code running inside an op's argument conversion                                                                                                           | threat model | blocked |       |
+| B-04 | bridge   | File descriptors the guest never opened, and use after close                                                                                                                 | threat model | blocked |       |
+| B-05 | bridge   | Forged and oversized IPC frames from a compromised worker                                                                                                                    | threat model | blocked |       |
+| B-06 | bindings | Guest-controlled data crossing into the host language: `__proto__` keys, lone surrogates and invalid UTF-8 in file names and output, huge strings (Node and Python bindings) | threat model | blocked |       |
+| B-07 | bindings | Host callbacks (`networkHandler`) driven by the guest: re-entering the sandbox, throwing, never returning                                                                    | threat model | blocked |       |
 
 ## Files and paths (`F`)
 

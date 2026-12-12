@@ -79,6 +79,9 @@ pub enum ErrorCode {
     MemoryLimit,
     /// The sandbox was closed.
     Closed,
+    /// A run is waiting for the sandbox's network handler: a handler can't call back into its
+    /// own sandbox (that call would wait for the run, which waits for the handler).
+    Busy,
     /// The shell interpreter failed (a bug in trapezium, not in the script).
     ShellFailed,
     /// An unknown operation or malformed arguments (a binding bug).

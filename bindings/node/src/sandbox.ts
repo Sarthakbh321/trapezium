@@ -88,7 +88,9 @@ export interface HttpResponse {
  * Answers guest requests in place of the network: mocks and recorded responses, your own proxy,
  * or injecting credentials. It gets only requests the network policy permits (`network.mode` and
  * `network.allow` still apply), each redirect hop on its own. A thrown error (or rejection) is the
- * failure the guest sees.
+ * failure the guest sees. An answer that doesn't come before the run's time limit fails the
+ * request. While it runs, calls into the same sandbox fail with `busy`: a handler can't call back
+ * into its own sandbox.
  */
 export type NetworkHandler = (request: HttpRequest) => HttpResponse | Promise<HttpResponse>;
 
@@ -112,10 +114,18 @@ function nativeHandler(handle: NativeSandbox, handler: NetworkHandler) {
       handle.respond(call.id, JSON.stringify(meta), body, null);
     };
     answer().catch((e: unknown) => {
-      const message = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-      handle.respond(call.id, null, null, `the network handler threw ${message}`);
+      handle.respond(call.id, null, null, `the network handler threw ${describe(e)}`);
     });
   };
+}
+
+/** What a handler threw, as text, whatever it is: describing it must not throw too. */
+function describe(e: unknown): string {
+  try {
+    return e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  } catch {
+    return "a value that can't be shown";
+  }
 }
 
 type ErrorBody = { kind: "config" | "sandbox"; code: string; path: string; message: string };

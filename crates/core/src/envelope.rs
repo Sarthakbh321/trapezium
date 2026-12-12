@@ -6,6 +6,7 @@
 //! the code is a [`config::ErrorCode`]) or `sandbox` (a [`crate::sandbox::ErrorCode`]).
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -51,7 +52,25 @@ struct HandlerResponse {
     headers: Vec<(String, String)>,
 }
 
-fn handler_transport(handler: NetworkHandler) -> HandlerTransport {
+/// Counts the network handler calls in progress, until dropped.
+struct Answering(Arc<AtomicUsize>);
+
+impl Answering {
+    fn start(count: &Arc<AtomicUsize>) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(count))
+    }
+}
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// `answering` counts the handler's calls in progress, so the sandbox's [`Handle`] can refuse
+/// calls from the handler instead of deadlocking on them.
+fn handler_transport(handler: NetworkHandler, answering: Arc<AtomicUsize>) -> HandlerTransport {
     HandlerTransport::new(Arc::new(move |request: &HttpRequest, timeout| {
         let head = serde_json::to_string(&HandlerRequest {
             method: &request.method,
@@ -59,7 +78,10 @@ fn handler_transport(handler: NetworkHandler) -> HandlerTransport {
             headers: &request.headers,
         })
         .map_err(|e| e.to_string())?;
-        let (json, body) = handler(&head, &request.body, timeout)?;
+        let (json, body) = {
+            let _answering = Answering::start(&answering);
+            handler(&head, &request.body, timeout)?
+        };
         let response: HandlerResponse = serde_json::from_str(&json)
             .map_err(|e| format!("the network handler's response is invalid: {e}"))?;
         Ok(HttpResponse {
@@ -92,6 +114,15 @@ pub fn sandbox_create_with(
     package_dir: Option<&str>,
     handler: Option<NetworkHandler>,
 ) -> Result<Sandbox, String> {
+    create(options_json, package_dir, handler, &Arc::default())
+}
+
+fn create(
+    options_json: &str,
+    package_dir: Option<&str>,
+    handler: Option<NetworkHandler>,
+    answering: &Arc<AtomicUsize>,
+) -> Result<Sandbox, String> {
     let config = config::resolve(options_json)
         .map_err(|err| to_json(&json!({ "error": { "kind": "config", "code": err.code, "path": err.path, "message": err.message } })))?;
     Runtime::locate(package_dir.map(Path::new))
@@ -103,7 +134,7 @@ pub fn sandbox_create_with(
                     config,
                     runtime,
                     fetch,
-                    Arc::new(handler_transport(handler)),
+                    Arc::new(handler_transport(handler, Arc::clone(answering))),
                 )
             }
         })
@@ -111,9 +142,15 @@ pub fn sandbox_create_with(
 }
 
 /// A sandbox slot a binding owns: [`Handle::open`] once, then [`Handle::call`] from any thread.
-/// Calls are serialized; a run holds the sandbox until it finishes.
+/// Calls are serialized; a run holds the sandbox until it finishes. While a run waits for the
+/// network handler, calls fail at once with `busy`: they would wait for the run, and if they come
+/// from the handler, the run waits for them.
 #[derive(Debug, Default)]
-pub struct Handle(Mutex<Option<Sandbox>>);
+pub struct Handle {
+    sandbox: Mutex<Option<Sandbox>>,
+    /// Network handler calls in progress.
+    answering: Arc<AtomicUsize>,
+}
 
 impl Handle {
     /// Create the sandbox ([`sandbox_create`]). Returns `{"ok": null}` or the error envelope.
@@ -128,9 +165,9 @@ impl Handle {
         package_dir: Option<&str>,
         handler: Option<NetworkHandler>,
     ) -> String {
-        match sandbox_create_with(options_json, package_dir, handler) {
+        match create(options_json, package_dir, handler, &self.answering) {
             Ok(sb) => {
-                *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(sb);
+                *self.sandbox.lock().unwrap_or_else(PoisonError::into_inner) = Some(sb);
                 ok(&())
             }
             Err(json) => json,
@@ -139,7 +176,17 @@ impl Handle {
 
     /// Run one operation ([`sandbox_call`]). Before `open` succeeds, every call fails as `closed`.
     pub fn call(&self, op: &str, args_json: &str, data: Vec<u8>) -> CallOutput {
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.answering.load(Ordering::SeqCst) > 0 {
+            return CallOutput {
+                json: sandbox_error(&SandboxError::new(
+                    ErrorCode::Busy,
+                    "the sandbox is waiting for its network handler; a handler can't call back \
+                     into its own sandbox",
+                )),
+                data: Vec::new(),
+            };
+        }
+        let mut slot = self.sandbox.lock().unwrap_or_else(PoisonError::into_inner);
         match slot.as_mut() {
             Some(sb) => sandbox_call(sb, op, args_json, data),
             None => CallOutput {

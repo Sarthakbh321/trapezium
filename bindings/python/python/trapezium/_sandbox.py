@@ -127,7 +127,9 @@ class HttpResponse:
 #: Answers guest requests in place of the network: mocks and recorded responses, your own proxy,
 #: or injecting credentials. It gets only requests the network policy permits (``network.mode``
 #: and ``network.allow`` still apply), each redirect hop on its own. An exception is the failure the
-#: guest sees.
+#: guest sees. An answer that doesn't come before the run's time limit fails the request (the
+#: handler runs on a thread of its own, left to finish). While it runs, calls into the same sandbox
+#: fail with ``busy``: a handler can't call back into its own sandbox.
 NetworkHandler = Callable[[HttpRequest], HttpResponse]
 
 
