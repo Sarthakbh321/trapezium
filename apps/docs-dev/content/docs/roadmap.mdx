@@ -8,6 +8,7 @@ description: Phases, each gated by the tests that prove its requirements.
 | **0. Foundations** (done) | Scaffold the monorepo, toolchain, CI skeleton (`pr.yml` static + unit), both docs sites, config schema + codegen, testkit (fake clock, fixture registry) | `pnpm check` green locally and in CI. Docs build |
 | **1. Spike** (done) | deno_core host + Pyodide. Node API core (fs/path/buffer). npm and PyPI install into the VFS. Seccomp/Landlock worker in Docker and kind. Size measurement | [Spike exit criteria](/docs/research/findings#spike-exit-criteria). ADRs 0002/0003 accepted or revised |
 | **2. Linux MVP** | VFS (guest writes, `sb.fs` [file API](/docs/architecture#files-in-and-out)), shell, installer (npm + PyPI/Pyodide), JS/TS + Python guests, [Node API layer](#node-api-layer), policy, limits, both bindings, escape suite v1, conformance v1, E2E install matrix, [workload corpus](#workload-corpus) runner and gate. Lambda lockdown probe (moved from phase 1; needs an AWS account) | R1–R8 gating tests green on Linux. Workload support matrix published, no `supported` workload failing. First alpha on PyPI and npm |
+| **2b. Integrations** | An [MCP server](#integrations) (`trapezium mcp`, stdio), then thin adapters for agent frameworks: LangChain/LangGraph (Python + JS) and the Vercel AI SDK, then the OpenAI Agents SDK, smolagents and Pydantic AI, then others on demand. Separate packages over the public API, with secure defaults | Each published with an example agent. CI runs a real tool call per adapter against a pinned framework version. Escape suite green through the MCP server |
 | **3. macOS** | Seatbelt lockdown, macOS wheels and packages, macOS escape suite | Gates green on macOS |
 | **4. Windows + edge** | AppContainer lockdown. `in-process` mode for edge runtimes | Gates green on Windows |
 | **4b. Performance** | Startup: Pyodide memory snapshots, V8 compiled-WASM cache, pre-warmed pool. Measured against the [performance targets](/docs/architecture#performance-targets-to-be-validated-in-phase-4b) | Targets met, or revised with measurements |
@@ -143,6 +144,36 @@ scheduled job later.
 | 1 (done) | Seed the corpus as a requirements list for phase 2: 64 workloads, 9 `supported` (each run through the worker), 45 `gap`, 10 `unsupported`. After guest writes: 19 / 35 / 10 |
 | 2 | Runner, gate and support matrix. The Python- and JS-only workloads can run through the worker earlier |
 | 3–4 | The corpus runs on macOS and Windows too |
+
+## Integrations
+
+Developers pick an agent framework first and a sandbox second, so trapezium has to be a ready-made
+tool where they already work. This starts after the first alpha, once the public API holds still;
+the MCP server can come right after packaging, since it depends only on our own API.
+
+| Order | Integration | Why | Languages |
+|---|---|---|---|
+| 1 | **MCP server** (`trapezium mcp`, stdio) | One server for every MCP client (Claude Desktop and Code, Cursor, VS Code, the OpenAI Agents SDK, frameworks that take MCP tools). Pyodide-only servers were retired as unsafe; the locked-down worker is our answer | Both packages ship it |
+| 2 | **LangChain / LangGraph** | The largest ecosystem: a code-execution tool, and a LangGraph node with a sandbox per thread | Python + JS |
+| 2 | **Vercel AI SDK** | The largest JS agent toolkit, where just-bash's `bash-tool` lives | JS |
+| 3 | **OpenAI Agents SDK** | Has a place for sandboxes in agents | Python + JS |
+| 3 | **smolagents** | Built around agents that write code, with pluggable executors | Python |
+| 3 | **Pydantic AI** | Its Pyodide sandbox (mcp-run-python) was archived | Python |
+| Later | Claude Agent SDK, Mastra, CrewAI, LlamaIndex, others | On demand | Mixed |
+
+The list is revisited when the phase starts: the framework landscape moves fast, and each one's
+current tool and executor interfaces are checked before building.
+
+**Rules for every integration:**
+- **Thin, separate packages** (`trapezium-langchain`, `@trapezium/ai-sdk`...) outside the core.
+  They map the framework's tool interface onto `Sandbox` and hold no logic of their own.
+- **Secure defaults:** network off, installs only from the configured registries, one sandbox
+  per conversation or thread unless the developer chooses otherwise. Their docs repeat that
+  anything handed to the sandbox (env, files, mounts) is visible to guest code.
+- **Tool descriptions are part of the product:** what is installed, that files persist in
+  `/workspace`, what fails and why. Checked with real agent runs.
+- **Tested in CI:** each adapter pins a range of framework versions and runs a real tool call
+  against a sandbox. The MCP server also runs the escape suite's guest-side cases through its tools.
 
 ## Later: disk-backed filesystem
 
