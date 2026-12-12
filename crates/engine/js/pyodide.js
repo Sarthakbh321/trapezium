@@ -814,11 +814,26 @@ def run_command(request):
                 del sys.modules[name]
 `;
 
+// Pyodide's own files (its packages, unpacked) live in Emscripten's in-memory filesystem, MEMFS.
+// Past 1 MB, MEMFS makes a growing file only 12.5% larger at a time and copies it at every step: a
+// 43 MB library (DuckDB) written in chunks left over 300 MB of old copies behind. Double instead.
+// Same contract as Emscripten's: `contents` holds at least `capacity` bytes and keeps its data.
+function growFilesByDoubling({ filesystems: { MEMFS } }) {
+  MEMFS.expandFileStorage = (node, capacity) => {
+    const before = node.contents.length;
+    if (before >= capacity) return;
+    const data = MEMFS.getFileDataAsTypedArray(node);
+    node.contents = new Uint8Array(Math.max(capacity, before * 2, 256));
+    node.contents.set(data);
+  };
+}
+
 // Start Pyodide with the VFS mounted: `writable` directories read-write, `sitePackages` read-only
 // and on `sys.path`, the working directory `cwd`.
 export async function startPython({ sitePackages, writable, cwd, env = {} }) {
   if (python) return;
   const pyodide = await bootPyodide();
+  growFilesByDoubling(pyodide.FS);
   for (const dir of writable) mountVfs(pyodide, dir);
   mountVfs(pyodide, sitePackages, sitePackages, { readOnly: true });
   const module = pyodide.runPython("import types; types.ModuleType('_trapezium')");

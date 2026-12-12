@@ -235,6 +235,25 @@ fn memory_past_the_limit_stops_the_run_and_files_survive() {
     assert_eq!(out.stdout, "still here 8388608\n", "{}", out.stderr);
 }
 
+/// Pyodide's own filesystem grows a file by doubling it, not in 12.5% steps that each leave a copy
+/// behind: unpacking a large library took several times its size.
+#[test]
+fn large_files_in_pythons_own_filesystem_grow_by_doubling() {
+    let Some(pyodide) = pyodide_dir() else {
+        return;
+    };
+    let mut sb = Sandbox::new(options(json!({})), runtime(Some(pyodide))).unwrap();
+    let code = "import pyodide_js\n\
+        chunk = bytes(range(256)) * 256\n\
+        with open('/home/big.bin', 'wb') as f:\n\
+        \x20   for _ in range(40): f.write(chunk)\n\
+        with open('/home/big.bin', 'rb') as f: print(f.read() == chunk * 40)\n\
+        print(pyodide_js.FS.lookupPath('/home/big.bin').node.contents.length)";
+    let out = sb.run(Language::Python, code).unwrap();
+    // 2.5 MiB written in 64 KiB chunks.
+    assert_eq!(out.stdout, "True\n4194304\n", "{}", out.stderr);
+}
+
 #[test]
 fn python_and_shell_memory_bombs_stop_at_the_limit() {
     let Some(pyodide) = pyodide_dir() else {
