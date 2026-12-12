@@ -33,6 +33,7 @@
     "0029-compressed-memory-counts",
     "0030-options-do-what-they-say",
     "0031-workloads-run-on-pinned-packages",
-    "0032-macos-seatbelt-allowlist"
+    "0032-macos-seatbelt-allowlist",
+    "0033-packages-carry-everything"
   ]
 }

@@ -1,0 +1,43 @@
+---
+title: "0033: Packages carry everything, with an ad-hoc signature on macOS"
+description: One wheel per platform with the worker, Pyodide and all licences inside. Linux wheels run on glibc 2.28. No Apple certificate for now.
+---
+
+**Status:** Accepted · 2026-12-13
+
+## Context
+`pip install trapezium-sandbox` has to give a working sandbox with nothing else to set up (R1). Besides the
+Python extension it needs two things the extension can't contain: the worker binary, and Pyodide's core files.
+The binaries must run on older Linux distributions, and macOS must agree to start them.
+
+## Decision
+- **One wheel per platform, complete.** The worker and Pyodide's five core files are in
+  `trapezium/runtime/`, where the library already looks. Nothing is downloaded on first use. Pyodide's
+  packages (numpy, pandas) are still downloaded when a sandbox installs them.
+- **Built from tracked files.** `scripts/build-wheel.py` assembles the package in a separate directory, so
+  a development checkout's links, debug builds or extra files can't get in. A test compares the wheel's contents
+  with an exact list.
+- **No source distribution.** It would need the whole repository to build. Without one, pip on an
+  unsupported platform says there is no matching package, instead of starting a build that fails.
+- **Linux wheels are built against glibc 2.28** (`manylinux_2_28`) in the PyPA's image. maturin checks the
+  extension; our test checks the worker, which maturin doesn't look at.
+- **macOS binaries keep the ad-hoc signature** that the linker adds. Apple silicon requires a signature, and
+  this one is enough for files that pip or npm installs: macOS blocks unnotarized programs only when they carry
+  the quarantine mark, which browsers add and these tools were not seen to. The test verifies the
+  signature after installation. A build step that changes a binary must sign it again (`codesign -s -`).
+- **Licences of the software inside** ship in `THIRD_PARTY_LICENSES.txt`
+  ([Releases](/docs/tooling/releases#third-party-licences)).
+
+## Alternatives
+- **Download the runtime on first use.** A smaller wheel, but the first run would need network access and a
+  writable cache, which locked-down deployments don't have.
+- **An Apple Developer ID and notarization** ($99 a year). Not needed for pip and npm. Switch if we offer
+  downloads from a website or a Homebrew cask, or if users need it on managed Macs that allow only
+  identified developers. Only the release workflow would change.
+- **Link against musl** to run everywhere. The worker would need its own V8 build tests. Alpine stays
+  unsupported until then.
+
+## Consequences
+- Each wheel is about 40 MB, under PyPI's limit of 100 MB per file.
+- Linux distributions older than glibc 2.28 (released in 2018) aren't supported.
+- An app that bundles our files and is itself notarized has to sign them along with its own.

@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lib import ui
-from lib.wheel import WORKER, inspect
+from lib.wheel import WORKER, built_here, inspect
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -37,7 +37,7 @@ def run(*command: str | Path, cwd: Path) -> str:
 
 
 def main() -> None:
-    wheels = [Path(a).resolve() for a in sys.argv[1:]] or [*(ROOT / "target/wheels").glob("*.whl")]
+    wheels = [Path(a).resolve() for a in sys.argv[1:]] or built_here(ROOT / "target" / "wheels")
     if len(wheels) != 1:
         ui.die(f"expected one wheel, found {len(wheels)}: run `pnpm wheel:build`")
     wheel = wheels[0]

@@ -2,6 +2,8 @@
 
     pnpm wheel:build        # needs `pnpm pyodide:fetch`; writes target/wheels/*.whl
 
+On Linux, ``scripts/linux-wheel.sh build`` runs this in a container with an old glibc.
+
 The package is assembled in ``target/wheel-stage`` from the files git tracks, so nothing from a
 development checkout (debug builds, links, extra Pyodide packages) can end up in the wheel. Only the
 platform's own wheel is built: the engine can't be cross-compiled everywhere we ship.
@@ -22,7 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lib import ui
-from lib.wheel import LICENCES, PYODIDE_FILES, WORKER, inspect
+from lib.wheel import LICENCES, PYODIDE_FILES, WORKER, built_here, inspect
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "bindings" / "python"
@@ -89,10 +91,12 @@ def main() -> None:
     pyodide = pyodide_dir()
     run("cargo", "build", "--release", "--locked", "-p", "trapezium-worker")
     stage(pyodide)
-    shutil.rmtree(OUT, ignore_errors=True)
+    for old in built_here(OUT):
+        old.unlink()
     maturin = [sys.executable, "-m", "maturin", "build", "--release", "--locked"]
-    run(*maturin, "--compatibility", "pypi", "--out", OUT, cwd=STAGE)
-    wheels = list(OUT.glob("*.whl"))
+    compatibility = "manylinux_2_28" if sys.platform == "linux" else "pypi"
+    run(*maturin, "--compatibility", compatibility, "--out", OUT, cwd=STAGE)
+    wheels = built_here(OUT)
     if len(wheels) != 1:
         ui.die(f"expected one wheel in {OUT}, found {len(wheels)}")
     problems = inspect(wheels[0])

@@ -30,6 +30,7 @@ pnpm test:conformance   # shared cases through Rust, Node and Python
 pnpm coverage           # coverage for Rust, Node and Python, failing under 90% lines
 pnpm wheel:build        # this platform's Python wheel, in target/wheels (needs pyodide:fetch)
 pnpm wheel:test         # install that wheel in an empty environment and use it
+scripts/linux-wheel.sh build   # the Linux wheel, in a container (and `test`)
 pnpm notices            # THIRD_PARTY_LICENSES.txt, after a dependency change
 pnpm security           # gitleaks, pnpm audit, cargo-deny, pip-audit, actionlint, zizmor
 pnpm fuzz resolve_config  # 60 s of fuzzing (needs cargo-fuzz, see below)
