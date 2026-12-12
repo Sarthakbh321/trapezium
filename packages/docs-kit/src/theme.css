@@ -1,16 +1,13 @@
 /*
- * Shared trapezium docs theme. Import from an app stylesheet after tailwindcss:
+ * Shared Trapezium docs theme. Import from an app stylesheet after tailwindcss:
  *   @import "tailwindcss";
  *   @import "@trapezium/docs-kit/theme.css";
  *
- * Near-neutral surfaces, ink text and a single blue accent. IBM Plex Sans for reading,
- * Bricolage Grotesque for headings, IBM Plex Mono for code.
+ * Neutral greys for reading, with the landing page's violet only for what is active or linked, and its
+ * typeface, Hanken Grotesk. Code is IBM Plex Mono.
  */
-@import "@fontsource-variable/bricolage-grotesque/index.css";
-@import "@fontsource/ibm-plex-sans/latin-400.css";
-@import "@fontsource/ibm-plex-sans/latin-400-italic.css";
-@import "@fontsource/ibm-plex-sans/latin-500.css";
-@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource-variable/hanken-grotesk/index.css";
+@import "@fontsource-variable/hanken-grotesk/wght-italic.css";
 @import "@fontsource/ibm-plex-mono/latin-400.css";
 @import "@fontsource/ibm-plex-mono/latin-500.css";
 @import "fumadocs-ui/css/neutral.css";
@@ -18,71 +15,66 @@
 @source "./";
 
 :root {
-  --default-font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --default-font-family: "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
   --default-mono-font-family: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --trapezium-display: "Bricolage Grotesque Variable", "IBM Plex Sans", ui-sans-serif, sans-serif;
 
-  /* Near-neutral surfaces with a faint cool cast; blue is the accent. */
-  --color-fd-background: oklch(0.993 0.002 250);
-  --color-fd-foreground: oklch(0.197 0.007 135);
-  --color-fd-muted: oklch(0.97 0.004 250);
-  --color-fd-muted-foreground: oklch(0.45 0.008 250);
-  --color-fd-popover: oklch(1 0 0);
-  --color-fd-popover-foreground: oklch(0.197 0.007 135);
-  --color-fd-card: oklch(0.982 0.003 250);
-  --color-fd-card-foreground: oklch(0.197 0.007 135);
-  --color-fd-border: oklch(0.9 0.005 250 / 0.9);
-  --color-fd-primary: oklch(0.45 0.075 250); /* accent, for UI */
-  --color-fd-primary-foreground: oklch(1 0 0);
-  --color-fd-secondary: oklch(0.965 0.004 250);
-  --color-fd-secondary-foreground: oklch(0.197 0.007 135);
-  --color-fd-accent: oklch(0.2 0.005 250 / 0.05);
-  --color-fd-accent-foreground: oklch(0.197 0.007 135);
-  --color-fd-ring: oklch(0.45 0.075 250 / 0.55);
-  --color-fd-overlay: oklch(0.197 0.007 135 / 0.25);
+  --color-fd-background: #ffffff;
+  --color-fd-foreground: #1a191d;
+  --color-fd-muted: #f5f5f6;
+  --color-fd-muted-foreground: #5f5d66;
+  --color-fd-popover: #ffffff;
+  --color-fd-popover-foreground: #1a191d;
+  --color-fd-card: #fafafa;
+  --color-fd-card-foreground: #1a191d;
+  --color-fd-border: #e6e5e9;
+  --color-fd-primary: #6231d8;
+  --color-fd-primary-foreground: #ffffff;
+  --color-fd-secondary: #f4f4f5;
+  --color-fd-secondary-foreground: #1a191d;
+  --color-fd-accent: #f0eff2;
+  --color-fd-accent-foreground: #1a191d;
+  --color-fd-ring: #a07bf5;
+  --color-fd-overlay: #1a191d40;
   --color-fd-error: oklch(0.52 0.17 32.5);
 }
 
 .dark {
-  --color-fd-background: oklch(0.175 0.004 250);
-  --color-fd-foreground: oklch(0.95 0.004 250);
-  --color-fd-muted: oklch(0.21 0.005 250);
-  --color-fd-muted-foreground: oklch(0.72 0.008 250);
-  --color-fd-popover: oklch(0.215 0.005 250);
-  --color-fd-popover-foreground: oklch(0.95 0.004 250);
-  --color-fd-card: oklch(0.195 0.005 250);
-  --color-fd-card-foreground: oklch(0.95 0.004 250);
-  --color-fd-border: oklch(0.29 0.005 250);
-  --color-fd-primary: oklch(0.79 0.08 250); /* accent, lifted for dark */
-  --color-fd-primary-foreground: oklch(0.197 0.007 135);
-  --color-fd-secondary: oklch(0.23 0.005 250);
-  --color-fd-secondary-foreground: oklch(0.95 0.004 250);
-  --color-fd-accent: oklch(1 0 0 / 0.06);
-  --color-fd-accent-foreground: oklch(0.95 0.004 250);
-  --color-fd-ring: oklch(0.66 0.09 250 / 0.65);
-  --color-fd-overlay: oklch(0 0 0 / 0.45);
+  --color-fd-background: #121114;
+  --color-fd-foreground: #ededf0;
+  --color-fd-muted: #1d1c20;
+  --color-fd-muted-foreground: #a5a3ac;
+  --color-fd-popover: #1d1c20;
+  --color-fd-popover-foreground: #ededf0;
+  --color-fd-card: #18171a;
+  --color-fd-card-foreground: #ededf0;
+  --color-fd-border: #2b2a2f;
+  --color-fd-primary: #b79bfa;
+  --color-fd-primary-foreground: #1a191d;
+  --color-fd-secondary: #222125;
+  --color-fd-secondary-foreground: #ededf0;
+  --color-fd-accent: #27262b;
+  --color-fd-accent-foreground: #ededf0;
+  --color-fd-ring: #8f67f0;
+  --color-fd-overlay: #00000073;
   --color-fd-error: oklch(0.7 0.16 32.5);
 }
 
+/* The framework sets these for the sidebar in the dark theme; keep ours. */
 .dark #nd-sidebar {
-  --color-fd-muted: oklch(0.22 0.005 250);
-  --color-fd-secondary: oklch(0.24 0.005 250);
-  --color-fd-muted-foreground: oklch(0.74 0.008 250);
+  --color-fd-muted: #1d1c20;
+  --color-fd-secondary: #222125;
+  --color-fd-muted-foreground: #a5a3ac;
 }
 
-/* Headings in the display face: the page title and the article's headings. */
 h1,
 h2,
 .prose :where(h3) {
-  font-family: var(--trapezium-display);
-  letter-spacing: -0.01em;
-}
-h1 {
-  font-weight: 750;
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }
 
 ::selection {
-  background: oklch(0.6 0.08 250 / 0.3);
+  background: #a07bf54d;
 }
 
 html {

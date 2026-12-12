@@ -2,6 +2,38 @@
 import { useTheme } from "next-themes";
 import { Component, type ReactNode, use, useId, useSyncExternalStore } from "react";
 
+// Mermaid works out shades from these, so they must be plain colours, not CSS variables.
+const LIGHT = {
+  darkMode: false,
+  background: "#fafafa",
+  primaryColor: "#ffffff",
+  primaryTextColor: "#1a191d",
+  primaryBorderColor: "#b9b7c0",
+  lineColor: "#76747d",
+  secondaryColor: "#f4f4f5",
+  tertiaryColor: "#ffffff",
+  clusterBkg: "#f4f4f5",
+  clusterBorder: "#dcdbe0",
+  edgeLabelBackground: "#fafafa",
+  dropShadow: "none",
+  useGradient: false,
+};
+const DARK = {
+  darkMode: true,
+  background: "#18171a",
+  primaryColor: "#27262b",
+  primaryTextColor: "#ededf0",
+  primaryBorderColor: "#55535c",
+  lineColor: "#8b8992",
+  secondaryColor: "#222125",
+  tertiaryColor: "#1d1c20",
+  clusterBkg: "#1d1c20",
+  clusterBorder: "#38363d",
+  edgeLabelBackground: "#18171a",
+  dropShadow: "none",
+  useGradient: false,
+};
+
 /** Renders a Mermaid diagram client-side, following the docs light/dark theme. */
 export function Mermaid({ chart }: { chart: string }) {
   const isClient = useSyncExternalStore(
@@ -52,7 +84,8 @@ function MermaidContent({ chart }: { chart: string }) {
     startOnLoad: false,
     securityLevel: "loose",
     fontFamily: "inherit",
-    theme: resolvedTheme === "dark" ? "dark" : "neutral",
+    theme: "base",
+    themeVariables: resolvedTheme === "dark" ? DARK : LIGHT,
   });
 
   const { svg, bindFunctions } = use(

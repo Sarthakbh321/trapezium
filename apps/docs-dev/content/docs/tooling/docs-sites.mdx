@@ -52,6 +52,18 @@ share the visitor's choice of light or dark.
 - **The use cases and limits** (`sections/uses.tsx`) come from the workload corpus. Update them when a workload
   changes between `supported` and `gap`.
 
+## Theme
+
+Both sites are neutral grey, for reading. The landing page's violet marks only what is active, linked
+or a keyword in code. The typeface is also the landing page's, Hanken Grotesk, with IBM Plex Mono for
+code. The colours are in three places, because each is read by something different:
+
+| File in `packages/docs-kit/src/` | Colours |
+|---|---|
+| `theme.css` | The pages, light and dark (`--color-fd-*`). The landing page has its own copy in `apps/docs/app/landing/styles/theme.css` |
+| `code-themes.ts` | Syntax highlighting, applied at build time |
+| `mermaid.tsx` | Diagrams. Mermaid mixes shades itself, so it needs plain colours |
+
 ## Search engines and AI assistants
 
 The public site is `https://trapezium.dev`, with the docs at `/docs`. `docs.trapezium.dev` should
@@ -75,7 +87,7 @@ the address for another deployment.
 
 | Addition | How |
 |---|---|
-| **Language tabs everywhere** | Every user-docs example has `<Tabs items={["Python", "TypeScript"]}>`. A lint rule fails the build if one is missing |
+| **Language tabs everywhere** | Every user-docs example has `<Tabs groupId="language" persist items={["Python", "TypeScript"]}>`, which remembers the reader's choice. A lint rule fails the build if one is missing |
 | **Executable snippets** | `pnpm docs:snippets` extracts every ```python / ```ts block from user docs and runs it against the built bindings in CI. Blocks marked `skip-run` must give a reason |
 | **Generated API reference** | TS: TypeDoc JSON → `fumadocs-typescript` type tables. Python: griffe → generated MDX. Rust internals link to rustdoc |
 | **Generated config reference** | Rendered from `schema/config.schema.json` (keys, types, defaults, rationale), so it can't drift from the code |

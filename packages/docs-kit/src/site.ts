@@ -40,8 +40,7 @@ export function defineDocsSite(
         title: createElement(
           "span",
           {
-            className:
-              "inline-flex items-center gap-2 font-bold [font-family:var(--trapezium-display)]",
+            className: "inline-flex items-center gap-2 font-bold tracking-tight",
           },
           createElement(Logo),
           // The wordmark is lowercase, like the logo; the name in prose and titles is not.
