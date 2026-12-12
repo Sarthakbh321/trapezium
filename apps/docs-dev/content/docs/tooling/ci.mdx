@@ -21,7 +21,7 @@ target for later phases.
 | **kind** | Linux | `scripts/kind-lockdown.sh`: the same tests in a kind cluster, in a namespace enforcing the `restricted` Pod Security Standard (checked by a rejected privileged pod), as non-root with no capabilities and a read-only root (the tests get a scratch `emptyDir` at `/tmp`) |
 | **size** | Linux | Release worker + Pyodide core: `scripts/measure-size.sh` writes installed and compressed sizes to the job summary and fails above 60 MB compressed |
 | **coverage** | Linux | `pnpm coverage`: cargo-llvm-cov, vitest v8, coverage.py. Each fails below 90% lines. Pyodide (with pandas) is fetched first, so the Python paths are measured. Reports are uploaded as an artifact. Code that runs after lockdown (`crates/lockdown-linux`, the worker binary) can't write coverage profiles, so it's excluded here and verified by the escape tests and the **lockdown** job |
-| **supply-chain** | Linux | `pnpm security`: gitleaks (full history), pnpm audit, cargo-deny, pip-audit, actionlint (workflow syntax), zizmor (workflow security) |
+| **supply-chain** | Linux | `pnpm security`: gitleaks (full history), pnpm audit, cargo-deny, pip-audit, actionlint (workflow syntax), zizmor (workflow security). `pnpm notices --check`: the licence notices we ship are up to date |
 
 Tool binaries are pinned: actions by SHA, cargo-deny by version, gitleaks and actionlint by version and SHA-256,
 and pip-audit and zizmor through `uv.lock`. There is no scheduled workflow yet.

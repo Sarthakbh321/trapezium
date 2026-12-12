@@ -4,6 +4,7 @@
 *.ico binary
 pnpm-lock.yaml linguist-generated=true -diff
 Cargo.lock linguist-generated=true -diff
+THIRD_PARTY_LICENSES.txt linguist-generated=true -diff
 uv.lock linguist-generated=true -diff
 schema/** linguist-generated=true
 **/generated/** linguist-generated=true

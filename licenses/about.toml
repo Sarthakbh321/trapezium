@@ -1,0 +1,23 @@
+# cargo-about: the licence texts of the Rust crates we ship (`pnpm notices`, scripts/notices.py).
+# The policy on which licences are allowed is cargo-deny's (deny.toml); this only collects texts.
+accepted = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "MIT",
+  "MIT-0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "CC0-1.0",
+  "BSL-1.0",
+  "MPL-2.0",
+  "bzip2-1.0.6",
+  "CDLA-Permissive-2.0",
+  "OpenSSL",
+]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin"]
+ignore-dev-dependencies = true
+ignore-build-dependencies = true
+private = { ignore = true }

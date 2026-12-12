@@ -10,3 +10,20 @@ description: One version across crates, PyPI and npm. Signed, attested, reproduc
 - **Reproducibility:** CI builds every release twice and compares hashes.
 - **Security releases:** V8 and Pyodide CVEs trigger a patch release. Target: within 72 h of the upstream fix for critical issues.
   We publish advisories through GitHub Security Advisories, and `SECURITY.md` describes private disclosure.
+
+## Third-party licences
+
+Our packages contain other people's software: Rust crates, the npm packages in the Node API layer, V8 and
+Pyodide, and the libraries built into those two. `THIRD_PARTY_LICENSES.txt` lists all of it with its licence
+texts, and ships in the Python wheel (the npm packages will carry it too).
+
+`pnpm notices` writes the file:
+
+- Rust crates come from cargo-about (`licenses/about.toml`). We keep each crate's own licence files, and use
+  the standard text with the crate's authors only when it has none.
+- V8 and Pyodide don't ship licence files in what we download. `licenses/components.json` lists what they
+  contain, with a pinned URL and hash for each text.
+
+After a dependency change, run it again and commit the result. CI fails when the file is out of date. A new V8,
+Pyodide or Rust version also fails until `licenses/components.json` is reviewed: check what the new version
+contains, update the entries, and run `pnpm notices --pin` to record the hashes.
