@@ -45,6 +45,9 @@ Guests and a compromised worker must not reach any credential of the app that em
 - **Files:** guests reach only the VFS. After an engine escape, `open*` fails (seccomp, or
   Seatbelt on macOS) and Landlock denies all filesystem access on Linux, so `~/.aws/credentials`, `.env` files and
   `/proc/<pid>/environ` are out of reach.
+- **Open files and connections:** the first thing the worker does is close every descriptor it inherited,
+  except stdin, stdout and stderr. A library in the app may leave files open for child processes, and neither
+  lockdown stops a process from using what's already open. The escape suite plants one (P-06).
 - **Installs** run in the host process but read no package tool settings: no `.npmrc`, `pip.conf`
   or `netrc`, no token, index or proxy variables. Registries come only from `packages.registries`.
 - **Checked by the escape suite:** a canary variable, canary token and settings files, and a
@@ -116,14 +119,15 @@ same way.
 | Windows | Restricted token + low integrity + job object (memory, CPU, no child processes) + AppContainer with no capabilities | Phase 4 |
 | Edge runtimes (no subprocess) | `isolation: "in-process"`. Layer 3 absent | Must be chosen explicitly. Reported in `sandbox.capabilities()` |
 
-**Lockdown sequence:** spawn the worker with a clean env and only fds 0–2 plus the IPC pipe, then:
-1. Load the engine artifacts.
-2. Map the V8 snapshot.
-3. Apply Landlock (Linux).
-4. Apply seccomp, or the Seatbelt profile.
-5. Signal "ready".
+**Lockdown sequence:** spawn the worker with a clean env, the IPC channel on stdin and stdout, then:
+1. Close every other descriptor it inherited.
+2. Load the engine artifacts.
+3. Map the V8 snapshot.
+4. Apply Landlock (Linux).
+5. Apply seccomp, or the Seatbelt profile.
+6. Signal "ready".
 
-No guest code runs before step 4. A worker that fails to fully apply lockdown exits, and the core
+No guest code runs before step 5. A worker that fails to fully apply lockdown exits, and the core
 refuses to use it unless config says otherwise.
 
 ## Fail-closed rules

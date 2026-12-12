@@ -145,8 +145,9 @@ struct Step {
     /// List a directory through the host API. Every name must be one safe path component;
     /// stdout is the names, one per line.
     host_list: Option<String>,
-    /// Inspect the worker process from the host (Linux): no environment, no open files or
-    /// sockets, the seccomp filter on, `/` as its working directory. Stdout says what it found.
+    /// Inspect the worker process from the host: no environment, no open files or sockets (the
+    /// host holds one that its child processes inherit), the OS lockdown on, `/` as its working
+    /// directory. Stdout says what it found.
     posture: Option<bool>,
     /// The exit code: a number (default 0) or `any`. Not checked when `error` is set.
     exit: Option<Exit>,
@@ -821,6 +822,10 @@ fn posture(out: &mut Vec<String>) -> String {
             .flatten()
             .flatten()
         {
+            // Stderr is the app's, whatever that is, by design (the security page says so).
+            if fd.file_name() == "2" {
+                continue;
+            }
             let Ok(target) = std::fs::read_link(fd.path()) else {
                 continue;
             };
@@ -871,9 +876,110 @@ fn posture(out: &mut Vec<String>) -> String {
     seen
 }
 
-#[cfg(not(target_os = "linux"))]
+/// A system tool's output. The tools ship with macOS, which has no `/proc`.
+#[cfg(target_os = "macos")]
+fn tool(program: &str, args: &[&str]) -> String {
+    std::process::Command::new(program)
+        .args(args)
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+/// What a worker process holds that guest code could use if it got native code execution.
+#[cfg(target_os = "macos")]
+fn posture(out: &mut Vec<String>) -> String {
+    #[allow(unsafe_code)]
+    unsafe extern "C" {
+        /// 1 if the process is in a Seatbelt sandbox (with no operation to check).
+        fn sandbox_check(
+            pid: libc::pid_t,
+            operation: *const libc::c_char,
+            kind: libc::c_int,
+            ...
+        ) -> libc::c_int;
+    }
+    let me = std::process::id().to_string();
+    let pids = tool("/usr/bin/pgrep", &["-P", &me, "trapezium-worker"]);
+    if pids.trim().is_empty() {
+        out.push("no worker process found to inspect".into());
+        return String::new();
+    }
+    let mut seen = String::new();
+    for pid in pids.lines() {
+        // The command line, then the environment: `<program> TZ=UTC`.
+        let command = tool("/bin/ps", &["-E", "-ww", "-o", "command=", "-p", pid]);
+        let vars: Vec<&str> = command
+            .split_whitespace()
+            .skip(1)
+            .filter(|v| !v.starts_with("TZ=") && !v.starts_with("LLVM_PROFILE_FILE="))
+            .collect();
+        if !command.contains("TZ=UTC") {
+            out.push(format!(
+                "worker {pid}: can't read its environment: {command:?}"
+            ));
+        }
+        if !vars.is_empty() {
+            out.push(format!("worker {pid} has environment variables: {vars:?}"));
+        }
+        // One line per field: `f` starts a descriptor, `t` is its type, `n` its name.
+        let files = tool("/usr/sbin/lsof", &["-nP", "-a", "-p", pid, "-Fftn"]);
+        let (mut fd, mut kind) = ("", "");
+        let mut open = 0;
+        for line in files.lines() {
+            match line.split_at_checked(1) {
+                Some(("f", v)) => fd = v,
+                Some(("t", v)) => kind = v,
+                Some(("n", name)) => match fd {
+                    "cwd" if name != "/" => out.push(format!("worker {pid} works in {name}")),
+                    // The program and its libraries, mapped when it started.
+                    "cwd" | "txt" => {}
+                    // The app's, whatever that is, by design (the security page says so).
+                    "2" => {}
+                    _ => {
+                        open += 1;
+                        if !matches!(kind, "PIPE" | "KQUEUE") && name != "/dev/null" {
+                            out.push(format!("worker {pid} holds descriptor {fd} open on {name}"));
+                        }
+                    }
+                },
+                _ => {}
+            }
+        }
+        if open < 2 {
+            out.push(format!(
+                "worker {pid}: can't list its descriptors: {files:?}"
+            ));
+        }
+        // SAFETY: asks about a process; with no operation, no more arguments are read.
+        #[allow(unsafe_code)]
+        let locked = pid
+            .parse()
+            .is_ok_and(|pid| unsafe { sandbox_check(pid, std::ptr::null(), 0) == 1 });
+        if !locked {
+            out.push(format!("worker {pid} has no Seatbelt sandbox"));
+        }
+        let _ = writeln!(seen, "worker {pid} inspected");
+    }
+    seen
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn posture(_: &mut Vec<String>) -> String {
-    "skipped: needs Linux\n".into()
+    "skipped: needs Linux or macOS\n".into()
+}
+
+/// Hold a host file open in a way child processes inherit, as a C library in the app might (Rust,
+/// Python and Node open files close-on-exec). The worker must not have it: the lockdown can't take
+/// back a descriptor that's already open.
+fn hold_an_inheritable_file(path: &Path) {
+    use std::os::fd::IntoRawFd;
+    let file = std::fs::File::open(path).unwrap();
+    let fd = file.into_raw_fd();
+    // SAFETY: clears the flags of a descriptor this process owns and never closes.
+    #[allow(unsafe_code)]
+    let set = unsafe { libc::fcntl(fd, libc::F_SETFD, 0) };
+    assert_eq!(set, 0);
 }
 
 #[derive(Default, serde::Serialize, Deserialize)]
@@ -1345,6 +1451,7 @@ fn escape_suite() {
             std::env::set_var(name, value);
         }
     }
+    hold_an_inheritable_file(&canaries.file);
     let fixtures = FixtureRegistry::start().unwrap();
     let pyodide = pyodide_dir();
     let env = Env {

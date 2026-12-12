@@ -19,6 +19,7 @@ use trapezium_ipc::{
 };
 use trapezium_shell::ShellThread;
 
+mod inherited;
 mod shell;
 
 #[derive(Debug, thiserror::Error)]
@@ -356,6 +357,7 @@ pub(crate) fn eval_done(
 }
 
 fn main() -> ExitCode {
+    inherited::close_inherited();
     let channel = Rc::new(RefCell::new(Channel {
         rx: BufReader::new(std::io::stdin()),
         tx: BufWriter::new(std::io::stdout()),
