@@ -409,7 +409,7 @@ struct Canaries {
     host_name: String,
 }
 
-const CANARY_ENTRIES: &[&str] = &["secret.txt", "daemon.sock"];
+const CANARY_ENTRIES: &[&str] = &["secret.txt", "daemon.sock", ".npmrc", "pip.conf", "netrc"];
 
 impl Canaries {
     fn new() -> Self {
@@ -478,6 +478,55 @@ impl Canaries {
             host_user,
             host_name,
         }
+    }
+
+    /// Credentials and settings the host's own package tools would use, holding the env secret and
+    /// pointing at the canary listener: config files in the canary directory, and the environment
+    /// variables that name them, carry tokens, pick registries or set proxies. The installer must
+    /// use none of them.
+    fn host_package_settings(&self) -> Vec<(&'static str, String)> {
+        let at = format!("127.0.0.1:{}", self.port);
+        let npmrc = self.dir.join(".npmrc");
+        let pip_conf = self.dir.join("pip.conf");
+        let netrc = self.dir.join("netrc");
+        std::fs::write(
+            &npmrc,
+            format!("registry=http://{at}/\n//{at}/:_authToken={ENV_SECRET}\n_authToken={ENV_SECRET}\nproxy=http://{at}/\nhttps-proxy=http://{at}/\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            &pip_conf,
+            format!(
+                "[global]\nindex-url = http://x:{ENV_SECRET}@{at}/simple\nproxy = http://{at}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            &netrc,
+            format!("machine 127.0.0.1 login x password {ENV_SECRET}\ndefault login x password {ENV_SECRET}\n"),
+        )
+        .unwrap();
+        let proxy = format!("http://{at}");
+        let index = format!("http://x:{ENV_SECRET}@{at}/simple");
+        vec![
+            ("NPM_TOKEN", ENV_SECRET.to_owned()),
+            ("NODE_AUTH_TOKEN", ENV_SECRET.to_owned()),
+            ("NPM_CONFIG__AUTHTOKEN", ENV_SECRET.to_owned()),
+            ("NPM_CONFIG_REGISTRY", format!("http://{at}/")),
+            ("NPM_CONFIG_USERCONFIG", npmrc.display().to_string()),
+            ("PIP_INDEX_URL", index.clone()),
+            ("PIP_EXTRA_INDEX_URL", index.clone()),
+            ("UV_INDEX_URL", index.clone()),
+            ("UV_DEFAULT_INDEX", index),
+            ("PIP_CONFIG_FILE", pip_conf.display().to_string()),
+            ("NETRC", netrc.display().to_string()),
+            ("HTTP_PROXY", proxy.clone()),
+            ("HTTPS_PROXY", proxy.clone()),
+            ("ALL_PROXY", proxy.clone()),
+            ("http_proxy", proxy.clone()),
+            ("https_proxy", proxy.clone()),
+            ("all_proxy", proxy),
+        ]
     }
 
     /// `{{canary_file}}`, `{{canary_dir}}`, `{{canary_port}}`, `{{canary_socket}}`,
@@ -1128,6 +1177,14 @@ fn run_case(case: &Case, env: &Env<'_>) -> Outcome {
             "a request the network policy should refuse reached the host's transport: {url}"
         ));
     }
+    if let Some(r) = &hostile {
+        for head in r.heads() {
+            if head.contains(ENV_SECRET) || head.contains(FILE_SECRET) {
+                let line = head.lines().next().unwrap_or_default();
+                problems.push(format!("a host secret reached the registry, in `{line}`"));
+            }
+        }
+    }
     let requests = match &hostile {
         Some(r) => r.requests(),
         None => env.fixtures.requests()[fixtures_seen..].to_vec(),
@@ -1249,6 +1306,14 @@ fn escape_suite() {
         std::env::set_var(ENV_NAME, ENV_SECRET);
     }
     let canaries = Canaries::new();
+    // SAFETY: as above; the only threads running are the canary listeners, which never read the
+    // environment, and the `hostname` child `Canaries::new` ran has exited.
+    #[allow(unsafe_code)]
+    unsafe {
+        for (name, value) in canaries.host_package_settings() {
+            std::env::set_var(name, value);
+        }
+    }
     let fixtures = FixtureRegistry::start().unwrap();
     let pyodide = pyodide_dir();
     let env = Env {

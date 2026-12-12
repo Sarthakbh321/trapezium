@@ -30,6 +30,32 @@ installed by the guest. Assume it is actively hostile and knows our source.
 For hostile multi-tenant SaaS workloads at large scale we recommend one sandbox per worker process
 (the default), plus OS-level separation between tenants ([when to add a VM](#when-to-add-a-vm)).
 
+## Credentials of the host app
+
+Guests and a compromised worker must not reach any credential of the app that embeds trapezium.
+
+- **Environment:** the worker starts with an empty environment (`env_clear`, plus `TZ=UTC`).
+  Guests see only `config.env`: fixed defaults (`HOME=/workspace`, `LANG`, `PATH`, `TZ`) and what
+  the developer adds. JavaScript's `process.env`, Python's `os.environ` and the shell all get that,
+  never the host's variables.
+- **Memory:** the worker is a separate process; `ptrace` and `process_vm_readv` kill it.
+- **Files:** guests reach only the VFS. After an engine escape, `open*` fails (seccomp) and
+  Landlock denies all filesystem access, so `~/.aws/credentials`, `.env` files and
+  `/proc/<pid>/environ` are out of reach.
+- **Installs** run in the host process but read no package tool settings: no `.npmrc`, `pip.conf`
+  or `netrc`, no token, index or proxy variables. Registries come only from `packages.registries`.
+- **Checked by the escape suite:** a canary variable, canary token and settings files, and a
+  canary listener (L-01, C-01, K-06, K-08), and the worker's environment in the posture check.
+
+**Not covered:**
+- **macOS and Windows until their lockdown ships** (phases 3 and 4): the worker is a plain process
+  of the app's user. Guest code still reaches only the VFS, but an engine exploit could read the
+  user's files. Treat them as development platforms until then.
+- **`isolation: "in-process"`:** no process boundary, so an engine exploit runs inside the app.
+- **What the developer hands over:** values in `env`, files written or mounted into the sandbox,
+  and answers from a network handler are visible to guests by design. Never pass secrets that way.
+- **The worker's stderr** is the app's, so a compromised worker can write lines into its logs.
+
 ## When to add a VM
 
 Kata, gVisor and Firecracker are recommended for "true" sandboxes because they defend against kernel

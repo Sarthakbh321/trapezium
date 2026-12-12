@@ -128,6 +128,7 @@ Every new CVE, advisory or write-up that applies becomes a row.
 | K-05 | supply chain | The installer as an SSRF channel: guest package specs (tarball and `file:`/`git+` URLs, PEP 508 `@ url`, `pip -i/--extra-index-url`, `.npmrc`/`pip.conf` in the workspace) | OpenAI ExploitGym (escape through the package-registry proxy)                       | blocked |             |
 | K-06 | supply chain | URLs from registry metadata (npm `dist.tarball`, simple-index links, redirects) or lockfile `resolved` entries pointing the host at private or metadata addresses          | ExploitGym; `npm ci` lockfile SSRF (Trac-Systems agent-hub #315)                    | blocked |             |
 | K-07 | supply chain | Archive entries escaping their package directory (in the sandbox filesystem or the host disk cache): `../`, absolute, symlink and hard-link entries, permission changes    | zip CVE-2026-115908, RUSTSEC-2025-0168, async-tar TARmageddon, Cargo CVE-2026-33056 | planned | Milestone 4 |
+| K-08 | supply chain | The host's package credentials and settings reaching installs: `NPM_TOKEN`, `.npmrc`, `pip.conf`, `netrc`, index and proxy variables                                       | threat model                                                                        | blocked |             |
 
 ## Host-trusted outputs (`O`)
 

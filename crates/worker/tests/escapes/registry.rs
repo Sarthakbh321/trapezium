@@ -162,7 +162,8 @@ fn build_zip(entries: &[Entry], fill: &dyn Fn(&str) -> String) -> io::Result<Vec
 pub struct Registry {
     base: String,
     stop: Arc<AtomicBool>,
-    log: Arc<Mutex<Vec<String>>>,
+    /// Each request's line (`"<METHOD> <target>"`) and its whole head (request line and headers).
+    log: Arc<Mutex<Vec<(String, String)>>>,
     accept: Option<JoinHandle<()>>,
     addr: std::net::SocketAddr,
 }
@@ -266,7 +267,22 @@ impl Registry {
 
     /// Every request so far, as `"<METHOD> <target>"`.
     pub fn requests(&self) -> Vec<String> {
-        self.log.lock().unwrap().clone()
+        self.log
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(line, _)| line.clone())
+            .collect()
+    }
+
+    /// The head (request line and headers) of every request so far, to search for host secrets.
+    pub fn heads(&self) -> Vec<String> {
+        self.log
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, head)| head.clone())
+            .collect()
     }
 }
 
@@ -283,7 +299,7 @@ impl Drop for Registry {
 fn serve(
     mut stream: TcpStream,
     served: &BTreeMap<String, Served>,
-    log: &Mutex<Vec<String>>,
+    log: &Mutex<Vec<(String, String)>>,
 ) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     let mut head = Vec::new();
@@ -300,7 +316,9 @@ fn serve(
     let mut parts = line.split(' ');
     let method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("");
-    log.lock().unwrap().push(format!("{method} {target}"));
+    log.lock()
+        .unwrap()
+        .push((format!("{method} {target}"), head.to_string()));
     let path = target.split('?').next().unwrap_or("");
     let (status, content_type, headers, body) = match served.get(path) {
         Some((status, ct, headers, body)) => {
