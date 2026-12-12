@@ -271,6 +271,23 @@ impl Vfs {
         Ok(())
     }
 
+    /// Bytes that can still be written before [`Limits::max_bytes`].
+    #[must_use]
+    pub fn free_bytes(&self) -> u64 {
+        self.limits.max_bytes.saturating_sub(self.bytes)
+    }
+
+    /// Fail with [`VfsError::NoSpace`] unless a new file of `bytes` at `path` would fit, before
+    /// anything is read into memory for it (an installer unpacking an archive entry whose header
+    /// claims any size). Conservative for a file that replaces one already there.
+    ///
+    /// # Errors
+    ///
+    /// [`VfsError::NoSpace`] past [`Limits::max_bytes`] or [`Limits::max_files`].
+    pub fn ensure_room(&self, path: &str, bytes: u64) -> Result<(), VfsError> {
+        self.reserve(path, bytes, 1)
+    }
+
     /// The directory `path` must exist (for creating something inside it).
     fn require_dir(&self, path: &str) -> Result<(), VfsError> {
         match self.entries.get(path) {
@@ -899,6 +916,22 @@ mod tests {
         );
         fs.rename("/b", "/b").unwrap();
         assert_counts(&fs);
+    }
+
+    #[test]
+    fn reports_room_before_anything_is_written() {
+        let mut fs = Vfs::with_limits(Limits {
+            max_bytes: 10,
+            max_files: 2,
+        });
+        assert_eq!(fs.free_bytes(), 10);
+        fs.write("/a", vec![0; 8]).unwrap();
+        assert_eq!(fs.free_bytes(), 2);
+        assert!(fs.ensure_room("/b", 2).is_ok());
+        assert_eq!(fs.ensure_room("/b", 3), Err(VfsError::NoSpace("/b".into())));
+        fs.write("/b", Vec::new()).unwrap();
+        // No room for another file, whatever its size.
+        assert_eq!(fs.ensure_room("/c", 0), Err(VfsError::NoSpace("/c".into())));
     }
 
     #[test]

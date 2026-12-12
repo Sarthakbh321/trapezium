@@ -57,10 +57,44 @@ pub trait Fetch {
     ///
     /// [`PkgError::Fetch`] on any failure, including a non-2xx status.
     fn get(&self, url: &str, accept: &str) -> Result<Vec<u8>, PkgError>;
+
+    /// [`Fetch::get`], refusing a body larger than `limit` bytes. [`HttpFetch`] stops reading at
+    /// the limit, so a larger body never sits in memory; this default checks afterwards.
+    ///
+    /// # Errors
+    ///
+    /// As [`Fetch::get`], and [`PkgError::Fetch`] for a body over `limit`.
+    fn get_at_most(&self, url: &str, accept: &str, limit: u64) -> Result<Vec<u8>, PkgError> {
+        let body = self.get(url, accept)?;
+        if body.len() as u64 > limit {
+            return Err(too_large(url, limit));
+        }
+        Ok(body)
+    }
 }
 
-/// Largest single response accepted (packuments of popular packages are tens of MB).
+fn too_large(url: &str, limit: u64) -> PkgError {
+    PkgError::Fetch {
+        url: url.to_owned(),
+        message: format!("the response is larger than {limit} bytes"),
+    }
+}
+
+/// Largest single response accepted at all.
 const MAX_RESPONSE: u64 = 512 * 1024 * 1024;
+/// Largest metadata response: an npm package document or a PyPI index page. The biggest real
+/// ones are tens of MB (`next`'s full npm document was about 30 MB in December 2026); this cap
+/// keeps a hostile registry from making the host hold more.
+pub(crate) const MAX_METADATA: u64 = 128 * 1024 * 1024;
+
+/// The most an archive download for `vfs` may be: what the sandbox can still store (an archive
+/// is rarely bigger than its contents; 1 MiB of slack covers the rest), and never more than
+/// [`MAX_RESPONSE`]. A hostile registry can't make the host download what the sandbox couldn't keep.
+pub(crate) fn archive_limit(vfs: &trapezium_vfs::Vfs) -> u64 {
+    vfs.free_bytes()
+        .saturating_add(1024 * 1024)
+        .min(MAX_RESPONSE)
+}
 
 /// [`Fetch`] over HTTP(S), with rustls (aws-lc-rs) and the Mozilla root certificates.
 ///
@@ -159,6 +193,10 @@ impl ureq::unversioned::resolver::Resolver for CheckedResolver {
 
 impl Fetch for HttpFetch {
     fn get(&self, url: &str, accept: &str) -> Result<Vec<u8>, PkgError> {
+        self.get_at_most(url, accept, MAX_RESPONSE)
+    }
+
+    fn get_at_most(&self, url: &str, accept: &str, limit: u64) -> Result<Vec<u8>, PkgError> {
         let fail = |message: String| PkgError::Fetch {
             url: url.to_owned(),
             message,
@@ -172,7 +210,7 @@ impl Fetch for HttpFetch {
         response
             .body_mut()
             .with_config()
-            .limit(MAX_RESPONSE)
+            .limit(limit.min(MAX_RESPONSE))
             .read_to_vec()
             .map_err(|e| fail(e.to_string()))
     }

@@ -1,0 +1,35 @@
+---
+title: "0028: Installs stay within the sandbox's quota in host memory too"
+description: The installers check each archive entry against the sandbox's free space before reading it, cap metadata downloads at 128 MiB and archive downloads at what the sandbox can still store.
+---
+
+**Status:** Accepted · 2026-12-12
+
+## Context
+Installs run on the host ([ADR 0009](/docs/decisions/0009-host-side-modules-and-installs)), in
+the app's process, for whatever packages a guest asks for. The escape suite's H-02 cases showed the
+installers using host memory the sandbox's quota never allowed: each archive entry was read whole
+into memory (sized from the archive's own header) before `fs.max_bytes` applied, and every
+registry response was buffered whole up to 512 MiB. A wheel with a 1 GB `METADATA` file took the
+host from 15 MiB to 1.3 GB with a 64 MiB quota.
+
+## Decision
+- **Each archive entry is checked first.** Before anything is read for it, the entry's size and
+  one more file must fit the sandbox's remaining quota (`Vfs::ensure_room`), else the install
+  fails with `no_space`. Entries are read through a bound of their declared size.
+- **Metadata downloads are capped at 128 MiB**: npm package documents and PyPI index pages. The
+  largest real npm documents measured were about 30 MB (`next`) and 15 MB (`typescript`).
+- **Archive downloads are capped at the sandbox's free space** plus 1 MiB of slack (archives are
+  rarely bigger than their contents), and never above 512 MiB. `Fetch::get_at_most` carries the
+  limit; `HttpFetch` stops reading there, so a larger body never sits in memory.
+- **npm metadata stays the full document.** The abbreviated install format
+  (`application/vnd.npm.install-v1+json`) is smaller but omits `libc`, which choosing optional
+  native dependencies needs ([ADR 0024](/docs/decisions/0024-npm-optional-dependencies)).
+
+## Consequences
+- Host memory for an install is bounded by the sandbox's own budget (`fs.max_bytes`) plus one
+  metadata document. The filesystem is in memory, so storing files costs host memory by design;
+  that is what `fs.max_bytes` sizes.
+- A package larger than the sandbox's free space fails while downloading, before unpacking.
+- A registry whose metadata documents pass 128 MiB can't be used. None is known; raise the cap
+  with measurements if one appears.

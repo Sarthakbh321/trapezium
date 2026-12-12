@@ -104,11 +104,11 @@ Every new CVE, advisory or write-up that applies becomes a row.
 
 ## Host-side parsing (`H`)
 
-| ID   | Layer        | Vector                                                               | Source       | Status  | Notes                                                                                                                                                                                  |
-| ---- | ------------ | -------------------------------------------------------------------- | ------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| H-01 | host parsing | Deeply nested modules overflowing the host's stack (oxc, swc)        | threat model | blocked | ADR 0027                                                                                                                                                                               |
-| H-02 | host parsing | `package.json` and wheel metadata bombs, zip and tar bombs           | threat model | open    | The installers read each archive entry whole into host memory before the VFS quota applies, and buffer registry responses up to 512 MiB: a 1 GB wheel METADATA took the host to 1.3 GB |
-| H-03 | host parsing | Catastrophic regexes in anything the host matches against guest data | threat model | blocked |                                                                                                                                                                                        |
+| ID   | Layer        | Vector                                                               | Source       | Status  | Notes    |
+| ---- | ------------ | -------------------------------------------------------------------- | ------------ | ------- | -------- |
+| H-01 | host parsing | Deeply nested modules overflowing the host's stack (oxc, swc)        | threat model | blocked | ADR 0027 |
+| H-02 | host parsing | `package.json` and wheel metadata bombs, zip and tar bombs           | threat model | blocked | ADR 0028 |
+| H-03 | host parsing | Catastrophic regexes in anything the host matches against guest data | threat model | blocked |          |
 
 ## Compromised worker and OS layer (`C`)
 

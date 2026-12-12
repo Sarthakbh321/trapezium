@@ -121,7 +121,9 @@ impl Resolver<'_> {
         if !self.packuments.contains_key(name) {
             // Scoped names keep the `@` and encode the `/`.
             let url = format!("{}{}", self.registry, name.replace('/', "%2f"));
-            let body = self.fetch.get(&url, "application/json")?;
+            let body = self
+                .fetch
+                .get_at_most(&url, "application/json", crate::MAX_METADATA)?;
             let packument: Packument =
                 serde_json::from_slice(&body).map_err(|e| PkgError::BadResponse {
                     url,
@@ -351,7 +353,11 @@ pub fn install_detailed(
 
     let mut installed = Vec::with_capacity(placed.len());
     for (dir, (name, version, manifest)) in placed {
-        let tarball = fetch.get(&manifest.dist.tarball, "application/octet-stream")?;
+        let tarball = fetch.get_at_most(
+            &manifest.dist.tarball,
+            "application/octet-stream",
+            crate::archive_limit(vfs),
+        )?;
         verify_integrity(&manifest.dist, &tarball)?;
         if vfs.exists(&dir) {
             vfs.remove_all(&dir)?;
@@ -477,8 +483,13 @@ fn unpack(vfs: &mut Vfs, dir: &str, name: &str, tarball: &[u8]) -> Result<(), Pk
         if total > MAX_UNPACKED {
             return Err(bad("unpacks to more than 1 GiB".into()));
         }
-        let mut bytes = Vec::with_capacity(usize::try_from(entry.size()).unwrap_or(0));
+        // The sandbox's quota first: nothing is read into host memory that it couldn't store.
+        let size = entry.size();
+        vfs.ensure_room(&dest, size)?;
+        let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
         entry
+            .by_ref()
+            .take(size)
             .read_to_end(&mut bytes)
             .map_err(|e| bad(e.to_string()))?;
         write_file(vfs, &dest, bytes)?;

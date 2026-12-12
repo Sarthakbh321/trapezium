@@ -28,6 +28,7 @@
     "0024-npm-optional-dependencies",
     "0025-escape-suite",
     "0026-package-downloads-avoid-special-addresses",
-    "0027-guest-source-is-parsed-in-the-worker"
+    "0027-guest-source-is-parsed-in-the-worker",
+    "0028-installs-stay-within-the-sandbox-quota"
   ]
 }

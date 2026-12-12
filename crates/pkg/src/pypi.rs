@@ -148,7 +148,9 @@ impl Index<'_> {
             url: page_url.to_string(),
             message,
         };
-        let body = self.fetch.get(page_url.as_str(), PEP691_JSON)?;
+        let body = self
+            .fetch
+            .get_at_most(page_url.as_str(), PEP691_JSON, crate::MAX_METADATA)?;
         let page: ProjectPage = serde_json::from_slice(&body).map_err(|e| bad(e.to_string()))?;
         let python = self.env.python_full_version().version.clone();
         let mut out = Vec::new();
@@ -429,7 +431,11 @@ pub fn install_with(
         let mut skipped = Vec::new();
         let mut picked = None;
         for candidate in ranked.into_iter().take(MAX_RELEASES_TRIED) {
-            let wheel = fetch.get(&candidate.url, "application/octet-stream")?;
+            let wheel = fetch.get_at_most(
+                &candidate.url,
+                "application/octet-stream",
+                crate::archive_limit(vfs),
+            )?;
             if hex(&Sha256::digest(&wheel)) != candidate.sha256 {
                 return Err(PkgError::Integrity { url: candidate.url });
             }
@@ -610,8 +616,13 @@ fn unpack(
         if total > MAX_UNPACKED {
             return Err(bad("unpacks to more than 1 GiB".into()));
         }
-        let mut bytes = Vec::with_capacity(usize::try_from(file.size()).unwrap_or(0));
-        file.read_to_end(&mut bytes)
+        // The sandbox's quota first: nothing is read into host memory that it couldn't store.
+        vfs.ensure_room(&dest, file.size())?;
+        let size = file.size();
+        let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+        file.by_ref()
+            .take(size)
+            .read_to_end(&mut bytes)
             .map_err(|e| bad(e.to_string()))?;
         write_file(vfs, &dest, bytes)?;
     }
