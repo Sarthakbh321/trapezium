@@ -9,3 +9,20 @@
 5. Open a PR using the template. PRs are squash-merged, so the PR title must be a Conventional Commit.
 
 Read the developer docs first (`pnpm docs:dev`), especially the security model and testing strategy.
+
+## Try it from source
+
+You need [Rust](https://rustup.rs), [uv](https://docs.astral.sh/uv/), [pnpm](https://pnpm.io) and Node
+(the version in `.nvmrc`).
+
+```sh
+nvm use && pnpm install
+pnpm pyodide:fetch                # the Python runtime
+pnpm build:native                 # the worker and both bindings
+pnpm --filter trapezium build     # the TypeScript API
+```
+
+- **Python:** run a script from the repo with `uv run --no-sync python app.py`.
+- **Node:** in another project, run `npm install /path/to/trapezium/bindings/node`.
+
+On macOS, create sandboxes with `isolation.minimum` set to `"process"`.
