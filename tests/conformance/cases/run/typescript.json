@@ -1,0 +1,30 @@
+{
+  "description": "TypeScript runs with its types stripped; a syntax error is the guest's error",
+  "steps": [
+    {
+      "op": "run",
+      "language": "typescript",
+      "code": "const xs: number[] = [1, 2, 3];\nenum E { A, B }\nconsole.log(xs.length + E.B);",
+      "expect": {
+        "ok": {
+          "stdout": "4\n",
+          "stderr": "",
+          "exit_code": 0
+        }
+      }
+    },
+    {
+      "op": "run",
+      "language": "typescript",
+      "code": "const = ;",
+      "expect": {
+        "ok": {
+          "stderr": {
+            "$contains": "TypeScript error"
+          },
+          "exit_code": 1
+        }
+      }
+    }
+  ]
+}

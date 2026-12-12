@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 /// Largest accepted header (JSON).
 pub const MAX_HEADER: u32 = 64 * 1024;
 /// Largest accepted body.
@@ -60,10 +60,18 @@ pub enum HostMsg {
     Eval { id: u64, name: String },
     /// Run the module at `path` in the VFS (JS or TS, ESM or CommonJS) as the main module.
     RunModule { id: u64, path: String },
-    /// Run the body (UTF-8 JavaScript, already type-stripped) as an ES module named `path`. Nothing
-    /// is read from the VFS for it; `path` only places it, so relative imports and `node_modules`
-    /// resolve from its directory. Each call needs a new `path` (modules are cached by name).
-    RunCode { id: u64, path: String },
+    /// Run the body (UTF-8 JavaScript, or TypeScript when `path` ends in `.ts`) as an ES module
+    /// named `path`. Nothing is read from the VFS for it; `path` only places it, so relative imports
+    /// and `node_modules` resolve from its directory. Each call needs a new `path` (modules are
+    /// cached by name). `process` starts as for a `node` command: `env` is the sandbox's guest
+    /// environment (`config.env`, never the host's). Answered by [`WorkerMsg::EvalDone`] whose
+    /// result is the exit code (`process.exit`'s, else `process.exitCode`), or the error message
+    /// of a run that threw.
+    RunCode {
+        id: u64,
+        path: String,
+        env: std::collections::BTreeMap<String, String>,
+    },
     /// Run a [`ShellRequest`] in the worker's shell session. Body = the request as JSON, then the
     /// script's stdin (its last `stdin_bytes` bytes). Answered by [`WorkerMsg::EvalDone`] whose
     /// result is a [`ShellResult`] and whose output is the script's.
@@ -596,6 +604,7 @@ mod tests {
             HostMsg::RunCode {
                 id: 9,
                 path: "/w/[run-1].mjs".into(),
+                env: [("HOME".to_owned(), "/w".to_owned())].into(),
             },
             b"console.log(1)",
         );

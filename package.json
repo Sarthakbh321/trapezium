@@ -16,7 +16,7 @@
     "check:py": "uv run --no-sync ruff format --check && uv run --no-sync ruff check && uv run --no-sync pyright && uv run --no-sync pytest",
     "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo xtask gen --check",
     "test": "turbo run test --output-logs=errors-only",
-    "test:conformance": "cargo test -p trapezium-core --test conformance --locked && pnpm --filter trapezium exec vitest run test/conformance.test.ts && uv run --no-sync pytest bindings/python/tests/test_conformance.py",
+    "test:conformance": "cargo test -p trapezium-core --test conformance --locked && cargo test -p trapezium-worker --test conformance --locked && pnpm --filter trapezium exec vitest run test/conformance.test.ts && uv run --no-sync pytest bindings/python/tests/test_conformance.py",
     "coverage": "pnpm coverage:rust && pnpm coverage:js && pnpm coverage:py",
     "coverage:rust": "mkdir -p target/coverage && cargo llvm-cov --workspace --exclude trapezium-lockdown-linux --locked --no-report && cargo llvm-cov report --ignore-filename-regex '(^|/)(xtask|bindings|lockdown-linux)/|worker/src/' --summary-only --fail-under-lines 90 && cargo llvm-cov report --ignore-filename-regex '(^|/)(xtask|bindings|lockdown-linux)/|worker/src/' --lcov --output-path target/coverage/rust.lcov",
     "coverage:js": "pnpm --filter trapezium exec vitest run --coverage",

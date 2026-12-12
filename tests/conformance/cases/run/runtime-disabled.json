@@ -1,0 +1,33 @@
+{
+  "description": "A disabled runtime is a sandbox error, not a guest failure",
+  "options": {
+    "runtimes": {
+      "python": {
+        "enabled": false
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "run",
+      "language": "python",
+      "code": "print(1)",
+      "expect": {
+        "error": {
+          "code": "runtime_disabled"
+        }
+      }
+    },
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "console.log(1)",
+      "expect": {
+        "ok": {
+          "stdout": "1\n",
+          "exit_code": 0
+        }
+      }
+    }
+  ]
+}

@@ -240,12 +240,9 @@ fn run(channel: &SharedChannel) -> Result<(), WorkerError> {
                     return Ok(());
                 }
             }
-            HostMsg::RunCode { id, path } => {
+            HostMsg::RunCode { id, path, env } => {
                 let result = match String::from_utf8(frame.body) {
-                    Ok(code) => engine
-                        .run_code(&path, code)
-                        .map(|()| serde_json::Value::Null)
-                        .map_err(|e| e.to_string()),
+                    Ok(code) => run_code(&mut engine, &path, code, &env),
                     Err(_) => Err("code is not UTF-8".to_owned()),
                 };
                 let done = eval_done(id, result, engine.take_output());
@@ -293,6 +290,45 @@ fn finish(
     }
     channel.borrow_mut().send(done, body)?;
     Ok(true)
+}
+
+/// Run code from [`HostMsg::RunCode`] as a `node` command would: `process` starts with the guest
+/// environment and the code's directory, and the result is the exit code (`process.exit`'s, else
+/// `process.exitCode`), or the error of a run that threw without exiting.
+fn run_code(
+    engine: &mut Engine,
+    path: &str,
+    code: String,
+    env: &std::collections::BTreeMap<String, String>,
+) -> Result<serde_json::Value, String> {
+    let internal = shell::INTERNAL;
+    let dir = std::path::Path::new(path)
+        .parent()
+        .and_then(std::path::Path::to_str)
+        .unwrap_or("/");
+    let setup = serde_json::json!({
+        "argv": ["/usr/local/bin/node", path],
+        "env": env,
+        "cwd": dir,
+    });
+    engine
+        .eval(
+            "[run-start].js",
+            format!("{internal}.startProcess({{ ...{setup}, stdin: new Uint8Array() }})"),
+        )
+        .map_err(|e| e.to_string())?;
+    let ran = engine.run_code(path, code);
+    let exited = engine
+        .eval("[run-exit].js", format!("{internal}.hasExited()"))
+        .ok()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    match ran {
+        Err(e) if !exited => Err(e.to_string()),
+        _ => engine
+            .eval("[run-exit].js", format!("{internal}.exitCode(false)"))
+            .map_err(|e| e.to_string()),
+    }
 }
 
 /// A request's answer: the result in the header, the output (already within the limit) in the

@@ -18,7 +18,7 @@ use crate::IpcHost;
 const COMMANDS: &[&str] = &["python", "python3", "pip", "pip3", "npm", "node", "npx"];
 
 /// How guest code reaches the engine's internal helpers.
-const INTERNAL: &str = "globalThis[Symbol.for(\"trapezium.internal\")]";
+pub(crate) const INTERNAL: &str = "globalThis[Symbol.for(\"trapezium.internal\")]";
 
 /// The Node version `node --version` and `process.version` report.
 const NODE_VERSION: &str = "v22.0.0";

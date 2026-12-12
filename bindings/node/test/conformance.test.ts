@@ -1,10 +1,11 @@
 // Runs the shared conformance cases (tests/conformance) through the Node binding.
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import type { SandboxOptions } from "../src/index.ts";
-import { ConfigError, resolveConfig } from "../src/index.ts";
+import { ConfigError, resolveConfig, Sandbox, SandboxError } from "../src/index.ts";
+import { packageDir } from "../src/native.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const dir = join(root, "tests/conformance/cases/config");
@@ -23,8 +24,17 @@ const cases = readdirSync(dir)
       [f.replace(/\.json$/, ""), JSON.parse(readFileSync(join(dir, f), "utf8")) as Case] as const,
   );
 
-/** Objects: every expected key must match. Arrays and scalars: deeply equal. */
+/**
+ * Objects: every expected key must match. `{"$contains": s}`: a string containing `s`. Arrays:
+ * element-wise. Scalars: deeply equal.
+ */
 function contains(actual: unknown, expected: unknown): boolean {
+  if (typeof actual === "string" && isObject(expected) && "$contains" in expected) {
+    return actual.includes(String(expected.$contains));
+  }
+  if (Array.isArray(actual) && Array.isArray(expected)) {
+    return actual.length === expected.length && actual.every((a, i) => contains(a, expected[i]));
+  }
   if (isObject(actual) && isObject(expected)) {
     return Object.entries(expected).every(([k, v]) => k in actual && contains(actual[k], v));
   }
@@ -56,4 +66,121 @@ describe("conformance", () => {
     const defaults: unknown = JSON.parse(readFileSync(join(root, "schema/defaults.json"), "utf8"));
     expect(resolveConfig()).toEqual(defaults);
   });
+});
+
+// Run cases: a real sandbox through the public API, results compared in the envelope's shape.
+
+const runDir = join(root, "tests/conformance/cases/run");
+const havePython = existsSync(join(packageDir, "runtime", "pyodide", "pyodide.asm.wasm"));
+
+interface Step {
+  op: string;
+  [arg: string]: unknown;
+  expect?: { ok: unknown } | { error: { code: string; path?: string } };
+}
+
+interface RunCase {
+  description: string;
+  options?: SandboxOptions;
+  needs?: string[];
+  steps: Step[];
+}
+
+const runCases = readdirSync(runDir)
+  .filter((f) => f.endsWith(".json"))
+  .sort()
+  .map(
+    (f) =>
+      [
+        f.replace(/\.json$/, ""),
+        JSON.parse(readFileSync(join(runDir, f), "utf8")) as RunCase,
+      ] as const,
+  );
+
+function merge(into: Record<string, unknown>, from: Record<string, unknown>): void {
+  for (const [k, v] of Object.entries(from)) {
+    const slot = into[k];
+    if (isObject(slot) && isObject(v)) merge(slot, v);
+    else into[k] = v;
+  }
+}
+
+function hostOptions(c: RunCase): SandboxOptions {
+  const options: Record<string, unknown> = { deterministic: true };
+  if (process.platform !== "linux") options.isolation = { minimum: "process" };
+  if (c.options) merge(options, c.options as Record<string, unknown>);
+  return options as SandboxOptions;
+}
+
+/** One step through the public API, its result in the envelope's (snake_case) shape. */
+async function perform(sb: Sandbox, step: Step): Promise<unknown> {
+  const s = step as Record<string, unknown> & Step;
+  const path = String(s.path ?? "");
+  switch (step.op) {
+    case "run":
+    case "shell": {
+      const r =
+        step.op === "run"
+          ? await sb.run(s.language as "python" | "javascript" | "typescript", String(s.code))
+          : await sb.shell(String(s.script));
+      return { stdout: r.stdout, stderr: r.stderr, exit_code: r.exitCode };
+    }
+    case "fs.write":
+      return sb.fs.write(path, String(s.text)).then(() => null);
+    case "fs.read":
+      return sb.fs.readText(path);
+    case "fs.list":
+      return sb.fs.list(path);
+    case "fs.stat": {
+      const info = await sb.fs.stat(path);
+      return { kind: info.kind, size: info.size, modified_ms: info.modifiedMs };
+    }
+    case "fs.exists":
+      return sb.fs.exists(path);
+    case "fs.mkdir":
+      return sb.fs.mkdir(path).then(() => null);
+    case "fs.remove":
+      return sb.fs.remove(path, { recursive: Boolean(s.recursive) }).then(() => null);
+    case "fs.rename":
+      return sb.fs.rename(String(s.from), String(s.to)).then(() => null);
+    default:
+      throw new Error(`unknown op ${step.op}`);
+  }
+}
+
+describe("conformance run cases", () => {
+  it.each(runCases)(
+    "%s",
+    async (_name, c) => {
+      if (c.needs?.includes("python") && !havePython) return;
+      await using sb = await Sandbox.create(hostOptions(c));
+      for (const [i, step] of c.steps.entries()) {
+        const where = `step ${i} (${step.op})`;
+        let got: unknown;
+        let error: unknown;
+        try {
+          got = await perform(sb, step);
+        } catch (e) {
+          error = e;
+        }
+        const expected = step.expect;
+        if (expected && "error" in expected) {
+          expect(error, where).toBeInstanceOf(SandboxError);
+          const e = error as SandboxError;
+          expect(e.code, where).toBe(expected.error.code);
+          if (expected.error.path !== undefined) expect(e.path, where).toBe(expected.error.path);
+          continue;
+        }
+        if (error) throw new Error(`${where}: ${String(error)}`);
+        if (expected) {
+          expect(contains(got, expected.ok), `${where}: got ${JSON.stringify(got)}`).toBe(true);
+        } else if (step.op === "run" || step.op === "shell") {
+          expect((got as { exit_code: number }).exit_code, `${where}: ${JSON.stringify(got)}`).toBe(
+            0,
+          );
+        }
+      }
+    },
+    120_000,
+  );
 });

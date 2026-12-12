@@ -1,0 +1,43 @@
+{
+  "description": "A run past limits.timeout_s is stopped; files are kept and the next run works",
+  "options": {
+    "limits": {
+      "timeout_s": 1
+    }
+  },
+  "steps": [
+    {
+      "op": "fs.write",
+      "path": "kept.txt",
+      "text": "kept"
+    },
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "for (;;) {}",
+      "expect": {
+        "error": {
+          "code": "timeout"
+        }
+      }
+    },
+    {
+      "op": "fs.read",
+      "path": "kept.txt",
+      "expect": {
+        "ok": "kept"
+      }
+    },
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "console.log('again')",
+      "expect": {
+        "ok": {
+          "stdout": "again\n",
+          "exit_code": 0
+        }
+      }
+    }
+  ]
+}

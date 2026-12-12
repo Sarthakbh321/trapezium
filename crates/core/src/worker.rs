@@ -4,6 +4,7 @@
 //! channel on stdin/stdout. Guest code is sent only after the worker reports `Ready` with a lockdown
 //! that satisfies the configured minimum. See ADR 0003.
 
+use std::collections::BTreeMap;
 use std::io::{BufReader, BufWriter};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -309,18 +310,20 @@ impl Worker {
         self.run(id, &msg, &[])
     }
 
-    /// Run `code` (JavaScript, ESM, already type-stripped) as a module named `path`: imports resolve
-    /// from its directory, but nothing is read from the VFS for `path` itself. Use a new `path` for
-    /// every call. [`EvalOutcome::result`] is `null` on success.
+    /// Run `code` (JavaScript, ESM; TypeScript when `path` ends in `.ts`) as a module named `path`:
+    /// imports resolve from its directory, but nothing is read from the VFS for `path` itself. Use a
+    /// new `path` for every call. The guest's `process.env` is empty. [`EvalOutcome::result`] is
+    /// the exit code on success.
     ///
     /// # Errors
     ///
     /// Channel and protocol errors. Guest errors are in [`EvalOutcome::result`].
     pub fn run_code(&mut self, path: &str, code: &str) -> Result<EvalOutcome, WorkerError> {
-        self.run_code_with(path, code, None)
+        self.run_code_with(path, code, &BTreeMap::new(), None)
     }
 
-    /// [`Worker::run_code`], with installs and processes served by `services`.
+    /// [`Worker::run_code`], with `env` as the guest's `process.env` (the sandbox's `config.env`,
+    /// never the host's environment) and installs and processes served by `services`.
     ///
     /// # Errors
     ///
@@ -329,12 +332,14 @@ impl Worker {
         &mut self,
         path: &str,
         code: &str,
+        env: &BTreeMap<String, String>,
         services: Option<&mut dyn Services>,
     ) -> Result<EvalOutcome, WorkerError> {
         let id = self.next_id();
         let msg = HostMsg::RunCode {
             id,
             path: path.to_owned(),
+            env: env.clone(),
         };
         self.run_with(id, &msg, code.as_bytes(), services)
     }

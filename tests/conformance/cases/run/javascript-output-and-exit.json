@@ -1,0 +1,43 @@
+{
+  "description": "JavaScript stdout, stderr and exit codes",
+  "steps": [
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "console.log('out');\nconsole.error('err');\nprocess.exitCode = 3;",
+      "expect": {
+        "ok": {
+          "stdout": "out\n",
+          "stderr": "err\n",
+          "exit_code": 3
+        }
+      }
+    },
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "throw new Error('boom');",
+      "expect": {
+        "ok": {
+          "stdout": "",
+          "stderr": {
+            "$contains": "boom"
+          },
+          "exit_code": 1
+        }
+      }
+    },
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "console.log('leaving');\nprocess.exit(5);\nconsole.log('never');",
+      "expect": {
+        "ok": {
+          "stdout": "leaving\n",
+          "stderr": "",
+          "exit_code": 5
+        }
+      }
+    }
+  ]
+}

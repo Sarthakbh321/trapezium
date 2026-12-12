@@ -3,18 +3,29 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from trapezium import ConfigError, SandboxOptions, resolve_config
+import trapezium
+from trapezium import ConfigError, Sandbox, SandboxError, SandboxOptions, resolve_config
 
 ROOT = Path(__file__).resolve().parents[3]
 CASES = sorted((ROOT / "tests/conformance/cases/config").glob("*.json"))
 
 
 def contains(actual: Any, expected: Any) -> bool:
-    """Objects: every expected key must match. Arrays and scalars: equal."""
+    """Objects: every expected key must match. ``{"$contains": s}``: a string containing ``s``.
+    Arrays: element-wise. Scalars: equal."""
+    if isinstance(actual, str) and isinstance(expected, dict) and "$contains" in expected:
+        return str(cast("dict[str, Any]", expected)["$contains"]) in actual
+    if isinstance(actual, list) and isinstance(expected, list):
+        a_list = cast("list[Any]", actual)
+        e_list = cast("list[Any]", expected)
+        return len(a_list) == len(e_list) and all(
+            contains(a, e) for a, e in zip(a_list, e_list, strict=True)
+        )
     if isinstance(actual, dict) and isinstance(expected, dict):
         a = cast("dict[str, Any]", actual)
         return all(
@@ -46,3 +57,83 @@ def test_empty_options_match_committed_defaults() -> None:
 
 def test_cases_exist() -> None:
     assert len(CASES) > 0
+
+
+# Run cases: a real sandbox through the public API, results compared in the envelope's shape.
+
+RUN_CASES = sorted((ROOT / "tests/conformance/cases/run").glob("*.json"))
+HAVE_PYTHON = (
+    Path(trapezium.__file__).parent / "runtime" / "pyodide" / "pyodide.asm.wasm"
+).exists()
+
+
+def merge(into: dict[str, Any], src: dict[str, Any]) -> None:
+    for k, v in src.items():
+        slot = into.get(k)
+        if isinstance(slot, dict) and isinstance(v, dict):
+            merge(cast("dict[str, Any]", slot), cast("dict[str, Any]", v))
+        else:
+            into[k] = v
+
+
+def host_options(case: dict[str, Any]) -> dict[str, Any]:
+    options: dict[str, Any] = {"deterministic": True}
+    if sys.platform != "linux":
+        options["isolation"] = {"minimum": "process"}
+    merge(options, case.get("options", {}))
+    return options
+
+
+def perform(sb: Sandbox, step: dict[str, Any]) -> Any:
+    """One step through the public API, its result in the envelope's shape."""
+    op = step["op"]
+    path = step.get("path", "")
+    if op in ("run", "shell"):
+        r = sb.run(step["language"], step["code"]) if op == "run" else sb.shell(step["script"])
+        return {"stdout": r.stdout, "stderr": r.stderr, "exit_code": r.exit_code}
+    if op == "fs.write":
+        return sb.fs.write(path, step["text"])
+    if op == "fs.read":
+        return sb.fs.read_text(path)
+    if op == "fs.list":
+        return [{"name": e.name, "kind": e.kind, "size": e.size} for e in sb.fs.list(path)]
+    if op == "fs.stat":
+        info = sb.fs.stat(path)
+        return {"kind": info.kind, "size": info.size, "modified_ms": info.modified_ms}
+    if op == "fs.exists":
+        return sb.fs.exists(path)
+    if op == "fs.mkdir":
+        return sb.fs.mkdir(path)
+    if op == "fs.remove":
+        return sb.fs.remove(path, recursive=bool(step.get("recursive", False)))
+    if op == "fs.rename":
+        return sb.fs.rename(step["from"], step["to"])
+    raise AssertionError(f"unknown op {op}")
+
+
+@pytest.mark.parametrize("path", RUN_CASES, ids=[p.stem for p in RUN_CASES])
+def test_run_case(path: Path) -> None:
+    case = json.loads(path.read_text())
+    if "python" in case.get("needs", []) and not HAVE_PYTHON:
+        pytest.skip("Pyodide isn't in the package (pnpm build:native)")
+    options = cast("SandboxOptions", host_options(case))
+    with Sandbox(**options) as sb:
+        for i, step in enumerate(case["steps"]):
+            where = f"step {i} ({step['op']})"
+            expected = step.get("expect")
+            if expected is not None and "error" in expected:
+                with pytest.raises(SandboxError) as info:
+                    perform(sb, step)
+                assert info.value.code == expected["error"]["code"], where
+                if "path" in expected["error"]:
+                    assert info.value.path == expected["error"]["path"], where
+                continue
+            got = perform(sb, step)
+            if expected is not None:
+                assert contains(got, expected["ok"]), f"{where}: got {got!r}"
+            elif step["op"] in ("run", "shell"):
+                assert got["exit_code"] == 0, f"{where}: {got!r}"
+
+
+def test_run_cases_exist() -> None:
+    assert len(RUN_CASES) > 0

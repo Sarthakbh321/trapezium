@@ -816,7 +816,7 @@ def run_command(request):
 
 // Start Pyodide with the VFS mounted: `writable` directories read-write, `sitePackages` read-only
 // and on `sys.path`, the working directory `cwd`.
-export async function startPython({ sitePackages, writable, cwd }) {
+export async function startPython({ sitePackages, writable, cwd, env = {} }) {
   if (python) return;
   const pyodide = await bootPyodide();
   for (const dir of writable) mountVfs(pyodide, dir);
@@ -831,6 +831,12 @@ export async function startPython({ sitePackages, writable, cwd }) {
   pyodide.runPython(
     `import os, site; site.addsitedir(${JSON.stringify(sitePackages)}); os.chdir(${JSON.stringify(cwd)})`,
   );
+  // The sandbox's guest environment replaces Pyodide's defaults (HOME=/home/pyodide...), as for
+  // the shell's `python` command.
+  const environ = pyodide.runPython("import os; os.environ");
+  environ.clear();
+  for (const [key, value] of Object.entries(env)) environ.set(key, String(value));
+  environ.destroy();
   python = { pyodide, run: module.run, runCommand: module.run_command };
 }
 

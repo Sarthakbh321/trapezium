@@ -1,0 +1,32 @@
+{
+  "description": "JavaScript, the shell and Python see the same files",
+  "needs": ["python"],
+  "steps": [
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "import { writeFileSync } from 'node:fs';\nwriteFileSync('n.txt', '41');"
+    },
+    {
+      "op": "run",
+      "language": "python",
+      "code": "n = int(open('n.txt').read())\nopen('n.txt', 'w').write(str(n + 1))\nprint(n + 1)",
+      "expect": {
+        "ok": {
+          "stdout": "42\n",
+          "exit_code": 0
+        }
+      }
+    },
+    {
+      "op": "shell",
+      "script": "cat n.txt",
+      "expect": {
+        "ok": {
+          "stdout": "42",
+          "exit_code": 0
+        }
+      }
+    }
+  ]
+}

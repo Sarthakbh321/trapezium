@@ -1,0 +1,43 @@
+{
+  "description": "Writes past fs.max_bytes fail with no_space, from the API and from guests",
+  "options": {
+    "fs": {
+      "max_bytes": 16
+    }
+  },
+  "steps": [
+    {
+      "op": "fs.write",
+      "path": "small.txt",
+      "text": "0123456789"
+    },
+    {
+      "op": "fs.write",
+      "path": "big.txt",
+      "text": "0123456789",
+      "expect": {
+        "error": {
+          "code": "no_space"
+        }
+      }
+    },
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "import { writeFileSync } from 'node:fs';\ntry { writeFileSync('g.txt', 'x'.repeat(100)); } catch (e) { console.log(e.code); }",
+      "expect": {
+        "ok": {
+          "stdout": "ENOSPC\n",
+          "exit_code": 0
+        }
+      }
+    },
+    {
+      "op": "fs.exists",
+      "path": "g.txt",
+      "expect": {
+        "ok": false
+      }
+    }
+  ]
+}

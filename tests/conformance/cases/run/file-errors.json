@@ -1,0 +1,50 @@
+{
+  "description": "File errors carry the same code and absolute path",
+  "steps": [
+    {
+      "op": "fs.read",
+      "path": "missing.txt",
+      "expect": {
+        "error": {
+          "code": "not_found",
+          "path": "/workspace/missing.txt"
+        }
+      }
+    },
+    {
+      "op": "fs.write",
+      "path": "d/f.txt",
+      "text": "x"
+    },
+    {
+      "op": "fs.remove",
+      "path": "d",
+      "expect": {
+        "error": {
+          "code": "not_empty",
+          "path": "/workspace/d"
+        }
+      }
+    },
+    {
+      "op": "fs.read",
+      "path": "d",
+      "expect": {
+        "error": {
+          "code": "is_a_directory",
+          "path": "/workspace/d"
+        }
+      }
+    },
+    {
+      "op": "fs.list",
+      "path": "d/f.txt",
+      "expect": {
+        "error": {
+          "code": "not_a_directory",
+          "path": "/workspace/d/f.txt"
+        }
+      }
+    }
+  ]
+}

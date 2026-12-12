@@ -1,0 +1,36 @@
+{
+  "description": "Shell scripts: pipes, exit codes, and files shared with the API",
+  "steps": [
+    {
+      "op": "fs.write",
+      "path": "names.txt",
+      "text": "b\na\nc\n"
+    },
+    {
+      "op": "shell",
+      "script": "sort names.txt | tr a-z A-Z",
+      "expect": {
+        "ok": {
+          "stdout": "A\nB\nC\n",
+          "exit_code": 0
+        }
+      }
+    },
+    {
+      "op": "shell",
+      "script": "echo made > made.txt; exit 4",
+      "expect": {
+        "ok": {
+          "exit_code": 4
+        }
+      }
+    },
+    {
+      "op": "fs.read",
+      "path": "made.txt",
+      "expect": {
+        "ok": "made\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "description": "A Python exception exits 1 with its traceback on stderr",
+  "needs": ["python"],
+  "steps": [
+    {
+      "op": "run",
+      "language": "python",
+      "code": "print('before')\nraise ValueError('bad value')",
+      "expect": {
+        "ok": {
+          "stdout": "before\n",
+          "stderr": {
+            "$contains": "ValueError: bad value"
+          },
+          "exit_code": 1
+        }
+      }
+    }
+  ]
+}

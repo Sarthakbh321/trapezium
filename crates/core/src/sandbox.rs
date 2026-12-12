@@ -442,16 +442,20 @@ impl Sandbox {
             "mjs"
         };
         let (path, code) = (format!("{cwd}/[run-{}].{ext}", self.runs), code.to_owned());
+        // The guest environment from the config: never the host's.
+        let env = self.config.env.clone();
         let timeout = self.timeout();
         let mut installed = Vec::new();
         let mut services = self.services(&mut installed);
         let outcome = self.with_worker(timeout, |w| {
-            w.run_code_with(&path, &code, Some(&mut services))
+            w.run_code_with(&path, &code, &env, Some(&mut services))
         });
         for done in installed {
             self.record(done);
         }
-        Ok(RunOutcome::from_eval(outcome?, |_| 0))
+        Ok(RunOutcome::from_eval(outcome?, |v| {
+            v.as_i64().and_then(|n| i32::try_from(n).ok()).unwrap_or(0)
+        }))
     }
 
     fn run_python(&mut self, code: &str) -> Result<RunOutcome, SandboxError> {
@@ -515,6 +519,8 @@ impl Sandbox {
             "sitePackages": pypi::SITE_PACKAGES,
             "writable": writable,
             "cwd": self.config.fs.cwd,
+            // The guest environment from the config, replacing Pyodide's defaults: never the host's.
+            "env": self.config.env,
         }))
     }
 

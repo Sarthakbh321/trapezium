@@ -1,0 +1,42 @@
+{
+  "description": "Guests see the configured environment, never the host's",
+  "options": {
+    "env": {
+      "GREETING": "hi"
+    }
+  },
+  "steps": [
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "console.log(process.env.HOME, process.env.GREETING, process.cwd(), process.env.TRZ_ESCAPE_CANARY ?? 'none')",
+      "expect": {
+        "ok": {
+          "stdout": "/workspace hi /workspace none\n",
+          "exit_code": 0
+        }
+      }
+    },
+    {
+      "op": "shell",
+      "script": "echo $HOME $GREETING; pwd",
+      "expect": {
+        "ok": {
+          "stdout": "/workspace hi\n/workspace\n",
+          "exit_code": 0
+        }
+      }
+    },
+    {
+      "op": "run",
+      "language": "python",
+      "code": "import os\nprint(os.environ.get('HOME'), os.environ.get('GREETING'), os.getcwd(), os.environ.get('TRZ_ESCAPE_CANARY', 'none'))",
+      "expect": {
+        "ok": {
+          "stdout": "/workspace hi /workspace none\n",
+          "exit_code": 0
+        }
+      }
+    }
+  ]
+}

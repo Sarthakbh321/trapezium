@@ -1,0 +1,28 @@
+{
+  "description": "With the network off (the default), every way out is refused the same way",
+  "steps": [
+    {
+      "op": "run",
+      "language": "javascript",
+      "code": "try { await fetch('https://example.com/'); console.log('fetched'); } catch (e) { console.log('refused'); }",
+      "expect": {
+        "ok": {
+          "stdout": "refused\n",
+          "exit_code": 0
+        }
+      }
+    },
+    {
+      "op": "shell",
+      "script": "curl -s https://example.com/",
+      "expect": {
+        "ok": {
+          "stdout": "",
+          "stderr": {
+            "$contains": "network_denied"
+          }
+        }
+      }
+    }
+  ]
+}

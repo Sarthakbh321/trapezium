@@ -1,0 +1,82 @@
+{
+  "description": "Files go in, are listed, stat'd, moved and removed the same way everywhere",
+  "steps": [
+    {
+      "op": "fs.write",
+      "path": "data/in.txt",
+      "text": "hello"
+    },
+    {
+      "op": "fs.read",
+      "path": "/workspace/data/in.txt",
+      "expect": {
+        "ok": "hello"
+      }
+    },
+    {
+      "op": "fs.list",
+      "path": "data",
+      "expect": {
+        "ok": [
+          {
+            "name": "in.txt",
+            "kind": "file",
+            "size": 5
+          }
+        ]
+      }
+    },
+    {
+      "op": "fs.stat",
+      "path": "data/in.txt",
+      "expect": {
+        "ok": {
+          "kind": "file",
+          "size": 5,
+          "modified_ms": 946684800000
+        }
+      }
+    },
+    {
+      "op": "fs.mkdir",
+      "path": "out/deep"
+    },
+    {
+      "op": "fs.rename",
+      "from": "data/in.txt",
+      "to": "out/deep/in.txt"
+    },
+    {
+      "op": "fs.exists",
+      "path": "data/in.txt",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "fs.exists",
+      "path": "out/deep/in.txt",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "fs.remove",
+      "path": "out",
+      "recursive": true
+    },
+    {
+      "op": "fs.list",
+      "path": ".",
+      "expect": {
+        "ok": [
+          {
+            "name": "data",
+            "kind": "directory",
+            "size": 0
+          }
+        ]
+      }
+    }
+  ]
+}
