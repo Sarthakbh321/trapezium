@@ -93,7 +93,7 @@ release we test: the lockdown tests, the escape suite, the conformance cases and
 | 2. Proof (done) | Lockdown tests like Linux's (files, network, processes, signals, shared memory, Mach services). The escape suite and conformance cases run with `locked` on macOS | All green on Apple silicon |
 | 3. CI | macOS runs of the **rust** and **workloads** jobs on pull requests ([CI](/docs/tooling/ci#today)), required by the `main` ruleset | Green and required |
 | 4. Packages | Wheels and npm packages for macOS arm64 next to Linux's, with a signed worker | A clean Mac installs and runs the README example |
-| 5. Docs | Remove the macOS workaround from the README, website and docs; update the threat model | No page asks Mac users to weaken isolation |
+| 5. Docs (done) | Remove the macOS workaround from the README, website and docs; update the threat model | No page asks Mac users to weaken isolation |
 
 **Known limits:**
 - `sandbox_init` is deprecated. It has no replacement for command-line programs, and Chrome relies on
