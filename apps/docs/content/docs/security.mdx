@@ -1,0 +1,47 @@
+---
+title: Security
+description: How Trapezium isolates AI-generated code, what it protects by default, and when to use a virtual machine instead.
+---
+
+Trapezium assumes the code in the sandbox is hostile. By default that code can't read your files or
+environment variables, has no network access, and can't start programs on your machine.
+
+## How the isolation works
+
+1. **A separate process.** The code never runs inside your app. Its process starts with none of your
+   environment variables.
+2. **Checked requests.** To read a file or call an API, the code has to ask. Trapezium allows only what
+   your settings permit.
+3. **An operating system lock.** On Linux, the kernel (seccomp, and Landlock where available) stops the
+   process from opening files or sockets and starting programs, even if an attacker takes it over.
+
+JavaScript runs in V8, the engine in Chrome. Python runs in Pyodide, a WebAssembly build of CPython,
+inside the same engine.
+
+## Limits
+
+Every run has limits on time, memory and output, and each sandbox has a storage limit. See
+[Configuration](/docs/configuration) for the defaults.
+
+## What it doesn't protect against
+
+- **Anything you pass in.** Files, `env` values and network handler answers are visible to the code.
+  Never put secrets there.
+- **macOS.** The operating system lock isn't available yet, so use macOS for development only.
+- **Kernel bugs.** Trapezium isn't a virtual machine. An attacker who breaks both the JavaScript engine
+  and the Linux kernel reaches your machine.
+
+Trapezium hasn't had an external security audit yet.
+
+## When to use a virtual machine
+
+| Your situation | Use |
+|---|---|
+| Your own app runs its own agent's code | Trapezium |
+| Several customers share a machine | One app process per customer, each in its own container |
+| Hostile code from many customers | Trapezium inside gVisor or a microVM for each customer |
+
+## Report a vulnerability
+
+Please report problems privately through
+[GitHub Security Advisories](https://github.com/Sarthakbh321/trapezium/security/advisories/new).

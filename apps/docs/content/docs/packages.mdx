@@ -1,0 +1,34 @@
+---
+title: Install packages
+description: Install PyPI and npm packages in a Trapezium sandbox, including numpy, pandas and matplotlib, and see which kinds of package work.
+---
+
+Install packages from your own code, or let the agent do it from a script. Both use the same installer:
+
+```python
+sb.install(pypi=["pandas"], npm=["zod"])
+sb.shell("pip install -r requirements.txt && npm install")
+```
+
+In TypeScript it's `await sb.install({ pypi: ["pandas"], npm: ["zod"] })`.
+
+## Which packages work
+
+| Kind of package | Works? |
+|---|---|
+| Written only in Python | Usually |
+| Compiled Python packages that [Pyodide](https://pyodide.org) builds: numpy, pandas, scipy, scikit-learn, matplotlib, Pillow, duckdb | Yes |
+| Other compiled Python packages: PyTorch, TensorFlow | No |
+| npm packages written in JavaScript | Usually |
+| npm packages that need a native program: sharp, esbuild | No |
+
+If a Python package has no version that works, the install fails with the code `no_compatible_wheel`.
+
+## Is it safe?
+
+Trapezium downloads packages itself and checks every file against the hash its registry published.
+Install scripts such as `postinstall` and `setup.py` never run. The sandboxed code chooses package
+names only.
+
+To turn installs off, use `Sandbox(packages={"install": False})`. To use your own registry, set
+`packages.registries`.

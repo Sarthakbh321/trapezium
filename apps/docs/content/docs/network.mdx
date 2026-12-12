@@ -1,0 +1,45 @@
+---
+title: Network access
+description: Control which hosts sandboxed code can reach from Trapezium, block private addresses, and answer requests yourself to add credentials.
+---
+
+Sandboxed code has no network access unless you allow it.
+
+## Allow a host
+
+List each host as `host:port`. Use `*.example.com:443` for subdomains.
+
+```python
+sb = Sandbox(network={"mode": "allowlist", "allow": ["api.github.com:443"]})
+sb.shell("curl -s https://api.github.com/zen")
+```
+
+`fetch`, `node:http`, Python's `requests` and `curl` all work for those hosts. Anything else fails with
+`network_denied`. Set the mode to `"on"` to allow any public host.
+
+## What stays blocked
+
+Trapezium makes each request for the code. It looks up the address itself and refuses private,
+loopback and cloud metadata addresses, even when a name on your list points to one. It checks every
+redirect the same way.
+
+Raw sockets, WebSockets and servers aren't available.
+
+## Use an API without sharing the key
+
+A network handler answers requests in place of the network. Use it to add credentials the code never
+sees, or for tests:
+
+```python
+from trapezium import HttpRequest, HttpResponse, Sandbox
+
+def handler(request: HttpRequest) -> HttpResponse:
+    return HttpResponse(body='{"ok": true}')
+
+sb = Sandbox(
+    network={"mode": "allowlist", "allow": ["api.example.com:443"]},
+    network_handler=handler,
+)
+```
+
+The handler gets only the requests your list allows. In TypeScript the option is `networkHandler`.

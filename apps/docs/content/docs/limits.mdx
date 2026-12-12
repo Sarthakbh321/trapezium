@@ -1,0 +1,30 @@
+---
+title: What works and what doesn't
+description: Tasks AI agents can do in a Trapezium sandbox, the packages they use, and what needs Docker or a virtual machine instead.
+---
+
+## Works today
+
+| Task | Packages |
+|---|---|
+| Analyse data | pandas, numpy, scikit-learn, duckdb, matplotlib |
+| Create PDFs, Word files, spreadsheets and slides | reportlab, python-docx, openpyxl, python-pptx, docx |
+| Read PDFs and spreadsheets, resize images, unpack zip files | pypdf, openpyxl, pillow, jszip |
+| Write and test code | pytest, black, TypeScript 6, zod |
+| Call APIs and read web pages | requests, beautifulsoup4, cheerio |
+| Run shell scripts | grep, sed, awk, jq, find, curl |
+
+## Not supported yet
+
+- `git`, the `sqlite3` command, and commands that Python packages install
+- vitest, and TypeScript 7's `tsc`
+- Reading Parquet files with polars
+- Saving a sandbox and restoring it later
+- Mounting a directory from your machine
+
+## Use Docker or a virtual machine instead
+
+- PyTorch, TensorFlow and GPU work
+- Native programs: compilers, `apt`, LibreOffice, headless browsers
+- Servers that listen on a port
+- Python threads and `multiprocessing`

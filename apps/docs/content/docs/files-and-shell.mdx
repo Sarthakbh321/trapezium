@@ -1,0 +1,44 @@
+---
+title: Files and shell
+description: Read and write files in a Trapezium sandbox, and run bash scripts with pipes, grep, sed, awk and jq over the same files.
+---
+
+Every sandbox has its own filesystem, held in memory. The shell, Python and JavaScript all see the same
+files, and the files stay until you close the sandbox. Your own disk isn't visible.
+
+## Move files in and out
+
+```python
+sb.fs.write("data/input.csv", "a,b\n1,2\n")   # text or bytes; creates missing directories
+text = sb.fs.read_text("data/input.csv")
+raw = sb.fs.read("data/input.csv")             # bytes
+
+for entry in sb.fs.list("data"):
+    print(entry.name, entry.kind, entry.size)
+```
+
+Paths are relative to `/workspace`, the working directory. There are also `stat`, `exists`, `mkdir`,
+`remove` and `rename`. The TypeScript methods have the same names, except `readText`, and return
+promises.
+
+## Run bash scripts
+
+```python
+sb.shell("grep -rn TODO src | wc -l")
+sb.shell("cut -d, -f1 data/input.csv | sort | uniq -c")
+sb.shell("python report.py --format csv < data/input.csv > out.csv")
+```
+
+Pipes, redirects and heredocs work, along with `grep`, `sed`, `awk`, `jq`, `find` and about 150 other
+commands. `python` and `node` run in the sandbox's own runtimes. The current directory, variables and
+functions carry over to the next call.
+
+## Start other programs from code
+
+`subprocess` in Python and `child_process` in JavaScript run commands in the sandbox's shell:
+
+```python
+sb.run_python("import subprocess; print(subprocess.check_output(['ls'], text=True))")
+```
+
+Programs built for your machine can't run, and the code can't start processes on the host.

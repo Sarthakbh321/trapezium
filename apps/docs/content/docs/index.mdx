@@ -1,12 +1,29 @@
 ---
-title: trapezium
-description: An embeddable sandbox for AI agents, with files, shell, Python and JS/TS, real packages, and no containers, VMs or services.
+title: Get started
+description: Install Trapezium and run AI-generated code in a sandbox from Python or Node, with no VM, container or hosted service.
 ---
 
-<Callout type="warn" title="Pre-release">Nothing is published yet. Files, the shell, Python, JavaScript/TypeScript with Node's built-in modules (`fs`, `stream`, `zlib`, `events`, `crypto` hashes and more; no child processes or sockets yet) and package installs (npm, PyPI, and Pyodide's builds of numpy, pandas, matplotlib and others) work from the repo. Shell scripts run `node`, `npx` and `npm run`. Network access to the hosts you allow works. Child processes and snapshots are coming.</Callout>
+Trapezium is an open-source sandbox library for Python and Node. It runs code an AI agent writes in a
+locked-down process on your own machine. The agent gets its own files, a shell, Python and
+JavaScript.
 
-Give your agent a filesystem, a shell, and Python + JavaScript/TypeScript, with numpy, pandas and npm
-packages. It runs inside your app, with no VM, no Docker flags and no paid sandbox service.
+## Install
+
+```sh
+pip install trapezium-sandbox    # Python 3.10 or later
+npm install trapezium-sandbox    # Node 20 or later
+```
+
+In Python the package is called `trapezium-sandbox` and the import is `trapezium`.
+
+<Callout type="warn" title="On a Mac">
+`Sandbox()` raises an error on macOS, because the operating system lockdown only exists on Linux so
+far. For development, accept the weaker isolation with `Sandbox(isolation={"minimum": "process"})`, or
+`Sandbox.create({ isolation: { minimum: "process" } })` in TypeScript. Don't run untrusted code this
+way. Windows isn't supported yet.
+</Callout>
+
+## Run some code
 
 <Tabs items={["Python", "TypeScript"]}>
   <Tab value="Python">
@@ -15,95 +32,69 @@ from trapezium import Sandbox
 
 with Sandbox() as sb:
     sb.fs.write("sales.csv", "region,units\nnorth,12\nsouth,5\nnorth,3\n")
-    sb.install(pypi=["pandas"])
-    result = sb.run_python(
-        "import pandas as pd\n"
-        "print(pd.read_csv('sales.csv').groupby('region').units.sum())"
-    )
+    result = sb.run_python("print(open('sales.csv').read())")
     print(result.stdout)
 ```
   </Tab>
   <Tab value="TypeScript">
 ```ts
-import { Sandbox } from "trapezium";
+import { Sandbox } from "trapezium-sandbox";
 
-await using sb = await Sandbox.create();
-await sb.install({ npm: ["zod"] });
-const result = await sb.runTs(`import { z } from "zod"; console.log(z.number().parse(42));`);
+const sb = await Sandbox.create();
+await sb.fs.write("sales.csv", "region,units\nnorth,12\nsouth,5\nnorth,3\n");
+const result = await sb.runPython("print(open('sales.csv').read())");
 console.log(result.stdout);
+await sb.close();
 ```
   </Tab>
 </Tabs>
 
-`install` takes packages with compiled code (numpy, pandas, scipy, matplotlib, Pillow…) from
-Pyodide's WebAssembly builds and pure-Python packages from PyPI, and checks every file's hash on
-your side before the sandbox sees it. Packages that need a compiler or a native binary at runtime
-don't work.
+Use `run_js` and `run_ts` (`runJs` and `runTs`) for JavaScript and TypeScript.
 
-`shell` runs bash scripts over the same files: pipes, redirects, heredocs, `grep`, `sed`, `awk`,
-`jq`, `find` and about 150 other commands. `cd` and `export` carry over to the next call, and
-`python script.py` runs in the sandbox's Python with its arguments and stdin:
+## Give it to an agent
 
+Pass your agent one function as a tool. It works with any framework that supports tools:
+
+<Tabs items={["Python", "TypeScript"]}>
+  <Tab value="Python">
 ```python
-sb.shell("grep -rn TODO src | wc -l")
-sb.shell("pip install -r requirements.txt && python -m pytest -q")
-sb.shell("cd src && python report.py --format csv < data.csv > out.csv")
+from trapezium import Sandbox
+
+sb = Sandbox()
+
+def bash(script: str) -> str:
+    """Run a bash script in the sandbox."""
+    result = sb.shell(script)
+    return result.stdout + result.stderr
 ```
+  </Tab>
+  <Tab value="TypeScript">
+```ts
+import { Sandbox } from "trapezium-sandbox";
 
-`pip install` and `npm install` in a script use the same installer as `install`. Packages already
-installed in a version that fits are left as they are.
+const sb = await Sandbox.create();
 
-Code can start processes: `child_process` in JavaScript, `subprocess` and `os.system` in Python.
-Each runs its command like a script line, in a fresh process with its own directory, environment and
-stdin, over the same files, and its output comes back when it ends:
-
-```python
-sb.run_python('import subprocess; print(subprocess.check_output(["npm", "test"], text=True))')
-sb.run_js('import { execSync } from "node:child_process"; console.log(execSync("ls src").toString())')
+async function bash(script: string) {
+  const result = await sb.shell(script);
+  return result.stdout + result.stderr;
+}
 ```
+  </Tab>
+</Tabs>
 
-Errors in the code you run come back as a nonzero `exit_code` (`exitCode`) with the error on
-`stderr`. Problems with the sandbox itself raise `SandboxError`, which has a stable `code`.
+Keep one sandbox for each conversation, so files and installed packages carry over between calls.
 
-## Network
+## Handle errors
 
-Guest code has no network unless you allow it. List the hosts it may reach, as `host:port`
-(`*.example.com:443` for subdomains), and `fetch`, `node:http`/`https` (axios and friends),
-Python's `requests` and `curl` in scripts all work for those hosts:
+An error in the sandboxed code isn't an exception in yours. The run returns a nonzero `exit_code`
+(`exitCode` in TypeScript) with the message on `stderr`, so the agent can read it and try again.
 
-```python
-sb = Sandbox(network={"mode": "allowlist", "allow": ["api.github.com:443"]})
-sb.run_python("import requests; print(requests.get('https://api.github.com/zen').text)")
-sb.shell("curl -s https://api.github.com/zen")
-```
+Problems with the sandbox itself raise `SandboxError`, which has a stable `code`: for example
+`timeout` when a run takes too long.
 
-Your side makes every request: it checks the host against the list, looks up the address itself and
-refuses private, loopback and cloud-metadata addresses (so an allowed name can't point inside your
-network), and checks every redirect again. Anything else fails with `network_denied`; in JavaScript,
-`fetch` rejects with `TypeError: fetch failed` and the reason in `cause`. `"mode": "on"` allows any
-public host. Responses arrive whole, within the run's time limit. Raw sockets, WebSockets and
-servers aren't available.
+## Next
 
-To answer requests yourself (mocks, recorded responses, your own proxy, adding credentials the
-guest never sees), pass a network handler. It gets only the requests the allowlist permits:
-
-```python
-from trapezium import HttpRequest, HttpResponse, Sandbox
-
-def handler(request: HttpRequest) -> HttpResponse:
-    return HttpResponse(headers=[("content-type", "application/json")], body='{"ok": true}')
-
-sb = Sandbox(network={"mode": "allowlist", "allow": ["api.example.com:443"]}, network_handler=handler)
-```
-
-In TypeScript it's `Sandbox.create({ network: {...}, networkHandler: async (request) => ({ body: "..." }) })`.
-
-What the sandbox doesn't allow fails with a code that says so, on `stderr` and as a JavaScript
-error's `code`: `process_spawn_denied` (native programs, `fork`, `worker_threads`,
-`multiprocessing`), `listen_denied` (servers), `network_denied` (requests the network policy refuses) and
-`native_addon` (`.node` addons).
-
-## Secure by default
-
-No host files, no network unless you allow hosts, no host env vars, bounded CPU, memory and output. Everything is
-configurable when you need more. Security and configuration guides are coming with the first release.
+- [Files and shell](/docs/files-and-shell): move files in and out, and run bash scripts
+- [Packages](/docs/packages): install from PyPI and npm
+- [Network access](/docs/network): allow the hosts your agent needs
+- [Security](/docs/security): what the sandbox protects, and how

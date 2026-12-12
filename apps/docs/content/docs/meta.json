@@ -1,1 +1,12 @@
-{ "title": "trapezium", "pages": ["index"] }
+{
+  "title": "Trapezium",
+  "pages": [
+    "index",
+    "files-and-shell",
+    "packages",
+    "network",
+    "security",
+    "configuration",
+    "limits"
+  ]
+}
