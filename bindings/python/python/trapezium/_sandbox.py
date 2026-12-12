@@ -86,14 +86,19 @@ class Lockdown(TypedDict):
     platform: str
     #: No new privileges (Linux ``PR_SET_NO_NEW_PRIVS``).
     no_new_privs: bool
-    #: The syscall allowlist is installed (seccomp-bpf on Linux).
+    #: The syscall allowlist is installed (seccomp-bpf on Linux, part of the Seatbelt profile on
+    #: macOS).
     syscall_filter: bool
+    #: The deny-all Seatbelt profile is applied (macOS).
+    seatbelt: bool
     #: Landlock (Linux): ``full``, ``partial``, ``unsupported``, or ``off`` elsewhere.
     landlock: str
     #: Resource limits are applied.
     rlimits: bool
     #: The worker exits when its parent dies.
     parent_death: bool
+    #: Why the worker couldn't lock itself down, when the platform says.
+    problem: str | None
 
 
 class Info(TypedDict):

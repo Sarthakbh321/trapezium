@@ -4777,6 +4777,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "trapezium-lockdown-macos"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "rustix 1.1.6",
+ "serde_json",
+ "trapezium-ipc",
+]
+
+[[package]]
 name = "trapezium-node"
 version = "0.0.0"
 dependencies = [
@@ -4870,6 +4880,7 @@ dependencies = [
  "trapezium-engine",
  "trapezium-ipc",
  "trapezium-lockdown-linux",
+ "trapezium-lockdown-macos",
  "trapezium-pkg",
  "trapezium-shell",
  "trapezium-testkit",

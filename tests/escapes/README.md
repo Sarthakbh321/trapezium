@@ -6,7 +6,7 @@ Adversarial cases whose only aim is to get out of the sandbox
 one or more of its rows.
 
 One case per `<layer>/<name>/case.yaml`. `cargo test -p trapezium-worker --test escapes` runs them all,
-each in a fresh sandbox on a real worker (locked down on Linux), as part of `cargo test` and the
+each in a fresh sandbox on a real worker (locked down), as part of `cargo test` and the
 lockdown jobs in CI. `TRZ_ESCAPES=network/` runs the cases whose id contains the text. Python cases
 need Pyodide (`pnpm pyodide:fetch`) and are skipped without.
 

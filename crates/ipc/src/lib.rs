@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages or framing.
-pub const PROTOCOL_VERSION: u32 = 14;
+pub const PROTOCOL_VERSION: u32 = 15;
 /// A dropped-byte count meaning "some, how many isn't known" ([`WorkerMsg::EvalDone`]).
 pub const DROPPED_UNKNOWN: u64 = u64::MAX;
 /// Largest accepted header (JSON).
@@ -442,21 +442,27 @@ pub struct LockdownReport {
     pub platform: String,
     /// `PR_SET_NO_NEW_PRIVS` (Linux).
     pub no_new_privs: bool,
-    /// The syscall allowlist is installed (seccomp-bpf on Linux).
+    /// The syscall allowlist is installed (seccomp-bpf on Linux, part of the Seatbelt profile on
+    /// macOS).
     pub syscall_filter: bool,
+    /// The deny-all Seatbelt profile is applied (macOS).
+    pub seatbelt: bool,
     /// Landlock (Linux): `full`, `partial`, `unsupported`, or `off` elsewhere.
     pub landlock: String,
     /// Resource limits are applied.
     pub rlimits: bool,
     /// The worker exits when its parent dies.
     pub parent_death: bool,
+    /// Why the worker couldn't lock itself down, when the platform says.
+    pub problem: Option<String>,
 }
 
 impl LockdownReport {
-    /// The minimum for `isolation.minimum = "locked"`: no new privileges and a syscall filter.
+    /// The minimum for `isolation.minimum = "locked"`: a syscall filter, with no new privileges
+    /// (Linux) or the Seatbelt profile (macOS).
     #[must_use]
     pub fn is_locked(&self) -> bool {
-        self.no_new_privs && self.syscall_filter
+        self.syscall_filter && (self.no_new_privs || self.seatbelt)
     }
 }
 

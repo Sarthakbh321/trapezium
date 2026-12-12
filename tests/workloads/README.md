@@ -68,7 +68,7 @@ binding: it installs the packages, writes the files, runs the steps and re-reads
 the standard library. Recorded `network` responses are served by a network handler, with the network allowlisted to
 their hosts: other hosts are refused by the policy (`network_denied`) and other pages fail. A
 workload with a `snapshot` or `restore` step is reported as _blocked_ until the API can drive it. On hosts without OS lockdown
-(macOS) it runs with `isolation.minimum = "process"` and says so.
+(Windows) it runs with `isolation.minimum = "process"` and says so.
 
 ### Packages
 

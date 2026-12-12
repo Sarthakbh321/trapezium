@@ -12,8 +12,9 @@ environment variables, has no network access, and can't start programs on your m
    environment variables.
 2. **Checked requests.** To read a file or call an API, the code has to ask. Trapezium allows only what
    your settings permit.
-3. **An operating system lock.** On Linux, the kernel (seccomp, and Landlock where available) stops the
-   process from opening files or sockets and starting programs, even if an attacker takes it over.
+3. **An operating system lock.** The kernel stops the process from opening files or sockets and
+   starting programs, even if an attacker takes it over. This uses seccomp on Linux, with Landlock where
+   available, and Seatbelt on macOS.
 
 JavaScript runs in V8, the engine in Chrome. Python runs in Pyodide, a WebAssembly build of CPython,
 inside the same engine.
@@ -27,9 +28,8 @@ Every run has limits on time, memory and output, and each sandbox has a storage 
 
 - **Anything you pass in.** Files, `env` values and network handler answers are visible to the code.
   Never put secrets there.
-- **macOS.** The operating system lock isn't available yet, so use macOS for development only.
 - **Kernel bugs.** Trapezium isn't a virtual machine. An attacker who breaks both the JavaScript engine
-  and the Linux kernel reaches your machine.
+  and the operating system's kernel reaches your machine.
 
 Trapezium hasn't had an external security audit yet.
 

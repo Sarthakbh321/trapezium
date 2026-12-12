@@ -1,5 +1,5 @@
 //! Runs the shared conformance run cases (`tests/conformance/cases/run`) through the core's
-//! envelope, the layer both bindings forward to, on a real worker (locked down on Linux). The Node
+//! envelope, the layer both bindings forward to, on a real worker (locked down). The Node
 //! and Python bindings run the same files through their public APIs; see
 //! `tests/conformance/README.md`. Cases that need Python are skipped without Pyodide.
 
@@ -73,7 +73,7 @@ fn merge(into: &mut Value, from: &Value) {
 
 fn host_options(case: &Value) -> Value {
     let mut options = json!({ "deterministic": true });
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
         options["isolation"] = json!({ "minimum": "process" });
     }
     if let Some(extra) = case.get("options") {

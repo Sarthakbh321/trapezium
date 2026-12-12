@@ -16,11 +16,9 @@ npm install trapezium-sandbox    # Node 20 or later
 
 In Python the package is called `trapezium-sandbox` and the import is `trapezium`.
 
-<Callout type="warn" title="On a Mac">
-`Sandbox()` raises an error on macOS, because the operating system lockdown only exists on Linux so
-far. For development, accept the weaker isolation with `Sandbox(isolation={"minimum": "process"})`, or
-`Sandbox.create({ isolation: { minimum: "process" } })` in TypeScript. Don't run untrusted code this
-way. Windows isn't supported yet.
+<Callout title="Platforms">
+Trapezium runs on Linux and on Macs with Apple silicon. Windows and Intel Macs aren't supported. On macOS, an app that already runs in a
+sandbox gets an `isolation_unavailable` error, because macOS allows only one sandbox per process.
 </Callout>
 
 ## Run some code

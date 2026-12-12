@@ -34,10 +34,10 @@ fn runtime(pyodide: Option<PathBuf>) -> Runtime {
     }
 }
 
-/// Options for this host: OS lockdown is required on Linux, where it exists.
+/// Options for this host: OS lockdown is required on Linux and macOS, where it exists.
 fn options(extra: serde_json::Value) -> config::Config {
     let mut options = json!({ "deterministic": true });
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
         options["isolation"] = json!({ "minimum": "process" });
     }
     merge(&mut options, extra);
@@ -418,7 +418,7 @@ fn python_imports_wheels_installed_after_it_started() {
 #[test]
 fn the_envelope_drives_a_sandbox_with_json() {
     let mut options = json!({ "deterministic": true });
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
         options["isolation"] = json!({ "minimum": "process" });
     }
     let err = envelope::sandbox_create(r#"{"limits": {"timeout": 1}}"#, None).unwrap_err();
@@ -496,7 +496,7 @@ fn a_handle_finds_the_runtime_in_its_package_and_runs_every_operation() {
     assert!(bad.contains("unsupported_option"), "{bad}");
 
     let mut options = json!({ "deterministic": true, "packages": { "install": false } });
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
         options["isolation"] = json!({ "minimum": "process" });
     }
     assert_eq!(

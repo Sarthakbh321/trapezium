@@ -15,7 +15,7 @@ from trapezium import HttpRequest, HttpResponse, Sandbox, SandboxError, SandboxO
 
 HOST: SandboxOptions = (
     {"deterministic": True}
-    if sys.platform == "linux"
+    if sys.platform in ("linux", "darwin")
     else {"deterministic": True, "isolation": {"minimum": "process"}}
 )
 ALLOW: SandboxOptions = {

@@ -20,6 +20,9 @@ workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 trapezium-lockdown-linux = { version = "0.0.0", path = "../lockdown-linux" }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+trapezium-lockdown-macos = { version = "0.0.0", path = "../lockdown-macos" }
+
 [dev-dependencies]
 base64 = "0.23.1"
 flate2 = "1.1.11"

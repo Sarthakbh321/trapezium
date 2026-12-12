@@ -108,7 +108,7 @@ def expectation(workload: dict[str, Any]) -> str:
 
 
 def host_options() -> SandboxOptions:
-    if sys.platform == "linux":
+    if sys.platform in ("linux", "darwin"):
         return {}
     return {"isolation": {"minimum": "process"}}
 

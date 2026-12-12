@@ -1,0 +1,62 @@
+---
+title: "0032: The macOS worker gets a deny-all Seatbelt profile plus a system call allowlist"
+description: "Seatbelt's (deny default) leaves the host app's environment readable, so the profile also restricts system calls, Mach traps and kernel routines."
+---
+
+**Status:** Accepted · 2026-12-12 · Completes the macOS part of [0003](/docs/decisions/0003-unprivileged-worker-lockdown)
+
+## Context
+ADR 0003 planned a "Seatbelt deny-all" profile for macOS. A first probe showed that the worker runs under
+`(version 1)(deny default)` and that files, connections and new processes are refused. Measuring what
+that profile still *allows* (macOS 26.4, Apple silicon) showed it isn't deny-all:
+
+- **Reading the arguments and environment variables of the user's other processes** (`KERN_PROCARGS2`).
+  A compromised worker could read the host app's API keys. A planted secret was read this way.
+- Listing processes, their paths and their open descriptors.
+- Creating sockets (not connecting them), System V shared memory, message queues and threads.
+- Every system call that Seatbelt has no specific rule for, so a large kernel surface.
+
+Apple's profile for WebKit's page process, the closest thing to our worker, adds separate rules for system
+calls, Mach traps and kernel routines. The same rules work in a profile passed to `sandbox_init`.
+
+## Decision
+`crates/lockdown-macos` applies one profile (`src/profile.sb`) after the engine has started and before any
+guest code, at the point where Linux applies seccomp:
+
+1. `(deny default)`, plus `(deny process-info*)` and `(deny sysctl*)`, which close the leaks above.
+2. **An allowlist of system calls, Mach traps and kernel routines**, traced from the worker's tests and
+   workloads: the open channel, the worker's own memory, locks, the clock, randomness, and ending threads.
+3. Before the profile: no core dumps, no file writes, 64 descriptors, and a thread that waits for the parent
+   to exit (macOS has no parent-death signal, and a busy worker doesn't notice a closed channel).
+4. After it: opening `/` must fail. `sandbox_init` is deprecated, and a release that made it do nothing must
+   not count as locked.
+
+`LockdownReport` gains `seatbelt` and `problem` (why it failed). `is_locked()` needs the syscall filter and
+either `no_new_privs` (Linux) or `seatbelt`. A failure raises `isolation_unavailable` with the reason.
+
+**A denied call fails with `EPERM`; it doesn't kill the worker** as on Linux. The system libraries make calls
+we don't control and change with each macOS release. Most cope with an error, and a kill would turn each one
+into a crash.
+
+## Alternatives
+- **`(deny default)` alone:** leaks the host's environment.
+- **`sandbox-exec`, or a wrapper process:** the sandbox would start before V8 does, so the profile would have
+  to allow everything that starting needs.
+- **App Sandbox entitlements:** need a signed app bundle.
+- **Existing crates:** they launch commands in a sandbox, or wrap much more than the one call we need.
+
+## Consequences
+- The lists depend on Apple's libraries. A new macOS release can need another call, so each release needs a
+  test run. `log stream --predicate 'sender == "Sandbox"'` shows what was denied.
+- **libdispatch's thread pool stays usable.** macOS starts pool threads in any process, and one that can't set
+  itself up aborts the process (seen while testing). So unlike on Linux, new threads are
+  possible through the pool. They run under the same profile.
+- **A few system calls pass the list whatever it says:** `getpid`, `getuid`, `kill`, `ioctl`, `link`,
+  `clonefile`, `proc_info`, `csops` and some like them. Seatbelt's other rules still apply to them, and tests
+  cover `kill`, `link`, `clonefile`, `proc_info` and `ioctl`. A process can always signal itself.
+- **A process that's already in a Seatbelt sandbox can't add another.** Apps in the App Sandbox, and tools that
+  sandbox the commands they run, get `isolation_unavailable`. It never falls back by itself.
+- No backstop like Linux's `RLIMIT_DATA`: the host's memory sampling is the only memory limit
+  ([0016](/docs/decisions/0016-memory-limit)).
+- **Apple silicon only.** Intel Macs aren't supported. Tested on macOS 26; older releases may work, and refuse
+  to run code if they don't accept the profile.

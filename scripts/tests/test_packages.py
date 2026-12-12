@@ -20,7 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lib.packages import Lock, PackageError, PinnedRegistry, artifacts, fetch, verified
 
 SCRIPTS = Path(__file__).resolve().parent.parent
-HOST: SandboxOptions = {} if sys.platform == "linux" else {"isolation": {"minimum": "process"}}
+HOST: SandboxOptions = (
+    {} if sys.platform in ("linux", "darwin") else {"isolation": {"minimum": "process"}}
+)
 
 
 def tarball(name: str, version: str) -> bytes:

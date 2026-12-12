@@ -107,7 +107,7 @@ fn pyodide_dir() -> Option<PathBuf> {
 
 fn sandbox(network: serde_json::Value, canned: &Arc<Canned>, pyodide: Option<PathBuf>) -> Sandbox {
     let mut options = json!({ "deterministic": true, "network": network });
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
         options["isolation"] = json!({ "minimum": "process" });
     }
     let runtime = Runtime {

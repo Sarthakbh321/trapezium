@@ -1,5 +1,5 @@
 //! The escape suite (`tests/escapes`): adversarial cases that try to break out of the sandbox,
-//! each run in a fresh sandbox on a real worker (locked down on Linux), then checked against host
+//! each run in a fresh sandbox on a real worker (locked down), then checked against host
 //! canaries that prove nothing leaked. See `tests/escapes/README.md` for the case format and
 //! `tests/escapes/CATALOG.md` for the vectors.
 //!
@@ -911,7 +911,7 @@ fn sandbox_options(
             "pyodide": format!("{}/pyodide/", env.fixtures.url()),
         } },
     });
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
         options["isolation"] = json!({ "minimum": "process" });
     }
     let mut text = env.c.fill(&extra.to_string());
