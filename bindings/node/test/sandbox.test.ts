@@ -4,11 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ConfigError, Sandbox, SandboxError, type SandboxOptions } from "../src/index.ts";
 import { packageDir } from "../src/native.ts";
 
-// OS lockdown is required where it exists (Linux); elsewhere the tests accept a plain process.
-const host: SandboxOptions =
-  process.platform === "linux"
-    ? { deterministic: true }
-    : { deterministic: true, isolation: { minimum: "process" } };
+// OS lockdown is required where it exists (Linux, macOS); elsewhere the tests accept a plain process.
+const host: SandboxOptions = ["linux", "darwin"].includes(process.platform)
+  ? { deterministic: true }
+  : { deterministic: true, isolation: { minimum: "process" } };
 const havePython = existsSync(join(packageDir, "runtime", "pyodide", "pyodide.asm.wasm"));
 
 describe("Sandbox", () => {

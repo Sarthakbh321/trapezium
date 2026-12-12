@@ -6,10 +6,9 @@ import { describe, expect, it } from "vitest";
 import { Sandbox, type SandboxOptions } from "../src/index.ts";
 import { packageDir } from "../src/native.ts";
 
-const host: SandboxOptions =
-  process.platform === "linux"
-    ? { deterministic: true }
-    : { deterministic: true, isolation: { minimum: "process" } };
+const host: SandboxOptions = ["linux", "darwin"].includes(process.platform)
+  ? { deterministic: true }
+  : { deterministic: true, isolation: { minimum: "process" } };
 const havePython = existsSync(join(packageDir, "runtime", "pyodide", "pyodide.asm.wasm"));
 
 /** Well-formed UTF-16: no lone surrogates survive a round trip through UTF-8. */

@@ -6,10 +6,10 @@ import pytest
 import trapezium
 from trapezium import ConfigError, DirEntry, FileInfo, Sandbox, SandboxError, SandboxOptions
 
-# OS lockdown is required where it exists (Linux); elsewhere the tests accept a plain process.
+# OS lockdown is required where it exists (Linux, macOS). Elsewhere a plain process is fine.
 HOST: SandboxOptions = (
     {"deterministic": True}
-    if sys.platform == "linux"
+    if sys.platform in ("linux", "darwin")
     else {"deterministic": True, "isolation": {"minimum": "process"}}
 )
 HAVE_PYTHON = (

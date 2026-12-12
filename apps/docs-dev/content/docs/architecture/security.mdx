@@ -38,19 +38,25 @@ Guests and a compromised worker must not reach any credential of the app that em
   Guests see only `config.env`: fixed defaults (`HOME=/workspace`, `LANG`, `PATH`, `TZ`) and what
   the developer adds. JavaScript's `process.env`, Python's `os.environ` and the shell all get that,
   never the host's variables.
-- **Memory:** the worker is a separate process; `ptrace` and `process_vm_readv` kill it.
-- **Files:** guests reach only the VFS. After an engine escape, `open*` fails (seccomp) and
-  Landlock denies all filesystem access, so `~/.aws/credentials`, `.env` files and
+  On macOS a process can normally read the environment of the user's other processes; the profile
+  denies it ([ADR 0032](/docs/decisions/0032-macos-seatbelt-allowlist)).
+- **Memory:** the worker is a separate process; `ptrace` and `process_vm_readv` kill it. On macOS,
+  `ptrace` and getting another process's task port fail.
+- **Files:** guests reach only the VFS. After an engine escape, `open*` fails (seccomp, or
+  Seatbelt on macOS) and Landlock denies all filesystem access on Linux, so `~/.aws/credentials`, `.env` files and
   `/proc/<pid>/environ` are out of reach.
+- **Open files and connections:** the first thing the worker does is close every descriptor it inherited,
+  except stdin, stdout and stderr. A library in the app may leave files open for child processes, and neither
+  lockdown stops a process from using what's already open. The escape suite plants one (P-06).
 - **Installs** run in the host process but read no package tool settings: no `.npmrc`, `pip.conf`
   or `netrc`, no token, index or proxy variables. Registries come only from `packages.registries`.
 - **Checked by the escape suite:** a canary variable, canary token and settings files, and a
   canary listener (L-01, C-01, K-06, K-08), and the worker's environment in the posture check.
 
 **Not covered:**
-- **macOS and Windows until their lockdown ships** (phases 3 and 4): the worker is a plain process
-  of the app's user. Guest code still reaches only the VFS, but an engine exploit could read the
-  user's files. Treat them as development platforms until then.
+- **Windows until its lockdown ships** (phase 4): the worker is a plain process of the app's user.
+  Guest code still reaches only the VFS, but an engine exploit could read the user's files. The same
+  goes for macOS and Linux with `isolation.minimum = "process"`.
 - **`isolation: "in-process"`:** no process boundary, so an engine exploit runs inside the app.
 - **What the developer hands over:** values in `env`, files written or mounted into the sandbox,
   and answers from a network handler are visible to guests by design. Never pass secrets that way.
@@ -109,18 +115,19 @@ same way.
 | Platform | Mechanism | Notes |
 |---|---|---|
 | Linux | `PR_SET_NO_NEW_PRIVS` + **seccomp-bpf allowlist** (`SECCOMP_RET_KILL_PROCESS` on violation) + **Landlock** deny-all FS/net (ABI-probed, best-effort extra) + `RLIMIT_*` (no core dumps, no file writes, 64 descriptors, `RLIMIT_DATA` from the memory limit) + `PR_SET_PDEATHSIG` (which follows the thread that spawned the worker, so the host spawns workers from one thread that lives as long as the process) | All allowed under Docker's default profile ([findings](/docs/research/findings#docker-default-seccomp-profile)). The allowlist (`crates/lockdown-linux/src/syscalls.rs`, ~35 syscalls) is traced from real workloads, in the style of Chromium's renderer policy. After init: `open*` fail with `EACCES` (libc probes degrade gracefully, nothing opens), and `prctl` with `EINVAL` (V8 on arm64 calls it when it starts an engine; nothing about the process can change). `socket`, `connect`, `execve`, `clone`, `kill` and anything unlisted kill the worker. No threads can be created after lockdown, so the engine starts first |
-| macOS | Seatbelt `(deny default)` profile applied via `sandbox_init` before the engine starts | Deprecated-but-stable API, also used by Chrome, Claude Code and Codex. Tested on each macOS release |
+| macOS | **Seatbelt** profile applied via `sandbox_init` after the engine has started: deny-all, plus an allowlist of system calls, Mach traps and kernel routines (`crates/lockdown-macos/src/profile.sb`) + `RLIMIT_*` (no core dumps, no file writes, 64 descriptors) + a thread that ends the worker when its parent exits ([ADR 0032](/docs/decisions/0032-macos-seatbelt-allowlist)) | `(deny default)` alone would leave the host's environment variables readable. Denied calls fail with `EPERM`. The API is deprecated but has no replacement for command-line programs, and Chrome uses it too, so the worker checks that the profile took effect. A host that's itself in a Seatbelt sandbox gets `isolation_unavailable`. Needs a test run on each macOS release. No `RLIMIT_DATA` backstop |
 | Windows | Restricted token + low integrity + job object (memory, CPU, no child processes) + AppContainer with no capabilities | Phase 4 |
 | Edge runtimes (no subprocess) | `isolation: "in-process"`. Layer 3 absent | Must be chosen explicitly. Reported in `sandbox.capabilities()` |
 
-**Lockdown sequence:** spawn the worker with a clean env and only fds 0–2 plus the IPC pipe, then:
-1. Load the engine artifacts.
-2. Map the V8 snapshot.
-3. Apply Landlock.
-4. Apply seccomp.
-5. Signal "ready".
+**Lockdown sequence:** spawn the worker with a clean env, the IPC channel on stdin and stdout, then:
+1. Close every other descriptor it inherited.
+2. Load the engine artifacts.
+3. Map the V8 snapshot.
+4. Apply Landlock (Linux).
+5. Apply seccomp, or the Seatbelt profile.
+6. Signal "ready".
 
-No guest code runs before step 4. A worker that fails to fully apply lockdown exits, and the core
+No guest code runs before step 5. A worker that fails to fully apply lockdown exits, and the core
 refuses to use it unless config says otherwise.
 
 ## Fail-closed rules

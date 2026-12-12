@@ -107,7 +107,7 @@ function merge(into: Record<string, unknown>, from: Record<string, unknown>): vo
 
 function hostOptions(c: RunCase): SandboxOptions {
   const options: Record<string, unknown> = { deterministic: true };
-  if (process.platform !== "linux") options.isolation = { minimum: "process" };
+  if (!["linux", "darwin"].includes(process.platform)) options.isolation = { minimum: "process" };
   if (c.options) merge(options, c.options as Record<string, unknown>);
   return options as SandboxOptions;
 }

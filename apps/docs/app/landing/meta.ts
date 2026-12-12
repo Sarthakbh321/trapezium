@@ -28,7 +28,7 @@ const graph: Json[] = [
     image: absolute(site, "/og.png"),
     applicationCategory: "DeveloperApplication",
     applicationSubCategory: "Code sandbox for AI agents",
-    operatingSystem: "Linux, macOS (development only)",
+    operatingSystem: "Linux, macOS",
     programmingLanguage: ["Python", "JavaScript", "TypeScript"],
     codeRepository: REPO,
     license: "https://www.apache.org/licenses/LICENSE-2.0",

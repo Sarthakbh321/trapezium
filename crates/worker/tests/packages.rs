@@ -42,7 +42,7 @@ fn spawn(assets: Assets, vfs: Vfs) -> Worker {
         program: env!("CARGO_BIN_EXE_trapezium-worker").into(),
         assets,
         vfs,
-        require_lockdown: cfg!(target_os = "linux"),
+        require_lockdown: cfg!(any(target_os = "linux", target_os = "macos")),
         clock: std::sync::Arc::new(trapezium_testkit::FakeClock::new()),
         memory_mb: 0,
         output_bytes: 1 << 20,

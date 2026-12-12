@@ -31,8 +31,9 @@ Testing through JS alone can't prove the OS layer works, because layer 1 blocks 
 - A **test-only worker build** (`--features escape-probe`, never shipped) exposes a probe op that issues
   raw syscalls *after* lockdown.
 - The test calls every syscall not in the allowlist and asserts the process is killed (`SIGSYS`) or gets
-  `EPERM`. It also checks that Landlock denies opening `/etc/passwd`, and that the Seatbelt profile denies file
-  reads and `connect` on macOS.
+  `EPERM`. It also checks that Landlock denies opening `/etc/passwd`, and that on macOS the Seatbelt
+  profile denies files, sockets, processes, shared memory, system services and the host's environment
+  (`crates/lockdown-macos/tests`). Each macOS case also runs without the lockdown and must work there.
 - The allowlist is generated from one source (`crates/lockdown-linux/allowlist.rs`), and CI renders it into the
   docs so reviewers can see every change.
 - The suite runs on bare runners **and** inside default Docker, so "lockdown works under Docker's default

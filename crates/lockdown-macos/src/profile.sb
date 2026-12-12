@@ -1,0 +1,97 @@
+; What the worker may do once its engine runs: compute, use memory it maps itself, wait for its own
+; threads, and read and write the channel it already has open. Everything else fails with EPERM.
+;
+; `(deny default)` is not enough. It leaves open, among others, reading the arguments and environment
+; variables of the user's other processes (the host app's secrets), listing processes, creating
+; sockets and System V shared memory. See ADR 0032.
+;
+; The lists come from tracing the worker's tests and workloads. To see what a worker was denied:
+;   log stream --predicate 'sender == "Sandbox"'
+; Kernel routine names only, never their numbers: those differ between macOS releases. Names that
+; some releases don't have go in a `when`, since an unknown name makes the whole profile fail.
+(version 1)
+(deny default)
+(deny process-info*)
+(deny sysctl*)
+
+; System calls.
+(deny syscall-unix)
+; The check that the profile works (lib.rs) and libc's probes would fill the system log.
+(deny syscall-unix (with no-report) (syscall-number SYS_open))
+(allow syscall-unix (syscall-number
+    ; The channel.
+    SYS_read
+    SYS_write
+    SYS_write_nocancel
+    SYS_close
+    ; Memory.
+    SYS_mmap
+    SYS_munmap
+    SYS_mprotect
+    SYS_madvise
+    ; The event loop, the clock and randomness.
+    SYS_kevent
+    SYS_kevent_qos
+    SYS_gettimeofday
+    SYS_getentropy
+    ; Locks, waiting and sleeping.
+    SYS_psynch_mutexwait
+    SYS_psynch_mutexdrop
+    SYS_psynch_cvwait
+    SYS_psynch_cvsignal
+    SYS_psynch_cvbroad
+    SYS_psynch_cvclrprepost
+    SYS_psynch_rw_rdlock
+    SYS_psynch_rw_wrlock
+    SYS_psynch_rw_unlock
+    SYS_ulock_wait
+    SYS_ulock_wait2
+    SYS_ulock_wake
+    SYS___semwait_signal
+    ; libdispatch's thread pool. The system libraries use it whenever they like, and a pool thread
+    ; that can't make these calls aborts the process. It only adds threads to this process.
+    SYS_thread_selfid
+    SYS_workq_kernreturn
+    SYS_bsdthread_ctl
+    SYS_kevent_id
+    ; Ending a thread or the process.
+    SYS_bsdthread_terminate
+    SYS___disable_threadsignal
+    SYS_sigaltstack
+    SYS_exit))
+
+; Mach traps: messages (which the two sections around this one restrict), memory, and semaphores.
+(deny syscall-mach)
+(allow syscall-mach (machtrap-number
+    MSC_mach_msg_trap
+    MSC_mach_msg2_trap
+    MSC_mach_reply_port
+    MSC__kernelrpc_mach_port_construct_trap
+    MSC__kernelrpc_mach_port_mod_refs_trap
+    MSC__kernelrpc_mach_port_deallocate_trap
+    MSC_thread_self_trap
+    MSC__kernelrpc_mach_vm_allocate_trap
+    MSC__kernelrpc_mach_vm_deallocate_trap
+    MSC__kernelrpc_mach_vm_protect_trap
+    MSC__kernelrpc_mach_vm_map_trap
+    MSC_semaphore_signal_trap
+    MSC_semaphore_wait_trap
+    MSC_semaphore_timedwait_trap
+    MSC_swtch_pri
+    MSC_syscall_thread_switch))
+(when (defined? 'MSC_mach_vm_reclaim_update_kernel_accounting_trap)
+    (allow syscall-mach (machtrap-number MSC_mach_vm_reclaim_update_kernel_accounting_trap)))
+
+; Kernel routines called by Mach message. Services (launchd, the pasteboard, the keychain...) are
+; `mach-lookup`, which `(deny default)` covers.
+(deny syscall-mig)
+(allow syscall-mig (kernel-mig-routine
+    clock_get_time
+    semaphore_create
+    semaphore_destroy))
+; The memory allocator's list of pages the kernel may take back.
+(when (defined? 'mach_vm_deferred_reclamation_buffer_resize)
+    (allow syscall-mig (kernel-mig-routine
+        mach_vm_deferred_reclamation_buffer_allocate
+        mach_vm_deferred_reclamation_buffer_flush
+        mach_vm_deferred_reclamation_buffer_resize)))

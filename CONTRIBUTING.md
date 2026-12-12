@@ -28,5 +28,3 @@ pnpm --filter trapezium-sandbox build  # the TypeScript API
 
 - **Python:** run a script from the repo with `uv run --no-sync python app.py`.
 - **Node:** in another project, run `npm install /path/to/trapezium/bindings/node`.
-
-On macOS, create sandboxes with `isolation.minimum` set to `"process"`.

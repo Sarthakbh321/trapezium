@@ -15,6 +15,11 @@ concurrency:
 env:
   CLICOLOR_FORCE: "1"
 
+# `bash` named explicitly adds `-o pipefail`: GitHub's default shell ignores a failure inside a pipe.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   check:
     name: Bindings, lint, types, tests, docs
@@ -35,9 +40,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
 
+  # macOS is pinned, not `macos-latest`: the worker's lockdown depends on Apple's libraries, so moving
+  # to a new release is a change to review (ADR 0032).
   rust:
-    name: Rust
-    runs-on: ubuntu-latest
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Rust
+            runner: ubuntu-latest
+          - name: Rust (macOS)
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +68,9 @@ jobs:
         env:
           TRZ_PYODIDE_DIR: ${{ github.workspace }}/target/pyodide/314.0.8
       - run: cargo xtask gen --check
+      - name: Calls the sandbox denied (on failure)
+        if: failure() && runner.os == 'macOS'
+        run: log show --last 1h --style compact --predicate 'sender == "Sandbox"' | grep trapezium-worker | tail -100 || true
 
   lockdown:
     name: Worker lockdown (default Docker, ${{ matrix.arch }})
@@ -86,6 +104,7 @@ jobs:
           cargo test --locked -p trapezium-worker -p trapezium-lockdown-linux --no-run --message-format=json \
             | jq -r 'select(.profile.test == true and .executable != null) | .executable' > target/test-binaries.txt
           cat target/test-binaries.txt
+          test -s target/test-binaries.txt # no tests to run is a failure, not a pass
       - name: Run in default Docker
         run: |
           while read -r bin; do
@@ -100,15 +119,17 @@ jobs:
         run: sudo dmesg | grep -E 'type=1326' || true
 
   workloads:
-    name: Workloads (default Docker, ${{ matrix.arch }})
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: x64
+          - name: Workloads (default Docker, x64)
             runner: ubuntu-latest
-          - arch: arm64
+          - name: Workloads (default Docker, arm64)
             runner: ubuntu-24.04-arm
+          - name: Workloads (macOS)
+            runner: macos-26
     runs-on: ${{ matrix.runner }}
     env:
       # uv's own Python, which the container can use too (the runner's isn't in the image).
@@ -131,7 +152,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:native
       # The packages are pinned by hash (tests/workloads/packages.lock.json) and downloaded here.
-      # The workloads themselves run without a network.
+      # The workloads themselves install from a local registry.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/workload-packages
@@ -139,6 +160,7 @@ jobs:
       - run: pnpm workloads:fetch
       - run: cargo xtask workloads --json > target/workloads.json
       - name: Run in default Docker, without a network
+        if: runner.os == 'Linux'
         run: |
           # Colour is forced on in CI; here it would end up in the path.
           python="$(uv python dir --color never)"
@@ -147,9 +169,15 @@ jobs:
             -v "$python:$python:ro" -e CLICOLOR_FORCE \
             ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 \
             .venv/bin/python scripts/run-workloads.py --corpus target/workloads.json
+      - name: Run on macOS
+        if: runner.os == 'macOS'
+        run: uv run --no-sync python scripts/run-workloads.py --corpus target/workloads.json
       - name: Seccomp kills (on failure)
-        if: failure()
+        if: failure() && runner.os == 'Linux'
         run: sudo dmesg | grep -E 'type=1326' || true
+      - name: Calls the sandbox denied (on failure)
+        if: failure() && runner.os == 'macOS'
+        run: log show --last 1h --style compact --predicate 'sender == "Sandbox"' | grep trapezium-worker | tail -100 || true
 
   kind:
     name: Worker lockdown (kind, restricted)

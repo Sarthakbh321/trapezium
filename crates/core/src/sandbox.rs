@@ -1438,6 +1438,9 @@ fn check_supported(config: &Config) -> Result<(), SandboxError> {
 }
 
 fn describe_lockdown(report: &LockdownReport) -> String {
+    if let Some(problem) = &report.problem {
+        return problem.clone();
+    }
     let on = |b: bool| if b { "on" } else { "off" };
     format!(
         "no_new_privs {}, syscall filter {}",

@@ -46,6 +46,7 @@ pub fn apply(memory_mb: u64) -> LockdownReport {
         landlock: landlock.into(),
         rlimits,
         parent_death,
+        ..Default::default()
     }
 }
 

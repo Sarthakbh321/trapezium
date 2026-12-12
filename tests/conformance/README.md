@@ -50,7 +50,7 @@ Runners: `crates/core/tests/conformance.rs`, `bindings/node/test/conformance.tes
 ```
 
 - **`options`** are merged over the host's: `deterministic: true`, and on hosts without OS lockdown
-  (not Linux) `isolation.minimum: "process"`.
+  (not Linux or macOS) `isolation.minimum: "process"`.
 - **`needs`**: `python` skips the case where Pyodide isn't available to that runner.
 - **Steps** use the envelope's operations and argument names (`crates/core/src/envelope.rs`):
   `run` (`language`, `code`), `shell` (`script`), `fs.write` (`path`, `text`), `fs.read` (`path`;

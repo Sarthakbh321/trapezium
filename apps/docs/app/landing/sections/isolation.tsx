@@ -15,7 +15,7 @@ const LAYERS = [
   },
   {
     name: "Locked by the operating system",
-    body: "Even if an attacker takes over that process, the Linux kernel blocks your files, network and programs.",
+    body: "Even if an attacker takes over that process, the operating system blocks your files, network and programs.",
     scene: <LockedProcess />,
   },
 ];

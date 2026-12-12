@@ -19,6 +19,7 @@ use trapezium_ipc::{
 };
 use trapezium_shell::ShellThread;
 
+mod inherited;
 mod shell;
 
 #[derive(Debug, thiserror::Error)]
@@ -164,10 +165,15 @@ fn lockdown(memory_mb: u64) -> LockdownReport {
     trapezium_lockdown_linux::apply(memory_mb)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn lockdown(_memory_mb: u64) -> LockdownReport {
-    // macOS (Seatbelt) and Windows (AppContainer) come in later phases. Report honestly; the host
-    // refuses to run guest code when `isolation.minimum = "locked"`.
+    trapezium_lockdown_macos::apply()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn lockdown(_memory_mb: u64) -> LockdownReport {
+    // Windows (AppContainer) comes in a later phase. Report honestly; the host refuses to run
+    // guest code when `isolation.minimum = "locked"`.
     LockdownReport {
         platform: std::env::consts::OS.into(),
         landlock: "off".into(),
@@ -351,6 +357,7 @@ pub(crate) fn eval_done(
 }
 
 fn main() -> ExitCode {
+    inherited::close_inherited();
     let channel = Rc::new(RefCell::new(Channel {
         rx: BufReader::new(std::io::stdin()),
         tx: BufWriter::new(std::io::stdout()),

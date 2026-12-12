@@ -29,6 +29,6 @@ export const FAQ = [
   {
     question: "Which operating systems are supported?",
     answer:
-      "Linux, on x64 and arm64. macOS works for development only. Windows isn’t supported yet.",
+      "Linux, on x64 and arm64, and macOS on Apple silicon. Windows and Intel Macs aren’t supported.",
   },
 ];

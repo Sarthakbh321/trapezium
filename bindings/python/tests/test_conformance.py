@@ -78,7 +78,7 @@ def merge(into: dict[str, Any], src: dict[str, Any]) -> None:
 
 def host_options(case: dict[str, Any]) -> dict[str, Any]:
     options: dict[str, Any] = {"deterministic": True}
-    if sys.platform != "linux":
+    if sys.platform not in ("linux", "darwin"):
         options["isolation"] = {"minimum": "process"}
     merge(options, case.get("options", {}))
     return options

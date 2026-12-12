@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { die, dim, green, heading, note, ok, table } from "./lib/ui.mjs";
+import { die, dim, green, heading, note, ok, table, warn } from "./lib/ui.mjs";
 
 const VERSION = "314.0.8";
 const TARBALL = `https://registry.npmjs.org/pyodide/-/pyodide-${VERSION}.tgz`;
@@ -32,10 +32,22 @@ const size = (bytes) =>
   bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} kB` : `${(bytes / 1e6).toFixed(1)} MB`;
 const dest = join(root, "target", "pyodide", VERSION);
 
+/** Try up to four times: one dropped connection shouldn't fail a CI job. Hashes are checked later. */
 async function download(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`GET ${url}: ${res.status}`);
-  return Buffer.from(await res.arrayBuffer());
+  for (let attempt = 1; ; attempt++) {
+    let retry = true;
+    try {
+      const res = await fetch(url);
+      if (res.ok) return Buffer.from(await res.arrayBuffer());
+      retry = res.status >= 500 || res.status === 429;
+      throw new Error(`${res.status}`);
+    } catch (e) {
+      const reason = e.cause?.message ?? e.message;
+      if (!retry || attempt === 4) throw new Error(`GET ${url}: ${reason}`);
+      warn(`GET ${url}: ${reason}. Trying again (${attempt} of 3)`);
+      await new Promise((done) => setTimeout(done, 1000 * 2 ** attempt));
+    }
+  }
 }
 
 function digest(algo, bytes, encoding) {

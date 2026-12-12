@@ -1,4 +1,4 @@
-//! `Sandbox::shell` end to end: bashkit in a real worker (locked down on Linux) over the sandbox's
+//! `Sandbox::shell` end to end: bashkit in a real worker (locked down) over the sandbox's
 //! files, with `python` in the worker's Pyodide. Python tests need Pyodide (`pnpm pyodide:fetch`
 //! or `TRZ_PYODIDE_DIR`) and are skipped without.
 
@@ -29,7 +29,7 @@ fn pyodide_dir() -> Option<PathBuf> {
 
 fn sandbox(pyodide: Option<PathBuf>, extra: serde_json::Value) -> Sandbox {
     let mut options = json!({ "deterministic": true });
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
         options["isolation"] = json!({ "minimum": "process" });
     }
     if let (Some(a), Some(b)) = (options.as_object_mut(), extra.as_object()) {
@@ -242,7 +242,7 @@ fn with_registry(
         "deterministic": true,
         "packages": { "registries": { "npm": registry.npm_url(), "pypi": registry.pypi_url() } },
     });
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
         options["isolation"] = json!({ "minimum": "process" });
     }
     if let (Some(a), Some(b)) = (options.as_object_mut(), extra.as_object()) {

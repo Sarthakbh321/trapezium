@@ -87,13 +87,6 @@ console.log(result.stdout); // 42
 await sb.close();
 ```
 
-> [!IMPORTANT]
-> **On a Mac, `Sandbox()` raises an error by default**, because the full lockdown only exists on Linux
-> so far. For development, accept the weaker isolation with
-> `Sandbox(isolation={"minimum": "process"})` in Python, or
-> `Sandbox.create({ isolation: { minimum: "process" } })` in TypeScript. Don't run untrusted code this
-> way. See [Platforms](#platforms).
-
 ### Give it to an agent
 
 Expose one function as a tool in whichever framework you use. Keep one sandbox per conversation, so
@@ -160,22 +153,23 @@ If you need a full Linux machine, use a container or a hosted sandbox instead.
 
 ## Platforms
 
-| Platform                         | Status                                                                                                 | Use it for       |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------- |
-| **Linux** (glibc, x64 and arm64) | Full lockdown. Tested in CI under Docker's default settings, and on x64 in a restricted Kubernetes pod | Untrusted code   |
-| **macOS**                        | Runs, but **without the operating system lockdown**                                                    | Development only |
-| **Windows**                      | Not supported yet                                                                                      | –                |
-| **Alpine Linux** (musl)          | Not tested yet                                                                                         | –                |
+| Platform                         | Status                                                                                                 | Use it for     |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------- |
+| **Linux** (glibc, x64 and arm64) | Full lockdown. Tested in CI under Docker's default settings, and on x64 in a restricted Kubernetes pod | Untrusted code |
+| **macOS** (Apple silicon)        | Full lockdown. Tested in CI on macOS 26. Intel Macs aren't supported                                   | Untrusted code |
+| **Windows**                      | Not supported yet                                                                                      | –              |
+| **Alpine Linux** (musl)          | Not tested yet                                                                                         | –              |
 
-On macOS, guest code still sees only the sandbox's files. But an attacker who exploits a bug in the
-JavaScript engine could reach your user's files, because the second layer of protection is missing.
+On macOS, an app that already runs in a sandbox (a Mac App Store app, or a command started by a tool that
+sandboxes commands) can't create a locked-down `Sandbox()`: macOS allows only one. You get an
+`isolation_unavailable` error that says so.
 
 ## Security
 
 Guest code runs in a separate worker process with an empty environment. The worker can't open files
-or sockets or start programs: on Linux, the kernel enforces that with seccomp, and with Landlock
-where it's available. Everything the guest does outside the worker, such as reading a sandbox file,
-is a request that the host checks.
+or sockets or start programs. The kernel enforces that: with seccomp on Linux, plus Landlock where it's
+available, and with a Seatbelt profile on macOS. Everything the guest does outside the worker, such as
+reading a sandbox file, is a request that the host checks.
 
 - **Network:** off until you list the hosts guest code may reach. Private and cloud metadata
   addresses are blocked by default, even then.
@@ -288,7 +282,7 @@ The allowlist still applies: the handler gets only the requests it permits.
 ## Project
 
 - **What's next:** published packages, then an MCP server and adapters for agent frameworks, then the
-  macOS and Windows lockdowns. See the [roadmap](apps/docs-dev/content/docs/roadmap.mdx).
+  Windows lockdown. See the [roadmap](apps/docs-dev/content/docs/roadmap.mdx).
 - **Documentation:** [trapezium.dev/docs](https://trapezium.dev/docs)
 - **Contributing, or building from source:** see [CONTRIBUTING.md](CONTRIBUTING.md).
 

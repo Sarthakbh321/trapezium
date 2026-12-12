@@ -7,7 +7,7 @@ import { useSeen } from "../hooks/use-seen";
 const K = ({ children }: { children: ReactNode }) => <span className="kw">{children}</span>;
 const S = ({ children }: { children: ReactNode }) => <span className="str">{children}</span>;
 
-/** Both were run as written, apart from the isolation setting a Mac needs. */
+/** Both were run as written. */
 const SAMPLES = [
   {
     name: "Python",

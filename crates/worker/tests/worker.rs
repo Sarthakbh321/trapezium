@@ -103,9 +103,9 @@ fn lockdown_required_fails_closed_when_unavailable() {
         ),
         Err(WorkerError::NotLocked(report)) => {
             assert!(!report.is_locked());
-            // Linux must always manage it (no privileges needed); other platforms come later.
-            #[cfg(target_os = "linux")]
-            panic!("Linux worker not locked: {report:?}");
+            // Linux and macOS must always manage it (no privileges needed).
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            panic!("worker not locked: {report:?}");
         }
         Err(e) => panic!("unexpected: {e}"),
     }
