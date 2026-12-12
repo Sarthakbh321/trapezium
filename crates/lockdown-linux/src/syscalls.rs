@@ -20,6 +20,11 @@ pub const FAIL: &[(i64, i32)] = &[
     // `clone3` passes its flags through a pointer that seccomp can't inspect. ENOSYS makes libc fall
     // back to `clone`, which the allowlist doesn't include, so new threads and processes are fatal.
     (SYS_clone3, ENOSYS),
+];
+
+/// Like [`FAIL`], but installed after the allowlist: installing a filter calls `prctl`
+/// (`PR_SET_NO_NEW_PRIVS`), so these must come last or the filters after them never go on.
+pub const FAIL_LAST: &[(i64, i32)] = &[
     // V8 on arm64 calls `prctl` while it sets up an engine: a `node` command or a child process
     // after lockdown was killed for it (syscall 167 in the audit log; x86_64 never calls it).
     // EINVAL ("option not supported") leaves V8 on its fallback, and still nothing can change the

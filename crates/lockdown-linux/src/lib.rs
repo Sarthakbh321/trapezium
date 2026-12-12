@@ -21,7 +21,7 @@ use rustix::process::{
 use seccompiler::{BpfProgram, SeccompAction, SeccompFilter, SeccompRule, TargetArch};
 use trapezium_ipc::LockdownReport;
 
-pub use syscalls::{ALLOWED, FAIL};
+pub use syscalls::{ALLOWED, FAIL, FAIL_LAST};
 
 /// The newest Landlock ABI we know how to use. Older kernels get the best they support.
 const LANDLOCK_ABI: ABI = ABI::V6;
@@ -135,7 +135,7 @@ fn target_arch() -> Option<TargetArch> {
     }
 }
 
-/// Build the allowlist filter: [`ALLOWED`] and [`FAIL`] syscalls pass this filter, anything else
+/// Build the allowlist filter: [`ALLOWED`], [`FAIL`] and [`FAIL_LAST`] syscalls pass this filter, anything else
 /// kills the process.
 ///
 /// # Errors
@@ -146,7 +146,7 @@ pub fn allowlist_filter() -> Result<BpfProgram, String> {
     let rules: BTreeMap<i64, Vec<SeccompRule>> = ALLOWED
         .iter()
         .copied()
-        .chain(FAIL.iter().map(|&(nr, _)| nr))
+        .chain(FAIL.iter().chain(FAIL_LAST).map(|&(nr, _)| nr))
         .map(|nr| (nr, Vec::new()))
         .collect();
     SeccompFilter::new(
@@ -159,11 +159,11 @@ pub fn allowlist_filter() -> Result<BpfProgram, String> {
     .map_err(|e| e.to_string())
 }
 
-/// One filter per errno in [`FAIL`]: matching syscalls fail with it, everything else passes.
-fn fail_filters() -> Result<Vec<BpfProgram>, String> {
+/// One filter per errno in `list`: matching syscalls fail with it, everything else passes.
+fn fail_filters(list: &[(i64, i32)]) -> Result<Vec<BpfProgram>, String> {
     let arch = target_arch().ok_or("unsupported architecture")?;
     let mut by_errno: BTreeMap<i32, BTreeMap<i64, Vec<SeccompRule>>> = BTreeMap::new();
-    for &(nr, errno) in FAIL {
+    for &(nr, errno) in list {
         by_errno.entry(errno).or_default().insert(nr, Vec::new());
     }
     by_errno
@@ -183,12 +183,14 @@ fn fail_filters() -> Result<Vec<BpfProgram>, String> {
 }
 
 fn seccomp() -> Result<(), String> {
-    let fail = fail_filters()?;
+    let fail = fail_filters(FAIL)?;
     let allow = allowlist_filter()?;
+    let last = fail_filters(FAIL_LAST)?;
     // Stacked filters: the strictest result wins, so FAIL syscalls get their errno (stricter than
     // the allowlist's "allow") and everything unlisted is killed (stricter than any errno).
-    for filter in &fail {
+    // Installing a filter calls `prctl`, so the filter that fails `prctl` goes on last.
+    for filter in fail.iter().chain([&allow]).chain(&last) {
         seccompiler::apply_filter_all_threads(filter).map_err(|e| e.to_string())?;
     }
-    seccompiler::apply_filter_all_threads(&allow).map_err(|e| e.to_string())
+    Ok(())
 }
