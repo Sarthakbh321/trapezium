@@ -41,6 +41,7 @@ Run from the repo root with Node from `.nvmrc` (`nvm use`).
 | `pnpm linux <cmd>`                 | Run a command in a Linux container (default seccomp), e.g. lockdown tests from macOS                 |
 | `pnpm size`                        | Base package size (release worker + Pyodide core), fails above 60 MB compressed                      |
 | `pnpm wheel:build` / `:test`       | Build this platform's Python wheel (`target/wheels`) / install it in an empty environment and use it |
+| `pnpm npm:build` / `:test`         | The same for the npm packages (`target/npm`), with npm and pnpm                                      |
 | `pnpm notices`                     | Regenerate `THIRD_PARTY_LICENSES.txt` after a dependency change (`--check` only checks)              |
 | `pnpm fuzz <target>`               | Fuzz a target for 60 s (`FUZZ_RUNS=N` = deterministic PR mode). See `fuzz/README.md`                 |
 | `pnpm gen`                         | Regenerate schema, config types, the fixture registry lock and the Node API layer bundle             |

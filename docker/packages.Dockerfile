@@ -1,4 +1,4 @@
-# Build environment for the Linux wheels (`scripts/linux-wheel.sh`): AlmaLinux 8 with glibc 2.28, so
+# Build environment for the Linux packages (`scripts/linux-packages.sh`): AlmaLinux 8 with glibc 2.28, so
 # what it links runs on that version and every later one (the manylinux_2_28 tag).
 # Both digests are multi-architecture indexes: each machine builds its own architecture's wheel.
 FROM rust:1.99-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c AS rust

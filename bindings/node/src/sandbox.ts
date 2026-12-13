@@ -1,3 +1,5 @@
+/// <reference lib="esnext.disposable" preserve="true" />
+// (above: `AsyncDisposable`, for projects whose own `lib` is older.)
 import { ConfigError, type ConfigErrorCode } from "./config.ts";
 import type { Config, SandboxErrorCode, SandboxOptions } from "./generated/config.ts";
 import { type HandlerCall, type NativeSandbox, native, packageDir } from "./native.ts";

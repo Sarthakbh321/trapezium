@@ -34,6 +34,7 @@
     "0030-options-do-what-they-say",
     "0031-workloads-run-on-pinned-packages",
     "0032-macos-seatbelt-allowlist",
-    "0033-packages-carry-everything"
+    "0033-packages-carry-everything",
+    "0034-npm-platform-packages"
   ]
 }
