@@ -72,7 +72,7 @@ fn child(case: &str) -> ! {
             );
         }
         "prctl" => {
-            // Fails (V8 on arm64 calls it while setting up an engine) and changes nothing.
+            // Fails and changes nothing.
             // SAFETY: plain integer arguments.
             let r = unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 1, 0, 0, 0) };
             let errno = std::io::Error::last_os_error().raw_os_error();
@@ -82,6 +82,19 @@ fn child(case: &str) -> ! {
                 unsafe { libc::prctl(libc::PR_GET_DUMPABLE, 0, 0, 0, 0) },
                 -1
             );
+            // Naming memory reports success (V8 on arm64 aborts otherwise) but doesn't run: the
+            // kernel would refuse this address, which isn't mapped or aligned.
+            // SAFETY: the call is answered by the filter and never reads the pointers.
+            let r = unsafe {
+                libc::prctl(
+                    libc::PR_SET_VMA,
+                    libc::PR_SET_VMA_ANON_NAME,
+                    1usize,
+                    4096usize,
+                    c"v8".as_ptr(),
+                )
+            };
+            assert_eq!(r, 0);
         }
         // escape-case: C-01. Syscalls behind most container escapes: each must kill the worker.
         // The arguments are plausible but don't matter, since an unlisted syscall never runs.

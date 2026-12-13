@@ -25,14 +25,16 @@ from lib.wheel import WORKER, built_here, inspect
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run(*command: str | Path, cwd: Path) -> str:
+def run(*command: str | Path, cwd: Path, quiet: bool = False) -> str:
+    """The command's output. ``quiet``: anything on stderr is a failure too."""
     env = {"HOME": str(cwd), "PATH": "/usr/bin:/bin", "PIP_DISABLE_PIP_VERSION_CHECK": "1"}
     done = subprocess.run(
         [str(c) for c in command], cwd=cwd, env=env, capture_output=True, text=True
     )
-    if done.returncode != 0:
+    if done.returncode != 0 or (quiet and done.stderr):
         print(done.stdout + done.stderr, file=sys.stderr)
-        ui.die(f"`{Path(command[0]).name}` failed ({done.returncode})")
+        why = f"failed ({done.returncode})" if done.returncode else "printed to stderr"
+        ui.die(f"`{Path(command[0]).name}` {why}")
     return done.stdout + done.stderr
 
 
@@ -61,7 +63,7 @@ def main() -> None:
                 run("/usr/bin/codesign", "--verify", "--strict", binary, cwd=home)
             ui.ok("signatures are valid")
         shutil.copyfile(ROOT / "scripts" / "lib" / "wheel_smoke.py", home / "smoke.py")
-        for line in run(python, "smoke.py", cwd=home).splitlines():
+        for line in run(python, "smoke.py", cwd=home, quiet=True).splitlines():
             ui.ok(line)
 
 
