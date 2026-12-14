@@ -1,4 +1,4 @@
-import { defineDocsSite } from "@trapezium/docs-kit";
+import { defineDocsSite } from "@trapezium-sandbox/docs-kit";
 
 export const site = defineDocsSite({
   name: "Trapezium",

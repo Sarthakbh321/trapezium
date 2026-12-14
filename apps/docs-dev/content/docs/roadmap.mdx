@@ -188,7 +188,7 @@ The list is revisited when the phase starts: the framework landscape moves fast,
 current tool and executor interfaces are checked before building.
 
 **Rules for every integration:**
-- **Thin, separate packages** (`trapezium-langchain`, `@trapezium/ai-sdk`...) outside the core.
+- **Thin, separate packages** (`trapezium-langchain`, `@trapezium-sandbox/ai-sdk`...) outside the core.
   They map the framework's tool interface onto `Sandbox` and hold no logic of their own.
 - **Secure defaults:** network off, installs only from the configured registries, one sandbox
   per conversation or thread unless the developer chooses otherwise. Their docs repeat that

@@ -1,6 +1,6 @@
-import { docsMeta } from "@trapezium/docs-kit";
-import { getMDXComponents } from "@trapezium/docs-kit/mdx";
-import { SidebarFooter } from "@trapezium/docs-kit/sidebar-footer";
+import { docsMeta } from "@trapezium-sandbox/docs-kit";
+import { getMDXComponents } from "@trapezium-sandbox/docs-kit/mdx";
+import { SidebarFooter } from "@trapezium-sandbox/docs-kit/sidebar-footer";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import {

@@ -1,4 +1,4 @@
-import { createLlmsHandlers, createSitemap } from "@trapezium/docs-kit";
+import { createLlmsHandlers, createSitemap } from "@trapezium-sandbox/docs-kit";
 import { loader } from "fumadocs-core/source";
 import { defineDocs } from "fumadocs-mdx/macro";
 import { llmsIntroduction } from "./llms";

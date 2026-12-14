@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build:native": "pnpm --filter trapezium-sandbox build:native:debug && cargo build -q -p trapezium-worker && node scripts/link-runtime.mjs && uv sync --locked && uv run --no-sync maturin develop --uv -q -m bindings/python/Cargo.toml",
-    "gen": "cargo xtask gen && pnpm --filter @trapezium/node-api build",
+    "gen": "cargo xtask gen && pnpm --filter @trapezium-sandbox/node-api build",
     "workloads": "cargo xtask workloads",
     "workloads:run": "uv run --no-sync python scripts/run-workloads.py",
     "workloads:fetch": "uv run --no-sync python scripts/workload-packages.py fetch",
@@ -38,9 +38,9 @@
     "npm:test": "node scripts/test-npm.mjs",
     "notices": "uv run --no-sync python scripts/notices.py",
     "security": "gitleaks git --redact --no-banner && pnpm audit && cargo deny check && uv run --no-sync pip-audit --skip-editable && actionlint && uv run --no-sync zizmor .github/workflows",
-    "docs:dev": "pnpm --filter @trapezium/docs-dev dev",
-    "docs:user": "pnpm --filter @trapezium/docs dev",
-    "docs:build": "turbo run build --filter=@trapezium/docs --filter=@trapezium/docs-dev",
+    "docs:dev": "pnpm --filter @trapezium-sandbox/docs-dev dev",
+    "docs:user": "pnpm --filter @trapezium-sandbox/docs dev",
+    "docs:build": "turbo run build --filter=@trapezium-sandbox/docs --filter=@trapezium-sandbox/docs-dev",
     "prepare": "husky"
   },
   "lint-staged": {

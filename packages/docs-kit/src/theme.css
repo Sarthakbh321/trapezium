@@ -1,7 +1,7 @@
 /*
  * Shared Trapezium docs theme. Import from an app stylesheet after tailwindcss:
  *   @import "tailwindcss";
- *   @import "@trapezium/docs-kit/theme.css";
+ *   @import "@trapezium-sandbox/docs-kit/theme.css";
  *
  * Neutral greys for reading, with the landing page's violet only for what is active or linked, and its
  * typeface, Hanken Grotesk. Code is IBM Plex Mono.
