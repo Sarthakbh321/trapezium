@@ -17,7 +17,7 @@ all = { level = "warn", priority = -1 }
 [dependencies]
 napi = "3.17.0"
 napi-derive = "3.8.0"
-trapezium-core = { version = "0.0.0", path = "../../crates/core" }
+trapezium-core = { version = "0.1.0-alpha.1", path = "../../crates/core" }
 
 [build-dependencies]
 napi-build = "2.7.0"

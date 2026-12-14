@@ -1,8 +1,6 @@
-"""trapezium: an embeddable sandbox for AI agents. No containers, VMs or services.
+"""trapezium: a sandbox for AI agents that runs inside your app. No containers, VMs or services.
 
-Pre-release: files, the shell, Python, JavaScript/TypeScript, package installs and network access
-to allowed hosts work; child processes and snapshots are still to come (see the roadmap in the
-developer docs).
+Start with ``Sandbox()``. Early release: the API can still change.
 """
 
 from trapezium import _native
