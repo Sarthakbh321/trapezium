@@ -18,7 +18,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 tar = { version = "0.4.46", default-features = false }
-trapezium-core = { version = "0.0.0", path = "../core" }
-trapezium-ipc = { version = "0.0.0", path = "../ipc" }
-trapezium-vfs = { version = "0.0.0", path = "../vfs" }
+trapezium-core = { version = "0.1.0-alpha.1", path = "../core" }
+trapezium-ipc = { version = "0.1.0-alpha.1", path = "../ipc" }
+trapezium-vfs = { version = "0.1.0-alpha.1", path = "../vfs" }
 zip = { version = "9.9.0", default-features = false }

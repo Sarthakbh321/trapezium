@@ -1,6 +1,6 @@
 {
   "name": "trapezium-sandbox",
-  "version": "0.0.0",
+  "version": "0.1.0-alpha.1",
   "description": "Open-source sandbox library that runs AI-generated code inside your app: files, a shell, Python and JavaScript with real packages. No VMs, containers or hosted services.",
   "keywords": [
     "sandbox",

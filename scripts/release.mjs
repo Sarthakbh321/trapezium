@@ -108,14 +108,20 @@ function check() {
   // GitHub creates a missing environment on first use, without any protection: the publish jobs would
   // then run with nobody approving them.
   if (GITHUB_REPOSITORY) {
-    let rules = [];
     try {
       const path = `repos/${GITHUB_REPOSITORY}/environments/release`;
-      const output = execFileSync("gh", ["api", path], { encoding: "utf8", stdio: "pipe" });
-      rules = JSON.parse(output).protection_rules.map((rule) => rule.type);
-    } catch {}
-    if (rules.includes("required_reviewers")) ok("publishing needs an approval");
-    else problem("the `release` environment doesn't exist or has no required reviewers");
+      const output = execFileSync("gh", ["api", path], {
+        encoding: "utf8",
+        stdio: "pipe",
+        // CI forces colours on, and gh then colours its JSON too.
+        env: { ...process.env, CLICOLOR_FORCE: "0" },
+      });
+      const rules = JSON.parse(output).protection_rules.map((rule) => rule.type);
+      if (rules.includes("required_reviewers")) ok("publishing needs an approval");
+      else problem("the `release` environment has no required reviewers");
+    } catch (e) {
+      problem(`can't read the \`release\` environment: ${(e.stderr || e.message).trim()}`);
+    }
   }
   const outputs = {
     version,

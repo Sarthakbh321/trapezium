@@ -18,9 +18,9 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 serde_path_to_error = "0.1.20"
 thiserror = "2.0.21"
-trapezium-ipc = { version = "0.0.0", path = "../ipc" }
-trapezium-pkg = { version = "0.0.0", path = "../pkg" }
-trapezium-vfs = { version = "0.0.0", path = "../vfs" }
+trapezium-ipc = { version = "0.1.0-alpha.1", path = "../ipc" }
+trapezium-pkg = { version = "0.1.0-alpha.1", path = "../pkg" }
+trapezium-vfs = { version = "0.1.0-alpha.1", path = "../vfs" }
 ureq = "3.6.0"
 url = "2.5.9"
 

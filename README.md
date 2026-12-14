@@ -13,7 +13,7 @@ Files, a shell, and Python + JavaScript/TypeScript with real packages, inside yo
 No containers, no VMs, no accounts.
 
 [![CI](https://github.com/trapezium-sandbox/trapezium/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/trapezium-sandbox/trapezium/actions/workflows/ci.yml)
-![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-orange)
+![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Node 20+](https://img.shields.io/badge/node-20%2B-5FA04E?logo=nodedotjs&logoColor=white)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
@@ -25,8 +25,8 @@ No containers, no VMs, no accounts.
 </div>
 
 > [!WARNING]
-> **Pre-alpha: the packages aren't published yet.** `trapezium-sandbox` will be on PyPI and
-> npm from the first release. Don't install `trapezium` from npm: it's an unrelated package.
+> **Alpha: the API can still change** ([changelog](CHANGELOG.md)). Install `trapezium-sandbox`, not
+> `trapezium`: that one is an unrelated npm package.
 
 ```python
 from trapezium import Sandbox
