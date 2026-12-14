@@ -44,13 +44,25 @@ share the visitor's choice of light or dark.
   off under `prefers-reduced-motion`. The attack carousel also waits while it is hovered or focused.
 - **The tiled background** (`components/tiles.tsx`) is a static SVG pattern. Sections without it
   have a faint CSS dot grid.
-- **Before this page goes live:** it assumes the packages are published as `trapezium-sandbox`.
 - **The attack carousel** (`sections/attacks.tsx`) quotes the sandbox's real replies, recorded by hand: when one
   of those error messages changes, run the attack again and update it.
 - **The comparison** (`sections/compare.tsx`) states what Docker and hosted sandboxes do better. Keep it fair, and
   check it when the product or the alternatives change.
 - **The use cases and limits** (`sections/uses.tsx`) come from the workload corpus. Update them when a workload
   changes between `supported` and `gap`.
+
+## Deployment
+
+`website.yml` builds the user docs site when it changes on `main` (or by hand: Actions → **Website** → Run
+workflow) and pushes the result to
+[`trapezium-sandbox/trapezium-sandbox.github.io`](https://github.com/trapezium-sandbox/trapezium-sandbox.github.io).
+GitHub Pages serves the organization's root address only from a repository with that name. That repository holds
+only generated files, so don't edit it. The developer docs aren't deployed.
+
+- **The key:** a deploy key that can write only to that repository. Its private half is the secret
+  `WEBSITE_DEPLOY_KEY` in this repository's `website` environment, which only `main` can use.
+- **Addresses without a slash:** GitHub Pages would redirect `/docs/limits` to `/docs/limits/`. The workflow
+  also writes each page as `limits.html`, which is served at the address our links and sitemap use.
 
 ## Theme
 
@@ -66,8 +78,7 @@ code. The colours are in three places, because each is read by something differe
 
 ## Search engines and AI assistants
 
-The public site is `https://trapezium.dev`, with the docs at `/docs`. `docs.trapezium.dev` should
-redirect there: one domain collects all the links, and there is one sitemap. `VITE_SITE_URL` overrides
+The public site is `https://trapezium-sandbox.github.io`, with the docs at `/docs`. `VITE_SITE_URL` overrides
 the address for another deployment.
 
 - **Every page** gets its title, description, canonical URL, share card and structured data from

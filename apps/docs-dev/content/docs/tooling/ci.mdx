@@ -39,6 +39,8 @@ lists the other platforms, with npm and, outside the containers, pnpm. It runs o
 and before a release. The packages are kept for a week as artifacts (ADRs
 [0033](/docs/decisions/0033-packages-carry-everything) and [0034](/docs/decisions/0034-npm-platform-packages)).
 
+`website.yml` publishes the landing page and user docs ([Docs sites](/docs/tooling/docs-sites#deployment)).
+
 The macOS runs use macOS 26 on Apple silicon, and the worker is locked down in all of them. The **rust** job
 there includes the macOS lockdown tests and the escape suite.
 **check** stays on Linux: lint, types and docs don't depend on the system, and neither does the code of the Node

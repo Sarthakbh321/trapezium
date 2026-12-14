@@ -12,13 +12,13 @@
 Files, a shell, and Python + JavaScript/TypeScript with real packages, inside your own app.<br />
 No containers, no VMs, no accounts.
 
-[![CI](https://github.com/Sarthakbh321/trapezium/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Sarthakbh321/trapezium/actions/workflows/ci.yml)
+[![CI](https://github.com/trapezium-sandbox/trapezium/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/trapezium-sandbox/trapezium/actions/workflows/ci.yml)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Node 20+](https://img.shields.io/badge/node-20%2B-5FA04E?logo=nodedotjs&logoColor=white)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-**[Website](https://trapezium.dev)** · **[Documentation](https://trapezium.dev/docs)**
+**[Website](https://trapezium-sandbox.github.io)** · **[Documentation](https://trapezium-sandbox.github.io/docs)**
 
 [Get started](#get-started) · [What works](#what-works) · [Platforms](#platforms) · [Security](#security) · [Configuration](#configuration)
 
@@ -106,7 +106,7 @@ Errors in guest code come back as a nonzero exit code with the message on `stder
 read them and try again. Problems with the sandbox itself, such as a timeout, raise `SandboxError`
 with a stable `code`.
 
-The [documentation](https://trapezium.dev/docs) covers files, packages, network access and
+The [documentation](https://trapezium-sandbox.github.io/docs) covers files, packages, network access and
 configuration in more detail.
 
 ---
@@ -283,7 +283,7 @@ The allowlist still applies: the handler gets only the requests it permits.
 
 - **What's next:** published packages, then an MCP server and adapters for agent frameworks, then the
   Windows lockdown. See the [roadmap](apps/docs-dev/content/docs/roadmap.mdx).
-- **Documentation:** [trapezium.dev/docs](https://trapezium.dev/docs)
+- **Documentation:** [trapezium-sandbox.github.io/docs](https://trapezium-sandbox.github.io/docs)
 - **Contributing, or building from source:** see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Licensed under [Apache 2.0](LICENSE).
+Created and maintained by [Sarthak Bharadwaj](https://github.com/Sarthakbh321). Licensed under [Apache 2.0](LICENSE).

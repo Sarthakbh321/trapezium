@@ -1,6 +1,6 @@
 import { absolute, type Json, pageMeta } from "@trapezium-sandbox/docs-kit";
 import { site } from "@/lib/site";
-import { PACKAGE, REPO } from "./constants";
+import { CREATOR, PACKAGE, REPO } from "./constants";
 import { FAQ } from "./faq";
 
 const DESCRIPTION =
@@ -31,6 +31,7 @@ const graph: Json[] = [
     operatingSystem: "Linux, macOS",
     programmingLanguage: ["Python", "JavaScript", "TypeScript"],
     codeRepository: REPO,
+    author: { "@type": "Person", name: CREATOR.name, url: CREATOR.url },
     license: "https://www.apache.org/licenses/LICENSE-2.0",
     isAccessibleForFree: true,
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },

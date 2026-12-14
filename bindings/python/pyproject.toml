@@ -10,6 +10,7 @@ name = "trapezium-sandbox"
 description = "Open-source sandbox library that runs AI-generated code inside your app: files, a shell, Python and JavaScript with real packages. No VMs, containers or hosted services."
 readme = "README.md"
 license = "Apache-2.0"
+authors = [{ name = "Sarthak Bharadwaj" }]
 keywords = ["sandbox", "ai-agents", "code-execution", "code-interpreter", "llm", "agent-tools", "pyodide"]
 requires-python = ">=3.10"
 dynamic = ["version"]
@@ -21,10 +22,10 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://trapezium.dev"
-Documentation = "https://trapezium.dev/docs"
-Issues = "https://github.com/Sarthakbh321/trapezium/issues"
-Repository = "https://github.com/Sarthakbh321/trapezium"
+Homepage = "https://trapezium-sandbox.github.io"
+Documentation = "https://trapezium-sandbox.github.io/docs"
+Issues = "https://github.com/trapezium-sandbox/trapezium/issues"
+Repository = "https://github.com/trapezium-sandbox/trapezium"
 
 [tool.maturin]
 python-source = "python"

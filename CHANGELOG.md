@@ -39,4 +39,4 @@ the API can still change, and it hasn't had an external security audit.
 - Sandboxes can't be saved and restored, and directories from your machine can't be mounted.
 - The first Python run in a sandbox takes over a second (1.3 s on an Apple silicon Mac). Later runs don't wait.
 
-[What works and what doesn't](https://trapezium.dev/docs/limits) has the full list.
+[What works and what doesn't](https://trapezium-sandbox.github.io/docs/limits) has the full list.

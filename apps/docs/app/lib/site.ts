@@ -2,7 +2,7 @@ import { defineDocsSite } from "@trapezium-sandbox/docs-kit";
 
 export const site = defineDocsSite({
   name: "Trapezium",
-  url: import.meta.env.VITE_SITE_URL ?? "https://trapezium.dev",
+  url: import.meta.env.VITE_SITE_URL ?? "https://trapezium-sandbox.github.io",
   docsRoute: "/docs",
   docsContentRoute: "/llms.mdx/docs",
   indexable: true,

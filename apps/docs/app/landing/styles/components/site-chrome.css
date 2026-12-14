@@ -104,6 +104,15 @@
   gap: 24px;
   padding-block: 56px;
 }
+.footer-brand p {
+  margin: 10px 0 0;
+  font-size: 0.9375rem;
+  opacity: 0.8;
+}
+.footer-brand a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .footer nav {
   display: flex;
   flex-wrap: wrap;
