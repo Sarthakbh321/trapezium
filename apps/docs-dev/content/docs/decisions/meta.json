@@ -35,6 +35,7 @@
     "0031-workloads-run-on-pinned-packages",
     "0032-macos-seatbelt-allowlist",
     "0033-packages-carry-everything",
-    "0034-npm-platform-packages"
+    "0034-npm-platform-packages",
+    "0035-releases-from-tags"
   ]
 }

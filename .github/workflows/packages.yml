@@ -1,7 +1,7 @@
 name: Packages
 
 # Builds and tests what users install. A release build on three machines is slow, so this never runs
-# on pull requests or commits: only by hand, and from the release workflow once there is one.
+# on pull requests or commits: only by hand, and from release.yml.
 on:
   workflow_call:
   workflow_dispatch:

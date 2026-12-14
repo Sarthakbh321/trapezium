@@ -1,13 +1,60 @@
 ---
 title: Releases & supply chain
-description: One version across crates, PyPI and npm. Signed, attested, reproducible.
+description: How to release to PyPI and npm, what has to be set up once, and the licences we ship.
 ---
 
-- **One version** for every crate and package. A release PR bumps all of them, and the tag triggers `release.yml`.
-- **Publish:** PyPI via trusted publishing (OIDC, no tokens). npm with `--provenance`. crates.io for the Rust crates.
-- **Artifacts:** a CycloneDX SBOM per artifact, SLSA build provenance, sigstore signatures.
-  The engine artifacts (V8 snapshot, Pyodide, bundled packages) are listed with hashes in `engine.lock`.
-- **Reproducibility:** CI builds every release twice and compares hashes.
+The Python wheels and the npm packages share one version and are released together by `release.yml`
+([ADR 0035](/docs/decisions/0035-releases-from-tags)). The crates aren't published.
+
+## Release a version
+
+1. On a branch from `main`, run `pnpm release:prepare 0.1.0-alpha.1`. It sets the version in every manifest and lock
+   file and drafts a section in `CHANGELOG.md` from the commits since the last release.
+2. Rewrite the draft for users: what they can do now, what behaves differently, what was fixed. Leave out what they
+   can't notice, then delete the draft marker. Open a pull request and merge it.
+3. Try it (optional): Actions → **Release** → Run workflow. Started by hand, it never publishes.
+4. Tag the merged commit on `main` and push the tag:
+   ```sh
+   git switch main && git pull
+   git tag v0.1.0-alpha.1 && git push origin v0.1.0-alpha.1
+   ```
+5. The workflow builds and tests the packages and then waits. Look at the **inspect** job's output, and approve.
+   It publishes to PyPI and npm, then creates the GitHub release with the changelog section and the files.
+
+Versions are `1.2.3` or a pre-release such as `1.2.3-alpha.1` (also `beta` and `rc`). PyPI writes that one as
+`1.2.3a1`. If publishing fails halfway, use **Re-run failed jobs**: what is already published is skipped.
+A published version can't be replaced, so a mistake needs a new version.
+
+## One-time setup
+
+- **GitHub:** an environment called `release` (Settings → Environments) with a required reviewer, limited to tags
+  that match `v*`.
+- **PyPI:** a pending publisher for the project `trapezium-sandbox`: owner `Sarthakbh321`, repository `trapezium`,
+  workflow `release.yml`, environment `release`. It doesn't reserve the name.
+- **npm:** the organization `trapezium-sandbox`, which owns the platform packages' scope.
+
+### The first release
+
+npm accepts trusted publishing only for a package that exists, so the first version is published by hand:
+
+1. Push the tag and wait until the workflow asks for the approval. Don't approve yet.
+2. Download the packages it built, sign in and publish them. npm asks for your second factor:
+   ```sh
+   gh run download <run id> --pattern 'npm-*' --dir target/first
+   mkdir -p target/first/all && mv target/first/npm-*/*.tgz target/first/all/
+   npm login
+   node scripts/publish-npm.mjs target/first/all
+   ```
+3. Approve. The npm job finds the same files already there and skips them, and PyPI and the GitHub release follow.
+4. On npmjs.com, add a trusted publisher to all four packages: the same repository, workflow and environment as for
+   PyPI, with `npm publish` allowed. npm drops one that isn't used within 2 days, so do this shortly before the second release.
+
+These first npm versions have no provenance. Later ones do.
+
+## Still to come
+
+- A CycloneDX SBOM that covers the worker, V8 and Pyodide. The wheel's own lists only the extension.
+- Reproducibility: build a release twice and compare the hashes.
 - **Security releases:** V8 and Pyodide CVEs trigger a patch release. Target: within 72 h of the upstream fix for critical issues.
   We publish advisories through GitHub Security Advisories, and `SECURITY.md` describes private disclosure.
 
