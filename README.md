@@ -156,7 +156,7 @@ If you need a full Linux machine, use a container or a hosted sandbox instead.
 | Platform                         | Status                                                                                                 | Use it for     |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------- |
 | **Linux** (glibc, x64 and arm64) | Full lockdown. Tested in CI under Docker's default settings, and on x64 in a restricted Kubernetes pod | Untrusted code |
-| **macOS** (Apple silicon)        | Full lockdown. Tested in CI on macOS 26. Intel Macs aren't supported                                   | Untrusted code |
+| **macOS** (Apple silicon)        | Full lockdown. Needs macOS 26 or later. Intel Macs aren't supported                                    | Untrusted code |
 | **Windows**                      | Not supported yet                                                                                      | –              |
 | **Alpine Linux** (musl)          | Not tested yet                                                                                         | –              |
 

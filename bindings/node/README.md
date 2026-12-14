@@ -71,9 +71,9 @@ a microVM.
 Node 20 or later, on:
 
 - **Linux** with glibc, x64 and arm64
-- **macOS** on Apple silicon
+- **macOS** 26 or later on Apple silicon
 
-Windows, Intel Macs and Alpine Linux aren't supported yet.
+Older macOS versions, Windows, Intel Macs and Alpine Linux aren't supported yet.
 
 npm installs the files for your system as an optional dependency, so don't use `--omit=optional`.
 

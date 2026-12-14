@@ -71,9 +71,9 @@ a microVM.
 Python 3.10 or later, on:
 
 - **Linux** with glibc, x64 and arm64
-- **macOS** on Apple silicon
+- **macOS** 26 or later on Apple silicon
 
-Windows, Intel Macs and Alpine Linux aren't supported yet.
+Older macOS versions, Windows, Intel Macs and Alpine Linux aren't supported yet.
 
 ## Links
 

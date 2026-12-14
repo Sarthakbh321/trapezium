@@ -35,6 +35,8 @@ MAX_BYTES = 80_000_000
 
 #: The oldest glibc the Linux wheels run on (the manylinux_2_28 tag).
 GLIBC = (2, 28)
+#: The oldest macOS the wheel installs on: the release the lockdown is tested on (ADR 0032).
+MACOS = "26.0"
 
 
 def built_here(directory: Path) -> list[Path]:
@@ -56,6 +58,8 @@ def inspect(wheel: Path) -> list[str]:
         problems.append(f"{wheel.name} isn't tagged for every Python from 3.10 (cp310-abi3)")
     if "linux" in wheel.name and "manylinux_2_28_" not in wheel.name:
         problems.append(f"{wheel.name} isn't tagged manylinux_2_28")
+    if "macosx" in wheel.name and f"-macosx_{MACOS.replace('.', '_')}_" not in wheel.name:
+        problems.append(f"{wheel.name} isn't tagged for macOS {MACOS} and later")
     if (size := wheel.stat().st_size) > MAX_BYTES:
         problems.append(f"the wheel is {size / 1e6:.1f} MB, over {MAX_BYTES / 1e6:.0f} MB")
     expected = {f"trapezium/{name}" for name in MODULE_FILES}

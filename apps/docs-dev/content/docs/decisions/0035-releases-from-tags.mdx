@@ -1,0 +1,37 @@
+---
+title: "0035: A tag releases, after an approval"
+description: One version everywhere, a tag on main starts the release, a person approves it, and the registries trust the workflow instead of a token.
+---
+
+**Status:** Accepted · 2026-12-14
+
+## Context
+A release goes to two registries, and neither lets us replace a published version. What we publish runs on
+other people's machines, so nobody should be able to publish with a stolen token or by pushing a commit.
+
+## Decision
+- **Pushing a tag starts `release.yml`.** It checks that the tag matches the version, its commit is on `main` and
+  the changelog is written, builds and tests the packages with `packages.yml`, and then waits.
+- **A person approves** through the `release` environment. The workflow refuses to run for a tag when that
+  environment has no reviewers, because GitHub creates a missing one without protection.
+- **Trusted publishing on both registries.** PyPI and npm accept this workflow's identity. There are no tokens in
+  the repository, and both registries show which commit a package was built from.
+- **Started by hand, it's a dry run** with every step except publishing.
+- **Pre-releases are npm's `latest` until there is a stable version.** Later ones get the `alpha`, `beta` or
+  `rc` tag. npm makes the first version `latest` whatever its tag is, so otherwise `npm install` would stay on the first alpha.
+  pip does the same by itself: it installs a pre-release only when there is nothing else.
+- **The changelog is drafted from commits and edited by hand.** The release refuses an unedited draft.
+- **The macOS wheel is tagged for macOS 26**, the only release the lockdown is tested on. pip refuses it on older
+  ones. npm has no such condition, so there only the README says it.
+
+## Alternatives
+- **npm's staged publishing**, where a maintainer approves on npm. PyPI has nothing like it, so we'd have two
+  approvals in two places.
+- **release-please or Changesets.** They open the release pull request automatically. Our version is in
+  Cargo manifests, a `package.json` and two lock files, and a short script covers those.
+- **Publish the crates too.** Nobody needs them yet, and each would be one more public API.
+
+## Consequences
+- npm allows trusted publishing only for packages that exist, so the first version of each npm package is published by
+  hand ([how](/docs/tooling/releases#the-first-release)).
+- A release that fails halfway can be run again: what is already published is skipped.
