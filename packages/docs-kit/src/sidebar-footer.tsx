@@ -33,7 +33,7 @@ export function SidebarFooter() {
     <div className="flex flex-col md:border-t md:pt-2">
       <a
         className={ROW}
-        href="https://github.com/Sarthakbh321/trapezium"
+        href="https://github.com/trapezium-sandbox/trapezium"
         target="_blank"
         rel="noreferrer"
       >

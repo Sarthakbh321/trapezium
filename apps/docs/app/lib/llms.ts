@@ -1,4 +1,4 @@
-import { PACKAGE, REPO } from "@/landing/constants";
+import { CREATOR, PACKAGE, REPO } from "@/landing/constants";
 import { FAQ } from "@/landing/faq";
 
 /** What opens `llms.txt` and `llms-full.txt`: enough to answer most questions without a page. */
@@ -10,6 +10,7 @@ export const llmsIntroduction = `# Trapezium
 - Import: \`from trapezium import Sandbox\` in Python, \`import { Sandbox } from "${PACKAGE}"\` in Node
 - Licence: Apache 2.0
 - Source: ${REPO}
+- Created by: ${CREATOR.name} (${CREATOR.url})
 
 ## Give an agent a shell tool (Python)
 

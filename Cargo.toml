@@ -9,7 +9,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
-repository = "https://github.com/Sarthakbh321/trapezium"
+repository = "https://github.com/trapezium-sandbox/trapezium"
 publish = false
 
 [workspace.lints.rust]

@@ -77,9 +77,11 @@ Older macOS versions, Windows, Intel Macs and Alpine Linux aren't supported yet.
 
 ## Links
 
-- [Documentation](https://trapezium.dev/docs)
-- [Source code](https://github.com/Sarthakbh321/trapezium)
-- [Report a vulnerability](https://github.com/Sarthakbh321/trapezium/blob/main/SECURITY.md)
+- [Documentation](https://trapezium-sandbox.github.io/docs)
+- [Source code](https://github.com/trapezium-sandbox/trapezium)
+- [Report a vulnerability](https://github.com/trapezium-sandbox/trapezium/blob/main/SECURITY.md)
+
+Created and maintained by [Sarthak Bharadwaj](https://github.com/Sarthakbh321).
 
 Licensed under Apache 2.0. The package also contains V8, Pyodide and other open-source software, whose
 licences are in `THIRD_PARTY_LICENSES.txt`, next to the package's metadata.
