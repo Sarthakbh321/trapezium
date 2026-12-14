@@ -1,0 +1,88 @@
+name: Website
+
+# Builds the landing page and user docs, and pushes the result to the repository GitHub Pages serves at
+# https://trapezium-sandbox.github.io. How it's set up: docs-dev, Docs sites.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/docs/**
+      - packages/docs-kit/**
+      - pnpm-lock.yaml
+      - .github/workflows/website.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build
+    if: github.repository == 'trapezium-sandbox/trapezium' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @trapezium-sandbox/docs build
+      - name: Arrange it for GitHub Pages
+        working-directory: apps/docs/build/client
+        run: |
+          touch .nojekyll                  # serve the files as they are
+          cp __spa-fallback.html 404.html  # the app's own "not found" page
+          # /docs/limits without a redirect to /docs/limits/
+          find docs -name index.html | while read -r page; do
+            cp "$page" "$(dirname "$page").html"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: website
+          path: apps/docs/build/client
+          include-hidden-files: true # .nojekyll
+          if-no-files-found: error
+          retention-days: 7
+
+  # A job of its own, so that nothing from npm runs where the key is.
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: website
+      url: https://trapezium-sandbox.github.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: # zizmor: ignore[artipacked] the push below needs the key
+          repository: trapezium-sandbox/trapezium-sandbox.github.io
+          ssh-key: ${{ secrets.WEBSITE_DEPLOY_KEY }}
+          persist-credentials: true
+          path: site
+      - name: Remove the previous version
+        run: find site -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: website
+          path: site
+      - name: Push
+        working-directory: site
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Build of trapezium-sandbox/trapezium@${GITHUB_SHA::12}"
+          git push

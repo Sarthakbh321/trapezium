@@ -125,6 +125,7 @@ writeJson(join(native, "package.json"), {
   homepage: manifest.homepage,
   bugs: manifest.bugs,
   license: manifest.license,
+  author: manifest.author,
   repository: manifest.repository,
   files: [addonFile(platform), "runtime", "THIRD_PARTY_LICENSES.txt"],
   engines: manifest.engines,

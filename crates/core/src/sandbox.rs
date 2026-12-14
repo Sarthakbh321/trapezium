@@ -583,7 +583,7 @@ impl Sandbox {
     /// sandbox's Python, in a fresh `__main__` with the script's arguments, stdin, directory and
     /// exported variables.
     ///
-    /// [ADR 0013]: https://github.com/Sarthakbh321/trapezium/blob/main/apps/docs-dev/content/docs/decisions/0013-shell-in-the-worker.mdx
+    /// [ADR 0013]: https://github.com/trapezium-sandbox/trapezium/blob/main/apps/docs-dev/content/docs/decisions/0013-shell-in-the-worker.mdx
     ///
     /// # Errors
     ///
