@@ -15,7 +15,8 @@ description: One version across crates, PyPI and npm. Signed, attested, reproduc
 
 Our packages contain other people's software: Rust crates, the npm packages in the Node API layer, V8 and
 Pyodide, and the libraries built into those two. `THIRD_PARTY_LICENSES.txt` lists all of it with its licence
-texts, and ships in the Python wheel (the npm packages will carry it too).
+texts, and ships in the Python wheels and in the npm platform packages
+([ADR 0034](/docs/decisions/0034-npm-platform-packages)).
 
 `pnpm notices` writes the file:
 

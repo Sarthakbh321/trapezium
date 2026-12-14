@@ -2,7 +2,7 @@
 
     pnpm wheel:build        # needs `pnpm pyodide:fetch`; writes target/wheels/*.whl
 
-On Linux, ``scripts/linux-wheel.sh build`` runs this in a container with an old glibc.
+On Linux, ``scripts/linux-packages.sh build`` runs this in a container with an old glibc.
 
 The package is assembled in ``target/wheel-stage`` from the files git tracks, so nothing from a
 development checkout (debug builds, links, extra Pyodide packages) can end up in the wheel. Only the

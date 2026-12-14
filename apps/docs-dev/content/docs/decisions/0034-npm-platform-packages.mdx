@@ -1,0 +1,36 @@
+---
+title: "0034: npm gets one small package and one per platform"
+description: trapezium-sandbox holds our JavaScript and depends on @trapezium-sandbox/<platform>, which holds the binaries. We find them with our own loader.
+---
+
+**Status:** Accepted · 2026-12-13
+
+## Context
+[ADR 0033](/docs/decisions/0033-packages-carry-everything) puts everything a sandbox needs into the package. On
+PyPI each platform has its own wheel under one name. An npm version is a single archive for everyone, so the same
+approach would make every user download three platforms' binaries, about 120 MB.
+
+## Decision
+- **`trapezium-sandbox` holds our JavaScript and its types.** It lists the platform packages as optional
+  dependencies, at exactly its own version. `os`, `cpu` and `libc` in those packages make npm and pnpm
+  install only the one that fits. No install script runs.
+- **`@trapezium-sandbox/<platform>` holds the addon, the worker, Pyodide and the licences**, for
+  `darwin-arm64`, `linux-arm64-gnu` and `linux-x64-gnu`. A scope keeps anyone else from publishing under a name
+  that looks like one of ours, and napi-rs advises it because npm's spam filter can stop several similar unscoped names.
+- **Our own loader** (`bindings/node/src/platform.ts`) instead of the one napi generates. It tries only
+  the platforms we publish, also finds `runtime/`, and says what to do when the platform isn't supported or its
+  package is missing.
+- **The same worker as the wheel.** One job per platform compiles it once and builds both packages.
+
+## Alternatives
+- **Download the binaries in a `postinstall` script.** Many setups turn install scripts off, and it needs
+  network access beyond the registry.
+- **A separate package for Pyodide**, which is the same on every platform. It would save space in the registry
+  but not for users, and adds another package to keep in step.
+
+## Consequences
+- Installing with `--omit=optional` leaves the binaries out, and so can a lockfile or `node_modules` copied
+  from another system. The error message covers both.
+- The platform packages must be published before `trapezium-sandbox`, or an install in between gets no
+  binaries.
+- Publishing needs the `trapezium-sandbox` organization on npm (free for public packages).

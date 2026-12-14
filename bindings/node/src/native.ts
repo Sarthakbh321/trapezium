@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { locate } from "./platform.ts";
 
 /** The result of {@link NativeSandbox.call}: a JSON envelope, and file bytes for `fs.read`. */
 export interface CallResult {
@@ -39,12 +40,15 @@ export interface NativeBinding {
 }
 
 const require = createRequire(import.meta.url);
+const found = locate({
+  platform: process.platform,
+  arch: process.arch,
+  // `src/` and `dist/` are both one level below the package root.
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  resolve: (id) => require.resolve(id),
+});
 
-/**
- * The napi-generated loader picks the `.node` file for this platform. `src/` and `dist/` are both
- * one level below the package root, so the relative path works from either.
- */
-export const native = require("../native/native.cjs") as NativeBinding;
+export const native = require(found.addon) as NativeBinding;
 
-/** The package root, where the runtime (`runtime/trapezium-worker`, `runtime/pyodide/`) lives. */
-export const packageDir: string = fileURLToPath(new URL("..", import.meta.url));
+/** Where the runtime (`runtime/trapezium-worker`, `runtime/pyodide/`) lives. */
+export const packageDir: string = found.packageDir;

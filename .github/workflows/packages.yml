@@ -2,7 +2,6 @@ name: Packages
 
 # Builds and tests what users install. A release build on three machines is slow, so this never runs
 # on pull requests or commits: only by hand, and from the release workflow once there is one.
-# The npm packages will be built here too, from the same worker.
 on:
   workflow_call:
   workflow_dispatch:
@@ -23,37 +22,40 @@ defaults:
 
 jobs:
   # The packages users install, built as a release builds them: without a cache, so nothing left over
-  # from another run can end up inside.
-  wheel:
+  # from another run can end up inside. Each machine compiles the worker once, for both registries.
+  packages:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: Python wheel (Linux, x64)
+          - name: Python and npm (Linux, x64)
             runner: ubuntu-latest
-            artifact: wheel-linux-x64
-          - name: Python wheel (Linux, arm64)
+            platform: linux-x64
+          - name: Python and npm (Linux, arm64)
             runner: ubuntu-24.04-arm
-            artifact: wheel-linux-arm64
-          - name: Python wheel (macOS)
+            platform: linux-arm64
+          - name: Python and npm (macOS)
             runner: macos-26
-            artifact: wheel-macos-arm64
+            platform: macos-arm64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-      - run: node scripts/fetch-pyodide.mjs
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm pyodide:fetch
       - name: Build in a manylinux container
         if: runner.os == 'Linux'
-        run: scripts/linux-wheel.sh build
-      - name: Use it in clean containers (glibc 2.28 and current Debian)
+        run: scripts/linux-packages.sh build
+      - name: Use them in clean containers (glibc 2.28 and current Debian)
         if: runner.os == 'Linux'
-        run: scripts/linux-wheel.sh test
+        run: scripts/linux-packages.sh test
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: runner.os == 'macOS'
       - name: Build on macOS
@@ -61,13 +63,32 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           uv sync --locked --no-install-project --no-install-workspace
-          uv run --no-sync python scripts/build-wheel.py
-      - name: Use it in an empty environment
+          pnpm wheel:build
+          pnpm npm:build
+      - name: Use the wheel in an empty environment
         if: runner.os == 'macOS'
-        run: uv run --no-sync python scripts/test-wheel.py
+        run: pnpm wheel:test
+      - name: Use the npm packages in an empty project (npm and pnpm)
+        run: pnpm npm:test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.artifact }}
+          name: wheel-${{ matrix.platform }}
           path: target/wheels/*.whl
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-${{ matrix.platform }}
+          path: target/npm/trapezium-sandbox-${{ runner.os == 'macOS' && 'darwin' || 'linux' }}-*.tgz
+          if-no-files-found: error
+          retention-days: 7
+      # Our JavaScript is the same everywhere, so one machine's copy is enough.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.platform == 'linux-x64'
+        with:
+          name: npm-main
+          path: |
+            target/npm/*.tgz
+            !target/npm/trapezium-sandbox-linux-*.tgz
           if-no-files-found: error
           retention-days: 7

@@ -34,6 +34,8 @@
     "fix": "biome check --write . && cargo fmt --all && uv run --no-sync ruff format && uv run --no-sync ruff check --fix",
     "wheel:build": "uv run --no-sync python scripts/build-wheel.py",
     "wheel:test": "uv run --no-sync python scripts/test-wheel.py",
+    "npm:build": "node scripts/build-npm.mjs",
+    "npm:test": "node scripts/test-npm.mjs",
     "notices": "uv run --no-sync python scripts/notices.py",
     "security": "gitleaks git --redact --no-banner && pnpm audit && cargo deny check && uv run --no-sync pip-audit --skip-editable && actionlint && uv run --no-sync zizmor .github/workflows",
     "docs:dev": "pnpm --filter @trapezium/docs-dev dev",
