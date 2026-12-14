@@ -1,5 +1,5 @@
 {
-  "name": "@trapezium/docs-dev",
+  "name": "@trapezium-sandbox/docs-dev",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "typecheck": "react-router typegen && tsc -p ."
   },
   "dependencies": {
-    "@trapezium/docs-kit": "workspace:*",
+    "@trapezium-sandbox/docs-kit": "workspace:*",
     "fumadocs-core": "catalog:",
     "fumadocs-mdx": "catalog:",
     "fumadocs-ui": "catalog:",

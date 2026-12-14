@@ -1,4 +1,4 @@
-import { StaticSearchDialog } from "@trapezium/docs-kit/search";
+import { StaticSearchDialog } from "@trapezium-sandbox/docs-kit/search";
 import { RootProvider } from "fumadocs-ui/provider/react-router";
 import type { ReactNode } from "react";
 import {

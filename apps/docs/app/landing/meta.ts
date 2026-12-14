@@ -1,4 +1,4 @@
-import { absolute, type Json, pageMeta } from "@trapezium/docs-kit";
+import { absolute, type Json, pageMeta } from "@trapezium-sandbox/docs-kit";
 import { site } from "@/lib/site";
 import { PACKAGE, REPO } from "./constants";
 import { FAQ } from "./faq";

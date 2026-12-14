@@ -1,5 +1,5 @@
 // Build-time only: MDX compiler options. Never import this from app code (it pulls in Node APIs).
-import { codeThemes } from "@trapezium/docs-kit/code-themes";
+import { codeThemes } from "@trapezium-sandbox/docs-kit/code-themes";
 import { rehypeCodeDefaultOptions, remarkMdxMermaid } from "fumadocs-core/mdx-plugins";
 import { defineConfig } from "fumadocs-mdx/config";
 

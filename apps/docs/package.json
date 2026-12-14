@@ -1,5 +1,5 @@
 {
-  "name": "@trapezium/docs",
+  "name": "@trapezium-sandbox/docs",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@fontsource-variable/hanken-grotesk": "catalog:",
-    "@trapezium/docs-kit": "workspace:*",
+    "@trapezium-sandbox/docs-kit": "workspace:*",
     "fumadocs-core": "catalog:",
     "fumadocs-mdx": "catalog:",
     "fumadocs-ui": "catalog:",
