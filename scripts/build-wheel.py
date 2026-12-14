@@ -96,7 +96,8 @@ def main() -> None:
     maturin = [sys.executable, "-m", "maturin", "build", "--release", "--locked"]
     compatibility = "manylinux_2_28" if sys.platform == "linux" else "pypi"
     # The wheel's tag comes from this: pip refuses it on a macOS we haven't tested.
-    target = {"MACOSX_DEPLOYMENT_TARGET": MACOS} if sys.platform == "darwin" else {}
+    # Other systems ignore it.
+    target = {"MACOSX_DEPLOYMENT_TARGET": MACOS}
     run(*maturin, "--compatibility", compatibility, "--out", OUT, cwd=STAGE, **target)
     wheels = built_here(OUT)
     if len(wheels) != 1:
