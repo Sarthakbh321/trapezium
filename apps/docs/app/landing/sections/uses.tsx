@@ -6,9 +6,14 @@ import { SectionHeading } from "../components/section-heading";
  */
 const TASKS = [
   {
-    name: "Analyse data",
-    body: "Load a CSV, query it with SQL, fit a model and chart the result.",
-    packages: "pandas, numpy, scikit-learn, duckdb, matplotlib",
+    name: "Work with files in a shell",
+    body: "Search, filter and transform files with the commands models already know.",
+    packages: "grep, sed, awk, jq, find, curl",
+  },
+  {
+    name: "Write and test code",
+    body: "Edit a project, run its tests or type checks, and fix what fails.",
+    packages: "pytest, black, typescript 6, zod",
   },
   {
     name: "Create documents",
@@ -21,19 +26,14 @@ const TASKS = [
     packages: "pypdf, openpyxl, pillow, jszip",
   },
   {
-    name: "Write and test code",
-    body: "Edit a project, run its tests or type checks, and fix what fails.",
-    packages: "pytest, black, typescript 6, zod",
-  },
-  {
     name: "Call APIs and read web pages",
     body: "Fetch data from the hosts you allow and pull out what matters.",
     packages: "requests, beautifulsoup4, cheerio",
   },
   {
-    name: "Run shell scripts",
-    body: "Search, filter and transform files with the commands models already know.",
-    packages: "grep, sed, awk, jq, find, curl",
+    name: "Analyse data",
+    body: "Load a CSV, query it with SQL, fit a model and chart the result.",
+    packages: "pandas, numpy, scikit-learn, duckdb, matplotlib",
   },
 ];
 

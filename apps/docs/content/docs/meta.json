@@ -6,6 +6,7 @@
     "packages",
     "network",
     "security",
+    "deploy",
     "configuration",
     "limits"
   ]

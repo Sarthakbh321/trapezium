@@ -50,18 +50,25 @@ function Conversation() {
   const [ref, seen] = useSeen<HTMLOListElement>();
   return (
     <ol className="chat" ref={ref} data-seen={seen}>
-      <li className="chat-user">Which region sold the most units?</li>
+      <li className="chat-user">Make a Word file of my open TODOs.</li>
       <li className="chat-tool">
         <b>bash</b>
         <pre>
-          awk -F, 'NR &gt; 1 {"{ sum[$1] += $2 }"}
-          {"\n"}
-          {"  "}END {"{ for (r in sum) print r, sum[r] }"}' \{"\n"}
-          {"  "}sales.csv
+          grep TODO notes.txt | cut -c7- &gt; todo.txt{"\n"}
+          pip install python-docx{"\n"}
+          python -c "{"\n"}
+          import docx{"\n"}d = docx.Document(){"\n"}
+          for t in open('todo.txt'):{"\n"}
+          {"  "}d.add_paragraph(t.strip()){"\n"}
+          d.save('todo.docx')"{"\n"}
+          ls todo.docx
         </pre>
-        <pre className="out">south 5{"\n"}north 15</pre>
+        <pre className="out">
+          Successfully installed python-docx-1.2.0 lxml-6.1.3 typing-extensions-4.15.0{"\n"}
+          todo.docx
+        </pre>
       </li>
-      <li className="chat-agent">North, with 15 units.</li>
+      <li className="chat-agent">Done: todo.docx lists your two open TODOs.</li>
     </ol>
   );
 }

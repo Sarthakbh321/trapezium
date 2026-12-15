@@ -7,10 +7,10 @@
   </picture>
 </h1>
 
-**A sandbox for AI agents that you import, not a service you run.**
+**Give your agent a sandboxed shell and filesystem, inside your own app.**
 
-Files, a shell, and Python + JavaScript/TypeScript with real packages, inside your own app.<br />
-No containers, no VMs, no accounts.
+Python, JavaScript and TypeScript, with pip and npm packages, in a library for Python and Node.<br />
+No Docker, VM or hosted service needed. It also runs in the Docker and Kubernetes you already have.
 
 [![CI](https://github.com/trapezium-sandbox/trapezium/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/trapezium-sandbox/trapezium/actions/workflows/ci.yml)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
@@ -20,7 +20,7 @@ No containers, no VMs, no accounts.
 
 **[Website](https://trapezium-sandbox.github.io)** · **[Documentation](https://trapezium-sandbox.github.io/docs)**
 
-[Get started](#get-started) · [What works](#what-works) · [Platforms](#platforms) · [Security](#security) · [Configuration](#configuration)
+[Get started](#get-started) · [What works](#what-works) · [Platforms](#platforms) · [Deploy](https://trapezium-sandbox.github.io/docs/deploy) · [Security](#security) · [Configuration](#configuration)
 
 </div>
 
@@ -32,20 +32,35 @@ No containers, no VMs, no accounts.
 from trapezium import Sandbox
 
 with Sandbox() as sb:
-    sb.fs.write("sales.csv", "region,units\nnorth,12\nsouth,5\nnorth,3\n")
-    sb.install(pypi=["pandas"])
+    sb.fs.write("notes.txt", "buy milk\nTODO: call Sam\nTODO: book flights\n")
 
-    result = sb.run_python("""
-import pandas as pd
-print(pd.read_csv("sales.csv").groupby("region").units.sum())
+    # What an agent might run: shell commands, a package install and a script.
+    result = sb.shell("""
+grep TODO notes.txt > todo.txt
+pip install python-docx
+python -c "
+import docx
+doc = docx.Document()
+for line in open('todo.txt'):
+    doc.add_paragraph(line.strip(), style='List Bullet')
+doc.save('todo.docx')
+"
 """)
-    print(result.stdout)
+    report = sb.fs.read("todo.docx")  # a Word file, ready for your user
 ```
 
-- **Real packages.** numpy, pandas, matplotlib and pure-Python packages from PyPI, plus npm packages.
-- **One filesystem.** The shell, Python and JavaScript all see the same files, kept in memory.
+- **A shell and files.** bash with `grep`, `sed`, `awk`, `jq` and about 150 other commands, plus Python
+  and JavaScript. They all see the same files, kept in memory.
+- **Real packages.** The agent can `pip install` and `npm install` what it needs: pure-Python packages,
+  compiled ones that Pyodide builds such as numpy, and JavaScript packages from npm.
 - **Closed by default.** Guest code gets no host files, no network and none of your environment variables.
+- **Runs where your app runs.** No privileged mode or extra capabilities, so it works in ordinary
+  Docker and Kubernetes. See [Deploy](https://trapezium-sandbox.github.io/docs/deploy).
 - **Bounded.** Time, memory, output and storage all have limits.
+
+**Why a shell?** In a [2026 study](https://arxiv.org/abs/2609.11999) by Microsoft and Carnegie Mellon,
+agents with only bash beat agents with specialized tools on two workplace benchmarks, using fewer
+tokens. The authors recommend it where the code can be isolated. Trapezium is that isolation.
 
 ## Get started
 
@@ -118,12 +133,12 @@ Of the other 81, **70 are marked supported**:
 
 | Use case            | Supported | Examples                                                         |
 | ------------------- | --------- | ---------------------------------------------------------------- |
-| Data analysis       | 13 of 15  | pandas, scikit-learn, matplotlib charts, SQL                     |
+| Shell               | 5 of 5    | Pipelines with `grep`, `sed`, `awk`, `jq` and `find`             |
+| Coding agent        | 9 of 16   | Edit, test and fix loops with pytest, TypeScript 6               |
 | Document generation | 22 of 22  | PDF, Excel, Word, PowerPoint, HTML reports                       |
 | File processing     | 10 of 11  | Reading PDFs and spreadsheets, images, zip, JSON and YAML        |
-| Shell               | 5 of 5    | Pipelines with `grep`, `sed`, `awk`, `jq` and `find`             |
 | Web and APIs        | 7 of 7    | `fetch`, `requests` and `curl` to hosts you allow, HTML scraping |
-| Coding agent        | 9 of 16   | Edit, test and fix loops with pytest, TypeScript 6               |
+| Data analysis       | 13 of 15  | pandas, scikit-learn, matplotlib charts, SQL                     |
 | Multi-step sessions | 4 of 5    | Files and packages that persist across calls                     |
 
 <details>
@@ -159,6 +174,10 @@ If you need a full Linux machine, use a container or a hosted sandbox instead.
 | **macOS** (Apple silicon)        | Full lockdown. Needs macOS 26 or later. Intel Macs aren't supported                                    | Untrusted code |
 | **Windows**                      | Not supported yet                                                                                      | –              |
 | **Alpine Linux** (musl)          | Not tested yet                                                                                         | –              |
+
+Docker and Kubernetes need no special settings: no privileged mode, no extra capabilities and no seccomp
+changes. It also works as a non-root user with a read-only root filesystem. See
+[Deploy](https://trapezium-sandbox.github.io/docs/deploy) for a Dockerfile and a Kubernetes manifest.
 
 On macOS, an app that already runs in a sandbox (a Mac App Store app, or a command started by a tool that
 sandboxes commands) can't create a locked-down `Sandbox()`: macOS allows only one. You get an
@@ -281,9 +300,11 @@ The allowlist still applies: the handler gets only the requests it permits.
 
 ## Project
 
-- **What's next:** published packages, then an MCP server and adapters for agent frameworks, then the
-  Windows lockdown. See the [roadmap](apps/docs-dev/content/docs/roadmap.mdx).
+- **What's next:** an MCP server, then adapters for agent frameworks such as LangChain and the Vercel
+  AI SDK, then the Windows lockdown. See the [roadmap](apps/docs-dev/content/docs/roadmap.mdx).
 - **Documentation:** [trapezium-sandbox.github.io/docs](https://trapezium-sandbox.github.io/docs)
+- **Questions and ideas:** [GitHub Discussions](https://github.com/trapezium-sandbox/trapezium/discussions).
+  Bugs go in [issues](https://github.com/trapezium-sandbox/trapezium/issues).
 - **Contributing, or building from source:** see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Created and maintained by [Sarthak Bharadwaj](https://github.com/Sarthakbh321). Licensed under [Apache 2.0](LICENSE).

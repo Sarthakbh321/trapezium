@@ -1,8 +1,8 @@
 # Trapezium
 
-A sandbox for AI agents that you import, not a service you run. It gives AI-generated code its own
-files, a shell, and Python and JavaScript/TypeScript with real packages, inside your own app. No
-containers, no VMs, no accounts.
+Give your agent a sandboxed shell and filesystem, inside your own app: Python, JavaScript and
+TypeScript, with pip and npm packages. No Docker, VM or hosted service needed, and it runs in the Docker
+and Kubernetes you already have.
 
 ```sh
 npm install trapezium-sandbox
@@ -25,17 +25,17 @@ and in Node 24 or later, `await using sb = await Sandbox.create()` closes the sa
 
 ## Use packages
 
-`install` adds packages to the sandbox, not to your own `node_modules`. Python packages must be pure
-Python or built for [Pyodide](https://pyodide.org), as numpy, pandas and matplotlib are.
+Code in the sandbox can run `npm install` and `pip install` itself. From your app, `install` does the
+same. Packages go into the sandbox, not your own `node_modules`. Python packages must be pure Python or
+built for [Pyodide](https://pyodide.org), as numpy, pandas and matplotlib are.
 
 ```js
-await sb.install({ pypi: ["pandas"] });
-await sb.fs.write("sales.csv", "region,units\nnorth,12\nsouth,5\nnorth,3\n");
-const result = await sb.runPython(`
-import pandas as pd
-print(pd.read_csv("sales.csv").groupby("region").units.sum())
+await sb.install({ npm: ["date-fns"] });
+const result = await sb.runJs(`
+import { differenceInDays } from "date-fns";
+console.log(differenceInDays(new Date("2026-12-20"), new Date("2026-12-15")));
 `);
-console.log(result.stdout);
+console.log(result.stdout); // 5
 ```
 
 ## Give it to an agent
@@ -80,6 +80,7 @@ npm installs the files for your system as an optional dependency, so don't use `
 ## Links
 
 - [Documentation](https://trapezium-sandbox.github.io/docs)
+- [Deploy with Docker and Kubernetes](https://trapezium-sandbox.github.io/docs/deploy)
 - [Source code](https://github.com/trapezium-sandbox/trapezium)
 - [Report a vulnerability](https://github.com/trapezium-sandbox/trapezium/blob/main/SECURITY.md)
 

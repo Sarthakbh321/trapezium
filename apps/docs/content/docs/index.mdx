@@ -1,11 +1,11 @@
 ---
 title: Get started
-description: Install Trapezium and run AI-generated code in a sandbox from Python or Node, with no VM, container or hosted service.
+description: Give your AI agent a sandboxed shell and filesystem from Python or Node, with pip and npm packages. No Docker, VM or hosted service needed.
 ---
 
-Trapezium is an open-source sandbox library for Python and Node. It runs code an AI agent writes in a
-locked-down process on your own machine. The agent gets its own files, a shell, Python and
-JavaScript.
+Trapezium is an open-source sandbox library for Python and Node. It gives an AI agent a sandboxed shell
+and filesystem inside your own app, with Python, JavaScript, and pip and npm packages. The agent's code
+runs in a locked-down process, with no Docker, VM or hosted service needed.
 
 ## Install
 
@@ -29,9 +29,9 @@ Intel Macs and Alpine Linux aren't supported. On macOS, an app that already runs
 from trapezium import Sandbox
 
 with Sandbox() as sb:
-    sb.fs.write("sales.csv", "region,units\nnorth,12\nsouth,5\nnorth,3\n")
-    result = sb.run_python("print(open('sales.csv').read())")
-    print(result.stdout)
+    sb.fs.write("notes.txt", "buy milk\nTODO: call Sam\nTODO: book flights\n")
+    print(sb.shell("grep -c TODO notes.txt").stdout)  # 2
+    print(sb.run_python("print(len(open('notes.txt').readlines()))").stdout)  # 3
 ```
   </Tab>
   <Tab value="TypeScript">
@@ -39,15 +39,16 @@ with Sandbox() as sb:
 import { Sandbox } from "trapezium-sandbox";
 
 const sb = await Sandbox.create();
-await sb.fs.write("sales.csv", "region,units\nnorth,12\nsouth,5\nnorth,3\n");
-const result = await sb.runPython("print(open('sales.csv').read())");
-console.log(result.stdout);
+await sb.fs.write("notes.txt", "buy milk\nTODO: call Sam\nTODO: book flights\n");
+console.log((await sb.shell("grep -c TODO notes.txt")).stdout); // 2
+console.log((await sb.runPython("print(len(open('notes.txt').readlines()))")).stdout); // 3
 await sb.close();
 ```
   </Tab>
 </Tabs>
 
-Use `run_js` and `run_ts` (`runJs` and `runTs`) for JavaScript and TypeScript.
+Use `run_js` and `run_ts` (`runJs` and `runTs`) for JavaScript and TypeScript. In the shell, `pip install`,
+`npm install`, `python` and `node` work too.
 
 ## Give it to an agent
 
@@ -96,3 +97,4 @@ Problems with the sandbox itself raise `SandboxError`, which has a stable `code`
 - [Packages](/docs/packages): install from PyPI and npm
 - [Network access](/docs/network): allow the hosts your agent needs
 - [Security](/docs/security): what the sandbox protects, and how
+- [Deploy](/docs/deploy): run it in Docker and Kubernetes
