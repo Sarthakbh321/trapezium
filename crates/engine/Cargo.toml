@@ -23,7 +23,7 @@ swc_ecma_visit = "31.0.0"
 swc_ts_fast_strip = "61.0.0"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt", "time"] }
-trapezium-ipc = { version = "0.1.0-alpha.1", path = "../ipc" }
+trapezium-ipc = { version = "0.1.0-alpha.2", path = "../ipc" }
 
 [lints]
 workspace = true

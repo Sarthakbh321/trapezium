@@ -5,6 +5,20 @@ What changed for people who use Trapezium. The Python and npm packages share one
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org). Before 1.0, any release can change the API.
 
+## [0.1.0-alpha.2] - 2026-12-15
+
+A fix for Linux x64, and clearer errors when the sandbox's process stops.
+
+### Fixed
+
+- **Linux x64:** the sandbox's process was sometimes stopped by its own lockdown, about once in 300 runs,
+  when the code waited or slept. The call it used is now allowed. (#13)
+
+### Changed
+
+- When the sandbox's process stops, the error says how, for example "the worker was killed by SIGSYS
+  (signal 31): a system call the lockdown doesn't allow". Before, it only said the connection had closed. (#13)
+
 ## [0.1.0-alpha.1] - 2026-12-14
 
 The first release: a sandbox for AI agents that you import into your Python or Node app. It's an alpha, so
