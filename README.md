@@ -129,12 +129,12 @@ configuration in more detail.
 ## What works
 
 We track support with [92 realistic agent tasks](tests/workloads). 11 of them can't work by design.
-Of the other 81, **70 are marked supported**:
+Of the other 81, **71 are marked supported**:
 
 | Use case            | Supported | Examples                                                         |
 | ------------------- | --------- | ---------------------------------------------------------------- |
 | Shell               | 5 of 5    | Pipelines with `grep`, `sed`, `awk`, `jq` and `find`             |
-| Coding agent        | 9 of 16   | Edit, test and fix loops with pytest, TypeScript 6               |
+| Coding agent        | 10 of 16  | Edit, test and fix loops with pytest, TypeScript 6               |
 | Document generation | 22 of 22  | PDF, Excel, Word, PowerPoint, HTML reports                       |
 | File processing     | 10 of 11  | Reading PDFs and spreadsheets, images, zip, JSON and YAML        |
 | Web and APIs        | 7 of 7    | `fetch`, `requests` and `curl` to hosts you allow, HTML scraping |
