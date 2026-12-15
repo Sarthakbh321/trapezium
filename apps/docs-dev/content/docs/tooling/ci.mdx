@@ -36,7 +36,8 @@ clean containers without a network (glibc 2.28 with Python 3.10 and Node 20, and
 and Node 26), on macOS in an empty environment. The npm packages are installed from a small local registry that also
 lists the other platforms, with npm and, outside the containers, pnpm. It runs only by hand (Actions → **Packages** → Run workflow), and from `release.yml`
 ([Releases](/docs/tooling/releases)). Pull requests and commits never start it, so run it after a change that could break a package
-and before a release. The packages are kept for a week as artifacts (ADRs
+and before a release. When a test fails, it prints the kernel's seccomp kills (Linux) or the calls Seatbelt denied
+(macOS), as the lockdown and workloads jobs do. The packages are kept for a week as artifacts (ADRs
 [0033](/docs/decisions/0033-packages-carry-everything) and [0034](/docs/decisions/0034-npm-platform-packages)).
 
 `website.yml` publishes the landing page and user docs ([Docs sites](/docs/tooling/docs-sites#deployment)).

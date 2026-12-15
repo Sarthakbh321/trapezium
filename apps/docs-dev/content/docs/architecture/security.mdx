@@ -130,6 +130,11 @@ same way.
 No guest code runs before step 5. A worker that fails to fully apply lockdown exits, and the core
 refuses to use it unless config says otherwise.
 
+**When a worker dies:** the `worker_failed` error says how it ended, from its exit status. `SIGSYS`
+means a system call that the filter doesn't allow (on Linux, the kernel log has the call: `dmesg | grep
+type=1326`). `SIGSEGV` or `SIGBUS` means a memory fault, and `SIGKILL` means it was stopped from outside,
+for example by the system when memory ran out.
+
 ## Fail-closed rules
 
 1. If the configured minimum isolation can't be met, `Sandbox()` raises a clear error. It never silently downgrades.

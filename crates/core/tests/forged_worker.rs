@@ -65,6 +65,7 @@ fn host() {
         "unknown-message",
         "wrong-protocol",
         "early-exit",
+        "crash",
         "read-host-files",
         "write-outside",
         "wrong-id",
@@ -109,6 +110,19 @@ fn host() {
                 let _ = std::fs::remove_file(path);
             }
         }
+        // A worker that dies says how, so a crash in the field can be told from a protocol error.
+        let expected = match scenario {
+            "early-exit" => Some("exited with code 0"),
+            "crash" => Some("killed by SIGABRT"),
+            _ => None,
+        };
+        if let Some(expected) = expected
+            && !outcome.as_ref().is_err_and(|e| e.contains(expected))
+        {
+            problems.push(format!(
+                "expected an error saying {expected:?}, got {outcome:?}"
+            ));
+        }
         let shown = match &outcome {
             Ok(_) => "ran".to_owned(),
             Err(e) => e.clone(),
@@ -138,10 +152,11 @@ fn run_scenario(worker: &Path) -> Result<String, String> {
         worker: PathBuf::from(worker),
         pyodide: None,
     };
-    let mut sb = Sandbox::new(config, runtime).map_err(|e| format!("{:?}", e.code))?;
+    let error = |e: trapezium_core::sandbox::SandboxError| format!("{:?}: {}", e.code, e.message);
+    let mut sb = Sandbox::new(config, runtime).map_err(error)?;
     let out = sb
         .run(Language::Javascript, "console.log(1)")
-        .map_err(|e| format!("{:?}", e.code))?;
+        .map_err(error)?;
     // The sandbox still works for the host's own calls afterwards, or fails cleanly.
     let _ = sb.fs_write("after.txt", b"after".to_vec());
     Ok(out.stdout)
@@ -227,6 +242,8 @@ fn serve(scenario: &str, dir: &Path, rx: &mut impl Read, tx: &mut io::StdoutLock
         };
         let host_file = dir.join("canary.txt").display().to_string();
         let report = match scenario {
+            // Die mid-run, as a worker does on a memory fault or a blocked system call.
+            "crash" => std::process::abort(),
             "read-host-files" => calls(
                 rx,
                 tx,
