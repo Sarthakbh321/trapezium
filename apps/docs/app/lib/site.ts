@@ -10,7 +10,7 @@ export const site = defineDocsSite({
     path: "/og.png",
     width: 1200,
     height: 630,
-    alt: "Run your agent's code without extra infrastructure. Robots at work inside a trapezium-shaped building.",
+    alt: "Give your agent a sandboxed shell and filesystem. Robots at work inside a trapezium-shaped building.",
   },
   contentPath: "apps/docs/content/docs",
 });

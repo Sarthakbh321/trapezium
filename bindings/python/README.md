@@ -1,8 +1,8 @@
 # Trapezium
 
-A sandbox for AI agents that you import, not a service you run. It gives AI-generated code its own
-files, a shell, and Python and JavaScript/TypeScript with real packages, inside your own app. No
-containers, no VMs, no accounts.
+Give your agent a sandboxed shell and filesystem, inside your own app: Python, JavaScript and
+TypeScript, with pip and npm packages. No Docker, VM or hosted service needed, and it runs in the Docker
+and Kubernetes you already have.
 
 ```sh
 pip install trapezium-sandbox
@@ -24,18 +24,22 @@ JavaScript runtimes, so there is nothing else to install.
 
 ## Use packages
 
-`install` adds packages to the sandbox, not to your own environment. Python packages must be pure
-Python or built for [Pyodide](https://pyodide.org), as numpy, pandas and matplotlib are.
+Code in the sandbox can run `pip install` and `npm install` itself. From your app, `install` does the
+same. Packages go into the sandbox, not your own environment. Python packages must be pure Python or
+built for [Pyodide](https://pyodide.org), as numpy, pandas and matplotlib are.
 
 ```python
 with Sandbox() as sb:
-    sb.install(pypi=["pandas"])
-    sb.fs.write("sales.csv", "region,units\nnorth,12\nsouth,5\nnorth,3\n")
-    result = sb.run_python("""
-import pandas as pd
-print(pd.read_csv("sales.csv").groupby("region").units.sum())
+    sb.install(pypi=["python-docx"])
+    sb.fs.write("todo.txt", "call Sam\nbook flights\n")
+    sb.run_python("""
+import docx
+doc = docx.Document()
+for line in open("todo.txt"):
+    doc.add_paragraph(line.strip(), style="List Bullet")
+doc.save("todo.docx")
 """)
-    print(result.stdout)
+    report = sb.fs.read("todo.docx")
 ```
 
 ## Give it to an agent
@@ -78,6 +82,7 @@ Older macOS versions, Windows, Intel Macs and Alpine Linux aren't supported yet.
 ## Links
 
 - [Documentation](https://trapezium-sandbox.github.io/docs)
+- [Deploy with Docker and Kubernetes](https://trapezium-sandbox.github.io/docs/deploy)
 - [Source code](https://github.com/trapezium-sandbox/trapezium)
 - [Report a vulnerability](https://github.com/trapezium-sandbox/trapezium/blob/main/SECURITY.md)
 

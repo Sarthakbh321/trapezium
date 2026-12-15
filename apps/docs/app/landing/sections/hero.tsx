@@ -8,10 +8,13 @@ export function Hero() {
       <Tiles />
       <div className="hero-copy wrap">
         <h1>
-          Run your agent’s code <br />
-          without extra infrastructure.
+          Give your agent a sandboxed <br />
+          shell and filesystem.
         </h1>
-        <p>A sandbox library for Python and Node. No VMs, containers or hosted services.</p>
+        <p>
+          A library for Python and Node, with pip and npm packages. No Docker, VM or hosted service
+          needed.
+        </p>
         <Actions />
       </div>
       <div className="hero-art">

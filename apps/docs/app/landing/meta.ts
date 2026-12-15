@@ -4,7 +4,7 @@ import { CREATOR, PACKAGE, REPO } from "./constants";
 import { FAQ } from "./faq";
 
 const DESCRIPTION =
-  "Open-source sandbox library that runs AI-generated code inside your Python or Node app. No VMs, containers or hosted services.";
+  "Open-source library that gives AI agents a sandboxed shell and filesystem inside your Python or Node app, with pip and npm packages. No Docker, VM or hosted service needed.";
 
 const home = absolute(site, "/");
 
@@ -55,7 +55,7 @@ const graph: Json[] = [
 
 export const landingMeta = () =>
   pageMeta(site, {
-    title: "Trapezium: a code sandbox for AI agents in Python and Node",
+    title: "Trapezium: a sandboxed shell and filesystem for AI agents in Python and Node",
     description: DESCRIPTION,
     path: "/",
     graph,

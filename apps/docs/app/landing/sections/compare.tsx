@@ -25,6 +25,11 @@ const ROWS = [
     ours: "Free and open source",
   },
   {
+    name: "Inside your own container",
+    others: ["Yes", "Needs extra privileges", "Yes, over the network"],
+    ours: "Yes, with no special settings",
+  },
+  {
     name: "Isolation",
     others: ["None", "Container", "VM or container"],
     ours: "Locked-down process",
