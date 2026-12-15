@@ -4713,7 +4713,7 @@ dependencies = [
 
 [[package]]
 name = "trapezium-core"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "libproc",
  "oxc_resolver",
@@ -4732,7 +4732,7 @@ dependencies = [
 
 [[package]]
 name = "trapezium-engine"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "deno_core",
  "deno_error",
@@ -4757,7 +4757,7 @@ dependencies = [
 
 [[package]]
 name = "trapezium-ipc"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -4766,7 +4766,7 @@ dependencies = [
 
 [[package]]
 name = "trapezium-lockdown-linux"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "landlock",
  "libc",
@@ -4778,7 +4778,7 @@ dependencies = [
 
 [[package]]
 name = "trapezium-lockdown-macos"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "libc",
  "rustix 1.1.6",
@@ -4788,7 +4788,7 @@ dependencies = [
 
 [[package]]
 name = "trapezium-node"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "napi",
  "napi-build",
@@ -4798,7 +4798,7 @@ dependencies = [
 
 [[package]]
 name = "trapezium-pkg"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -4818,7 +4818,7 @@ dependencies = [
 
 [[package]]
 name = "trapezium-python"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "pyo3",
  "trapezium-core",
@@ -4826,7 +4826,7 @@ dependencies = [
 
 [[package]]
 name = "trapezium-shell"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "bashkit",
  "flate2",
@@ -4841,7 +4841,7 @@ dependencies = [
 
 [[package]]
 name = "trapezium-testkit"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -4857,14 +4857,14 @@ dependencies = [
 
 [[package]]
 name = "trapezium-vfs"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "trapezium-worker"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -5617,7 +5617,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "anyhow",
  "comfy-table",
