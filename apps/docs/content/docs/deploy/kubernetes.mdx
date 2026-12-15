@@ -1,0 +1,50 @@
+---
+title: Kubernetes
+description: A Kubernetes Deployment for an app that uses Trapezium, meeting the restricted Pod Security Standard with no extra privileges.
+---
+
+This Deployment meets the `restricted`
+[Pod Security Standard](https://kubernetes.io/docs/concepts/security/pod-security-standards/), the
+strictest one:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agent
+  template:
+    metadata:
+      labels:
+        app: agent
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent
+          image: registry.example.com/agent:1.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              memory: 1Gi
+            limits:
+              memory: 3Gi
+```
+
+The sandbox writes nothing to disk, so it needs no volume.
+
+Size the memory limit for your sandboxes, as described in [Memory](/docs/deploy#memory). If a
+NetworkPolicy limits outgoing traffic, allow the [package registries](/docs/deploy#network).

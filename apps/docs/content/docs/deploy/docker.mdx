@@ -1,0 +1,43 @@
+---
+title: Docker
+description: A Dockerfile for a Python or Node app that uses Trapezium, and the locked-down docker run settings it works with.
+---
+
+Install the package in your image as usual:
+
+<Tabs groupId="language" persist items={["Python", "TypeScript"]}>
+  <Tab value="Python">
+```dockerfile
+FROM python:3.14-slim
+WORKDIR /app
+COPY requirements.txt .
+# requirements.txt lists trapezium-sandbox
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+USER 1000
+CMD ["python", "app.py"]
+```
+  </Tab>
+  <Tab value="TypeScript">
+```dockerfile
+FROM node:24-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY . .
+USER node
+CMD ["node", "app.js"]
+```
+A `package-lock.json` made on a Mac also works on Linux: it lists the package for every platform. The
+package for your system is an optional dependency, so don't use `--omit=optional`.
+  </Tab>
+</Tabs>
+
+No `docker run` flags are needed. These locked-down settings work too:
+
+```sh
+docker run --read-only --user 1000:1000 --cap-drop ALL \
+  --security-opt no-new-privileges --memory 3g my-agent
+```
+
+Size `--memory` for your sandboxes, as described in [Memory](/docs/deploy#memory).
