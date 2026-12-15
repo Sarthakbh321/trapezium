@@ -75,6 +75,11 @@ pub const ALLOWED: &[i64] = &[
     SYS_clock_gettime,
     SYS_clock_getres,
     SYS_clock_nanosleep,
+    // How glibc before 2.31 sleeps on x86_64 (Red Hat 8, manylinux_2_28): `nanosleep` is
+    // `clock_nanosleep` on the monotonic clock, so it gives nothing more. Without it, the worker was
+    // killed whenever one of its threads slept (issue #12). arm64 has only `clock_nanosleep`.
+    #[cfg(target_arch = "x86_64")]
+    SYS_nanosleep,
     SYS_getrandom,
     // Signals delivered to us (V8 uses SIGSEGV handlers for WebAssembly bounds checks).
     SYS_rt_sigreturn,

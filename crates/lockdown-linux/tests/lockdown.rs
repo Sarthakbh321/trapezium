@@ -42,6 +42,30 @@ fn child(case: &str) -> ! {
                 64 * 1024 * 1024
             );
         }
+        "sleep" => {
+            // Both ways libc sleeps: glibc before 2.31 calls `nanosleep` on x86_64 (issue #12),
+            // newer ones `clock_nanosleep`.
+            let ts = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 1_000_000,
+            };
+            let none = std::ptr::null_mut::<libc::timespec>();
+            // SAFETY: `ts` is a live local and the remainder pointer may be null.
+            unsafe {
+                #[cfg(target_arch = "x86_64")]
+                assert_eq!(libc::syscall(libc::SYS_nanosleep, &raw const ts, none), 0);
+                assert_eq!(
+                    libc::syscall(
+                        libc::SYS_clock_nanosleep,
+                        libc::CLOCK_MONOTONIC,
+                        0,
+                        &raw const ts,
+                        none
+                    ),
+                    0
+                );
+            }
+        }
         "memory_bomb" => {
             // Past the data-segment limit, allocation fails; the process survives to see it.
             let limit = usize::try_from(trapezium_lockdown_linux::data_limit(MEMORY_MB)).unwrap();
@@ -245,6 +269,7 @@ fn reports_full_lockdown() {
 fn allowed_work_still_runs() {
     assert!(run("existing_thread").0.success());
     assert!(run("memory").0.success());
+    assert!(run("sleep").0.success());
 }
 
 #[test]

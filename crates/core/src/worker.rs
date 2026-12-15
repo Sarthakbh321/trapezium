@@ -27,6 +27,9 @@ use crate::sandbox::PYTHON_START_LIMIT;
 
 /// How long a worker gets to exit after `Shutdown` before it's killed.
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(100);
+/// How long to wait for a worker's exit status after its channel fails: a worker that dies closes
+/// the channel a moment before the kernel reports how it ended.
+const EXIT_WAIT: Duration = Duration::from_millis(500);
 
 /// How to start a worker.
 #[derive(Clone, Debug)]
@@ -67,6 +70,9 @@ pub enum WorkerError {
     /// The channel failed or the worker broke the protocol.
     #[error("worker channel: {0}")]
     Ipc(#[from] IpcError),
+    /// The channel failed because the worker ended: how it ended (an exit code or a signal).
+    #[error("{how}; worker channel: {source}")]
+    Ended { how: String, source: IpcError },
     /// The worker reported a fatal error and exited.
     #[error("worker failed: {0}")]
     Fatal(String),
@@ -249,7 +255,7 @@ impl Worker {
             memory_mb: options.memory_mb,
             network: options.network,
         };
-        write_frame(
+        let hello = write_frame(
             &mut worker.tx,
             &HostMsg::Hello {
                 protocol: PROTOCOL_VERSION,
@@ -257,8 +263,12 @@ impl Worker {
                 output_bytes: options.output_bytes,
             },
             &[],
-        )?;
-        match worker.recv()?.msg {
+        );
+        if let Err(e) = hello {
+            return Err(worker.explain(e.into()));
+        }
+        let ready = worker.recv().map_err(|e| worker.explain(e))?;
+        match ready.msg {
             WorkerMsg::Ready { protocol, lockdown } if protocol == PROTOCOL_VERSION => {
                 worker.lockdown = lockdown
             }
@@ -456,7 +466,9 @@ impl Worker {
         let memory = (self.memory_mb > 0).then(|| self.memory_mb.saturating_mul(1 << 20));
         let watchdog = (self.timeout.is_some() || memory.is_some())
             .then(|| Watchdog::start(Arc::clone(&self.child), self.timeout, memory));
-        let result = self.serve(id, msg, body, services, watchdog.as_ref());
+        let result = self
+            .serve(id, msg, body, services, watchdog.as_ref())
+            .map_err(|e| self.explain(e));
         match watchdog.map(Watchdog::stop) {
             Some(Some(Stopped::Timeout(limit))) => Err(WorkerError::Timeout(limit)),
             Some(Some(Stopped::Memory)) => Err(WorkerError::MemoryLimit(self.memory_mb)),
@@ -646,6 +658,31 @@ impl Worker {
         }
     }
 
+    /// If the channel closed or broke because the worker ended, say how it ended
+    /// ([`WorkerError::Ended`]). Other errors, such as a worker breaking the protocol, and a worker
+    /// that's still running, are unchanged.
+    fn explain(&self, error: WorkerError) -> WorkerError {
+        let WorkerError::Ipc(source @ (IpcError::Closed | IpcError::Io(_))) = error else {
+            return error;
+        };
+        let mut child = self.child.lock().unwrap_or_else(PoisonError::into_inner);
+        let deadline = Instant::now() + EXIT_WAIT;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    return WorkerError::Ended {
+                        how: describe_exit(status),
+                        source,
+                    };
+                }
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                _ => return WorkerError::Ipc(source),
+            }
+        }
+    }
+
     fn recv(&mut self) -> Result<Frame<WorkerMsg>, WorkerError> {
         match read_frame(&mut self.rx)? {
             Frame {
@@ -659,6 +696,51 @@ impl Worker {
             frame => Ok(frame),
         }
     }
+}
+
+/// How a worker ended, for [`WorkerError::Ended`]: its exit code, or the signal that killed it and
+/// what that signal usually means here.
+fn describe_exit(status: std::process::ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return match signal_meaning(signal) {
+                Some((name, meaning)) => {
+                    format!("the worker was killed by {name} (signal {signal}): {meaning}")
+                }
+                None => format!("the worker was killed by signal {signal}"),
+            };
+        }
+    }
+    match status.code() {
+        Some(code) => format!("the worker exited with code {code}"),
+        None => format!("the worker ended ({status})"),
+    }
+}
+
+/// The signals a worker is likely to die of, with what each means for a worker.
+#[cfg(unix)]
+fn signal_meaning(signal: i32) -> Option<(&'static str, &'static str)> {
+    #[cfg(target_os = "macos")]
+    const SIGBUS: i32 = 10;
+    #[cfg(not(target_os = "macos"))]
+    const SIGBUS: i32 = 7;
+    #[cfg(target_os = "macos")]
+    const SIGSYS: i32 = 12;
+    #[cfg(not(target_os = "macos"))]
+    const SIGSYS: i32 = 31;
+    Some(match signal {
+        SIGSYS => ("SIGSYS", "a system call the lockdown doesn't allow"),
+        11 => ("SIGSEGV", "a memory fault in the worker"),
+        SIGBUS => ("SIGBUS", "a memory fault in the worker"),
+        6 => ("SIGABRT", "the worker aborted"),
+        9 => (
+            "SIGKILL",
+            "stopped from outside, for example by the system when memory runs out",
+        ),
+        _ => return None,
+    })
 }
 
 /// A wall-clock time in ms since the Unix epoch (0 before it), for VFS modification times.
