@@ -25,5 +25,4 @@ steps:
   - sh: sed -i '/const unused/d' src/app.js && npx eslint src && echo "lint clean"
     stdout:
       contains: ["lint clean"]
-expect:
-  gap: [node-builtins]
+expect: supported
