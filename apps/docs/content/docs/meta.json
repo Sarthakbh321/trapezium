@@ -8,6 +8,7 @@
     "security",
     "deploy",
     "configuration",
-    "limits"
+    "limits",
+    "performance"
   ]
 }

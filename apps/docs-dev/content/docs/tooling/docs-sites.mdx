@@ -12,7 +12,7 @@ description: Two statically prerendered Fumadocs sites (user and developer) shar
 
 Both are **Fumadocs on React Router 8 + Vite**, fully prerendered to static files (`ssr: false` and
 `prerender` over every `.mdx`), deployable to any static host. Shared theme, MDX components
-(Mermaid, Callout, Cards, Steps, Tabs, Files), static search and the SEO and `llms.txt` helpers live in
+(Mermaid, BarChart, Callout, Cards, Steps, Tabs, Files), static search and the SEO and `llms.txt` helpers live in
 `packages/docs-kit`. MDX is compiled with `remarkMdxMermaid` (see `source.config.ts`), so
 ` ```mermaid ` fences become diagrams.
 
@@ -75,6 +75,7 @@ code. The colours are in three places, because each is read by something differe
 | `theme.css` | The pages, light and dark (`--color-fd-*`). The landing page has its own copy in `apps/docs/app/landing/styles/theme.css` |
 | `code-themes.ts` | Syntax highlighting, applied at build time |
 | `mermaid.tsx` | Diagrams. Mermaid mixes shades itself, so it needs plain colours |
+| `bar-chart.tsx` | Bars of `<BarChart>`: `#6231d8` light, `#9f7cf6` dark (the theme's dark purple is too light for a filled mark). Checked with the dataviz palette validator |
 
 ## Search engines and AI assistants
 

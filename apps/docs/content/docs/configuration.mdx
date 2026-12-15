@@ -34,6 +34,7 @@ const sb = await Sandbox.create({
 | `network.mode` | `"off"` | `"allowlist"` allows the hosts in `network.allow`. `"on"` allows any public host |
 | `network.allow` | `[]` | Hosts as `host:port` |
 | `packages.install` | `true` | Whether packages can be installed |
+| `runtimes.python.load` | `"lazy"` | `"eager"` starts Python when the sandbox is created, instead of on its first Python run. See [Performance](/docs/performance) |
 | `runtimes.python.preload` | `[]` | Python packages to install when the sandbox is created, such as `["numpy"]`. They install even when `packages.install` is `false` |
 | `packages.registries` | npm, PyPI, Pyodide | Where packages come from |
 | `env` | `{}` | Extra environment variables for the code |

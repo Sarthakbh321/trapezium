@@ -1,0 +1,162 @@
+---
+title: Performance
+description: How long Trapezium takes to start a sandbox, run code, start Python and import packages, and how much memory a sandbox uses.
+---
+
+Most things in a sandbox take well under a millisecond once it's running. The slow step is
+starting Python, which takes about 1.5 seconds the first time a sandbox runs Python code. This page
+shows the numbers and how to keep that wait away from your users.
+
+The numbers are medians measured on an Apple M1 (8 cores, 8 GB) running macOS,
+from Python. Packages came from a local server, so download time isn't included. Expect
+different numbers on other machines, but similar proportions.
+
+## Starting a sandbox
+
+<BarChart
+  title="Starting and stopping"
+  description="Log scale: each gridline is ten times the one before. All timing charts on this page use the same scale."
+  unit="ms"
+  rows={[
+    { label: "import trapezium", value: 36 },
+    { label: "Sandbox()", value: 49, note: "starts the locked-down process" },
+    { label: "close()", value: 2.6 },
+    { label: "Python's first run in a sandbox", value: 1541, note: "starts Python" },
+  ]}
+/>
+
+Creating a sandbox starts a new process and locks it down, which takes about 50 ms. Python starts
+the first time you run Python code in that sandbox, either with `run_python` or with `python` in the
+shell. Python then stays running until you close the sandbox.
+
+## Running code
+
+<BarChart
+  title="Running code in a sandbox that has started"
+  description="Log scale: each gridline is ten times the one before."
+  unit="ms"
+  rows={[
+    { label: "run_js / run_ts", value: 0.1 },
+    { label: "A shell command", value: 0.1, note: "echo hi | wc -c" },
+    { label: "python3 -c in the shell", value: 3.1, note: "Python already running" },
+    { label: "run_python", value: 10.8, note: "Python already running" },
+    { label: "node -e in the shell", value: 32, note: "each node command gets a fresh JavaScript engine" },
+    { label: "Child process from JavaScript", value: 48, note: "execSync('echo x')" },
+    { label: "Child process from Python", value: 66, note: "subprocess.run(['echo', 'x'])" },
+    { label: "Child process that runs python", value: 1424, note: "the child starts its own Python" },
+  ]}
+/>
+
+Each run shown here takes this long on top of the work the code does itself.
+
+A child process (from `child_process`, `subprocess` or `os.system`) runs in a new locked-down
+process. That process doesn't share Python with its parent, so a child that runs `python` starts
+Python again. Scripts that call `python` many times in a row are slow for this reason.
+
+## Python packages
+
+<BarChart
+  title="Importing a package for the first time in a sandbox"
+  description="After it's installed. Log scale: each gridline is ten times the one before."
+  unit="ms"
+  rows={[
+    { label: "import docx", value: 389, note: "python-docx" },
+    { label: "import numpy", value: 549 },
+    { label: "import pandas", value: 2496 },
+  ]}
+/>
+
+The first import loads the package into Python. Importing it again in the same sandbox is
+instant. Install time depends mostly on how fast the packages download, so it isn't shown here.
+
+## Files
+
+<BarChart
+  title="Copying files into and out of a sandbox"
+  description="With sb.fs.write and sb.fs.read. Log scale: each gridline is ten times the one before."
+  unit="ms"
+  rows={[
+    { label: "Write 1 MiB", value: 0.1 },
+    { label: "Read 1 MiB", value: 0.1 },
+    { label: "Read 32 MiB", value: 2.4 },
+    { label: "Write 32 MiB", value: 2.5 },
+    { label: "Write 1,000 small files", value: 3.6, note: "all of them together" },
+  ]}
+/>
+
+## Memory
+
+<BarChart
+  title="Memory of a sandbox's process"
+  description="Resident memory once Python is running, then after one import."
+  unit="MiB"
+  scale="linear"
+  reference={{ label: "Default limit", value: 1024 }}
+  rows={[
+    { label: "Python running", value: 196 },
+    { label: "After import numpy", value: 258 },
+    { label: "After import docx", value: 288 },
+    { label: "After import pandas", value: 359 },
+  ]}
+/>
+
+A sandbox that hasn't run Python uses much less. The limit is `limits.memory_mb` (see
+[Configuration](/docs/configuration)). Files are held in memory too, separately from this limit,
+up to `fs.max_bytes`.
+
+## Many sandboxes at once
+
+Starting Python keeps several CPU cores busy, so sandboxes that start Python at the same moment
+slow each other down. On the 8-core test machine:
+
+| Sandboxes starting Python together | Time for each |
+|---|---|
+| 1 | 1.5 s |
+| 4 | 2.7 s |
+| 8 | 5.9 s |
+
+Sandboxes that are already running don't slow each other down this way.
+
+## Keep the wait away from your users
+
+- **Keep one sandbox per conversation.** Python starts and packages are imported once, not on
+  every tool call.
+- **Start the sandbox before the agent needs it**, for example when the conversation opens. With
+  `runtimes={"python": {"load": "eager"}}`, `Sandbox()` also starts Python, so the agent's first
+  Python call takes milliseconds. In Node, `Sandbox.create` doesn't block, so you can start it and
+  await it later.
+- **Import big packages early.** If your agent works with data, run `import pandas` yourself right
+  after creating the sandbox, while the model writes its first reply.
+- **Give each sandbox enough CPU** when many conversations start at once, or start sandboxes ahead
+  of time.
+
+Faster Python startup is planned. The goal is a sandbox with Python ready in under 300 ms.
+
+<Accordions>
+<Accordion title="All numbers as a table">
+
+| What | Median |
+|---|---|
+| `import trapezium` | 36 ms |
+| `Sandbox()` | 49 ms |
+| `close()` | 2.6 ms |
+| Python's first run in a sandbox | 1.5 s |
+| `run_js` / `run_ts` | 0.1 ms |
+| A shell command | 0.1 ms |
+| `python3 -c` in the shell, Python running | 3.1 ms |
+| `run_python`, Python running | 10.8 ms |
+| `node -e` in the shell | 32 ms |
+| Child process from JavaScript | 48 ms |
+| Child process from Python | 66 ms |
+| Child process that runs `python` | 1.4 s |
+| First `import docx` | 389 ms |
+| First `import numpy` | 549 ms |
+| First `import pandas` | 2.5 s |
+| Write / read 1 MiB | 0.1 ms / 0.1 ms |
+| Write / read 32 MiB | 2.5 ms / 2.4 ms |
+| Write 1,000 small files | 3.6 ms |
+| Memory, Python running | 196 MiB |
+| Memory after `import pandas` | 359 MiB |
+
+</Accordion>
+</Accordions>
