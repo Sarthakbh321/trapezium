@@ -22,7 +22,7 @@ Options:
   -h, --help          Show this help
   -V, --version       Show the version
 
-Docs: https://trapezium-sandbox.github.io/docs/mcp
+Docs: https://trapezium-sandbox.github.io/docs/integrations/mcp
 ";
 
 /// What the command line asked for.

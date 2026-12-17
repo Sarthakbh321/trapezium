@@ -1,0 +1,38 @@
+---
+title: Integrations
+description: Use Trapezium from any MCP client, such as Claude Code, Claude Desktop, Cursor and VS Code, or hand its ready-made tools to your own agent framework.
+---
+
+There are two ways to give an agent a Trapezium sandbox without writing the tools yourself:
+
+- [MCP server](/docs/integrations/mcp): `trapezium mcp` gives any MCP client a sandboxed shell, Python,
+  JavaScript and files. Works with Claude Code, Claude Desktop, Cursor, VS Code and agent frameworks
+  that accept MCP tools.
+- [Agent tools](/docs/integrations/tools): the same tools from Python or Node, with names, descriptions
+  and JSON schemas ready to pass to any framework that supports tools.
+
+Both come with the `trapezium-sandbox` package. No other install is needed.
+
+## The tools
+
+The MCP server and `Tools` give an agent the same tools, with the same descriptions and results:
+
+| Tool | What it does |
+|---|---|
+| `shell` | Runs a command in the sandbox's shell: pipes, `grep`, `sed`, `jq`, `pip install`, `npm install`, `python`, `node` |
+| `run_code` | Runs Python, JavaScript or TypeScript. Python's variables stay between calls |
+| `read_file` | Reads a file: text as text, images as images the model can see, a folder as a list |
+| `write_file` | Writes a file from text, or from base64 for binary files |
+| `import_file` | Copies a file from a folder on your computer that you allowed. Only when you allow one |
+| `save_file` | Copies a file from the sandbox into an output folder you chose. Only when you set one |
+
+Each call returns text for the model and a structured result, such as `{stdout, stderr, exit_code}`,
+for code. A command that fails isn't an error in the tool: the model sees the exit code and the
+message, and can try again.
+
+## Coming next
+
+Adapters for agent frameworks, built on the same tools: LangChain and LangGraph (Python and
+TypeScript) first, then the Vercel AI SDK, the OpenAI Agents SDK, smolagents and Pydantic AI. Until
+then, use the MCP server if your framework accepts MCP tools, or [`Tools`](/docs/integrations/tools)
+with a few lines of glue.

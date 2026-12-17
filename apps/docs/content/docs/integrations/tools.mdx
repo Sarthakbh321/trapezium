@@ -1,0 +1,112 @@
+---
+title: Agent tools
+description: The Trapezium tools from Python or Node, with names, descriptions and JSON schemas ready to pass to any agent framework that supports tools.
+---
+
+`Tools` gives you the tools of the [MCP server](/docs/integrations/mcp) in your own code: their names,
+descriptions and JSON schemas for the model, and a way to call them on a sandbox. Use it to give an
+agent framework the sandbox without writing the tools yourself.
+
+<Tabs groupId="language" persist items={["Python", "TypeScript"]}>
+  <Tab value="Python">
+```python
+from trapezium import Sandbox, Tools
+
+with Sandbox() as sb:
+    tools = Tools(sb)
+    for spec in tools.specs():
+        print(spec["name"])  # shell, run_code, read_file, write_file
+
+    result = tools.call("shell", {"command": "echo hello"})
+    print(result.text)  # exit code 0 ...
+    print(result.structured["stdout"])  # hello
+```
+  </Tab>
+  <Tab value="TypeScript">
+```ts
+import { Sandbox, Tools } from "trapezium-sandbox";
+
+await using sb = await Sandbox.create();
+const tools = new Tools(sb);
+for (const spec of await tools.specs()) console.log(spec.name); // shell, run_code, ...
+
+const result = await tools.call("shell", { command: "echo hello" });
+console.log(result.text); // exit code 0 ...
+console.log(result.structured?.stdout); // hello
+```
+  </Tab>
+</Tabs>
+
+## Pass them to a model
+
+Each spec has what tool APIs ask for: `name`, `description` and `input_schema`, a JSON Schema object.
+Give those to your model, and when it asks for a tool, call it and send back `result.text`. For
+example, with the Anthropic API in Python:
+
+```python
+import anthropic
+from trapezium import Sandbox, Tools
+
+client = anthropic.Anthropic()
+with Sandbox() as sb:
+    tools = Tools(sb)
+    specs = [
+        {"name": s["name"], "description": s["description"], "input_schema": s["input_schema"]}
+        for s in tools.specs()
+    ]
+    messages = [{"role": "user", "content": "How many primes are there below 10,000?"}]
+    while True:
+        reply = client.messages.create(
+            model="claude-opus-5-5", max_tokens=4096, tools=specs, messages=messages
+        )
+        messages.append({"role": "assistant", "content": reply.content})
+        calls = [block for block in reply.content if block.type == "tool_use"]
+        if not calls:
+            break
+        results = []
+        for call in calls:
+            result = tools.call(call.name, call.input)
+            results.append({
+                "type": "tool_result",
+                "tool_use_id": call.id,
+                "content": result.text,
+                "is_error": result.is_error,
+            })
+        messages.append({"role": "user", "content": results})
+```
+
+Keep one sandbox, and one `Tools`, for each conversation, so files and packages carry over.
+
+## Results
+
+`call` returns a result with:
+
+| Field | What it is |
+|---|---|
+| `content` | What the model should see, in order: `text` parts, `image` parts (base64, for example a chart from `read_file`), and `link` parts naming the sandbox files the call touched |
+| `text` | The text parts joined: enough for frameworks that only take text |
+| `structured` | The result as JSON, matching the tool's `output_schema`, such as `{stdout, stderr, exit_code, duration_ms}` for `shell`. `None` (`null`) when the call failed |
+| `is_error` (`isError`) | The tool couldn't do what was asked: a missing file, a timeout, a refused path, or arguments that don't match the schema. `text` says why, for the model to fix |
+
+A command that runs and fails, such as `exit 1`, isn't an error: `structured` has its exit code. An
+unknown tool name raises `SandboxError` with the code `invalid_request`.
+
+## Host folders
+
+`import_file` and `save_file` exist only when you give `Tools` folders, as in the MCP server:
+
+<Tabs groupId="language" persist items={["Python", "TypeScript"]}>
+  <Tab value="Python">
+```python
+tools = Tools(sb, allow_read=["./uploads"], output="./results")
+```
+  </Tab>
+  <Tab value="TypeScript">
+```ts
+const tools = new Tools(sb, { allowRead: ["./uploads"], output: "./results" });
+```
+  </Tab>
+</Tabs>
+
+If your app already has the file, for example from an upload, write it with `sb.fs.write` instead.
+That needs no folder.

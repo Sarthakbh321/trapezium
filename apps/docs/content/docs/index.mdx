@@ -83,6 +83,10 @@ async function bash(script: string) {
 
 Keep one sandbox for each conversation, so files and installed packages carry over between calls.
 
+For ready-made tools (a shell, code, and files, with descriptions written for the model), use
+[`Tools`](/docs/integrations/tools), or connect any MCP client with the
+[MCP server](/docs/integrations/mcp).
+
 ## Handle errors
 
 An error in the sandboxed code isn't an exception in yours. The run returns a nonzero `exit_code`
@@ -98,3 +102,4 @@ Problems with the sandbox itself raise `SandboxError`, which has a stable `code`
 - [Network access](/docs/network): allow the hosts your agent needs
 - [Security](/docs/security): what the sandbox protects, and how
 - [Deploy](/docs/deploy): run it in Docker and Kubernetes
+- [Integrations](/docs/integrations): the MCP server, and ready-made tools for agent frameworks

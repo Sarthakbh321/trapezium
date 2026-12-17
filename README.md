@@ -117,6 +117,20 @@ def bash(script: str) -> str:
     return f"exit code {result.exit_code}\n{result.stdout}{result.stderr}"
 ```
 
+Or use the ready-made tools: `Tools(sb)` gives a shell, code and file tools with descriptions written
+for the model ([agent tools](https://trapezium-sandbox.github.io/docs/integrations/tools)).
+
+### Use it from Claude Code, Cursor or any MCP client
+
+`trapezium mcp` is an MCP server that comes with both packages:
+
+```sh
+claude mcp add trapezium -- npx -y trapezium-sandbox mcp
+```
+
+See [MCP server](https://trapezium-sandbox.github.io/docs/integrations/mcp) for Claude Desktop, Cursor
+and VS Code, and for letting the agent copy files in and out of folders you choose.
+
 Errors in guest code come back as a nonzero exit code with the message on `stderr`, so the agent can
 read them and try again. Problems with the sandbox itself, such as a timeout, raise `SandboxError`
 with a stable `code`.
@@ -300,8 +314,8 @@ The allowlist still applies: the handler gets only the requests it permits.
 
 ## Project
 
-- **What's next:** an MCP server, then adapters for agent frameworks such as LangChain and the Vercel
-  AI SDK, then the Windows lockdown. See the [roadmap](apps/docs-dev/content/docs/roadmap.mdx).
+- **What's next:** adapters for agent frameworks such as LangChain and the Vercel AI SDK, then the
+  Windows lockdown. See the [roadmap](apps/docs-dev/content/docs/roadmap.mdx).
 - **Documentation:** [trapezium-sandbox.github.io/docs](https://trapezium-sandbox.github.io/docs)
 - **Questions and ideas:** [GitHub Discussions](https://github.com/trapezium-sandbox/trapezium/discussions).
   Bugs go in [issues](https://github.com/trapezium-sandbox/trapezium/issues).
