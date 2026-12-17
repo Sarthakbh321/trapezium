@@ -67,3 +67,35 @@ Runners: `crates/core/tests/conformance.rs`, `bindings/node/test/conformance.tes
 
 Runners: `crates/worker/tests/conformance.rs` (it needs the worker binary), and the `run` cases in
 `bindings/node/test/conformance.test.ts` and `bindings/python/tests/test_conformance.py`.
+
+## Tool cases
+
+`cases/tools/*.json` call the agent tools (`crates/tools`, [ADR 0036](../../apps/docs-dev/content/docs/decisions/0036-agent-tools-and-mcp-server.mdx))
+on a fresh sandbox, so every surface that offers them returns the same results:
+
+```json
+{
+  "description": "what this proves",
+  "options": {},
+  "needs": ["python"],
+  "steps": [
+    {
+      "tool": "shell",
+      "args": { "command": "echo hi" },
+      "expect": { "text": "exit code 0\n--- stdout ---\nhi", "structured": { "exit_code": 0 } }
+    }
+  ]
+}
+```
+
+- **Results** are compared as `{text, structured, is_error}`: `text` joins the call's text parts
+  with newlines (images and links aren't part of it), `structured` is the structured result.
+- **`expect`**: `is_error` (default `false`), `text` and `structured`, matched like the run cases
+  (objects as subsets, `{ "$contains": "..." }` for strings). Arguments that don't match the tool's
+  schema are a failed call (`is_error: true`) on every surface.
+- `options` and `needs` work as for run cases. The host tools (`import_file`, `save_file`) need host
+  folders and are tested in `crates/tools` and the escape suite instead.
+
+Runners: `crates/tools/tests/conformance.rs` (the tools directly) and
+`crates/mcp/tests/conformance.rs` (through the MCP server). The bindings' tools API and each
+framework adapter add theirs. The Rust runners share `trapezium_testkit::conformance`.

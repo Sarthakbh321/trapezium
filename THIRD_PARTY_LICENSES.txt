@@ -727,7 +727,7 @@ tinystr 0.8.5: Unicode-3.0 [120]
     https://github.com/unicode-org/icu4x
 tinyvec 1.13.3: Zlib OR Apache-2.0 OR MIT [3], [10], [233]
     https://github.com/Lokathor/tinyvec
-tokio 1.54.1: MIT [234]
+tokio 1.54.2: MIT [234]
     https://github.com/tokio-rs/tokio
 tokio-macros 2.7.2: MIT [235]
     https://github.com/tokio-rs/tokio

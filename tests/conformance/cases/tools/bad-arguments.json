@@ -1,0 +1,15 @@
+{
+  "description": "arguments that don't match the schema are a failed call the model can read and fix",
+  "steps": [
+    {
+      "tool": "shell",
+      "args": { "cmd": "ls" },
+      "expect": { "is_error": true, "text": { "$contains": "command" } }
+    },
+    {
+      "tool": "run_code",
+      "args": { "language": "ruby", "code": "puts 1" },
+      "expect": { "is_error": true, "text": { "$contains": "ruby" } }
+    }
+  ]
+}

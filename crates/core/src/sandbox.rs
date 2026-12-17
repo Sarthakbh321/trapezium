@@ -918,9 +918,19 @@ impl Sandbox {
         Ok(self.vfs_now()?.rename(&from, &to)?)
     }
 
-    /// A relative path is relative to the working directory, as it is for guest code; an empty
-    /// path is the working directory.
-    fn absolute(&self, path: &str) -> String {
+    /// Bytes that can still be written before `fs.max_bytes`.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Closed`].
+    pub fn fs_free_bytes(&self) -> Result<u64, SandboxError> {
+        Ok(self.worker()?.vfs().free_bytes())
+    }
+
+    /// The absolute sandbox path for `path`. A relative path is relative to the working directory,
+    /// as it is for guest code; an empty path is the working directory.
+    #[must_use]
+    pub fn absolute(&self, path: &str) -> String {
         let cwd = self.config.fs.cwd.trim_end_matches('/');
         match path {
             "" | "." => self.config.fs.cwd.clone(),

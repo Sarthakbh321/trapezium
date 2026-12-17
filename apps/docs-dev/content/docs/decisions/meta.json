@@ -36,6 +36,7 @@
     "0032-macos-seatbelt-allowlist",
     "0033-packages-carry-everything",
     "0034-npm-platform-packages",
-    "0035-releases-from-tags"
+    "0035-releases-from-tags",
+    "0036-agent-tools-and-mcp-server"
   ]
 }

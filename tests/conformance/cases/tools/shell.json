@@ -1,0 +1,24 @@
+{
+  "description": "shell returns stdout, stderr and the exit code; a failing command is a result, and state carries over",
+  "steps": [
+    {
+      "tool": "shell",
+      "args": { "command": "echo hi; echo oops >&2" },
+      "expect": {
+        "text": "exit code 0\n--- stdout ---\nhi\n--- stderr ---\noops",
+        "structured": { "stdout": "hi\n", "stderr": "oops\n", "exit_code": 0 }
+      }
+    },
+    {
+      "tool": "shell",
+      "args": { "command": "exit 3" },
+      "expect": { "text": "exit code 3 (no output)", "structured": { "exit_code": 3 } }
+    },
+    { "tool": "shell", "args": { "command": "mkdir -p d && cd d && X=5" } },
+    {
+      "tool": "shell",
+      "args": { "command": "echo $X $(pwd)" },
+      "expect": { "structured": { "stdout": "5 /workspace/d\n" } }
+    }
+  ]
+}

@@ -184,6 +184,12 @@ the MCP server can come right after packaging, since it depends only on our own 
 | 3 | **Pydantic AI** | Its Pyodide sandbox (mcp-run-python) was archived | Python |
 | Later | Claude Agent SDK, Mastra, CrewAI, LlamaIndex, others | On demand | Mixed |
 
+**Status:** the agent tools are defined once in `crates/tools` ([ADR 0036](/docs/decisions/0036-agent-tools-and-mcp-server)):
+`shell`, `run_code`, `read_file` and `write_file`, plus `import_file` and `save_file` when the host allows
+folders. The MCP server on them is `crates/mcp`, tested through rmcp's client and the shared tool
+conformance cases. Next: `trapezium mcp` in both packages, the tools in the bindings for adapters, the
+escape suite through the MCP tools, and the user docs.
+
 The list is revisited when the phase starts: the framework landscape moves fast, and each one's
 current tool and executor interfaces are checked before building.
 
