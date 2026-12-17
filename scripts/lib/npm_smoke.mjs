@@ -1,8 +1,9 @@
 // Use an installed trapezium-sandbox as its README does. Copied into an empty project by
 // scripts/test-npm.mjs, so it needs only Node 20 and the package. Offline.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { Sandbox, version } from "trapezium-sandbox";
 
 const print = (line) => process.stdout.write(`${line}\n`);
@@ -32,3 +33,32 @@ writeFileSync("readme.mjs", example);
 const printed = execFileSync(process.execPath, ["readme.mjs"], { encoding: "utf8" });
 assert.deepEqual(printed.split(/\s+/).filter(Boolean), promised);
 print("the README's first example runs");
+
+// The package's `trapezium` bin serves MCP: a raw JSON-RPC session, no SDK needed.
+const server = spawn("node_modules/.bin/trapezium", ["mcp"], {
+  stdio: ["pipe", "pipe", "inherit"],
+});
+const lines = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
+async function ask(id, method, params) {
+  server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+  for (;;) {
+    const { value, done } = await lines.next();
+    assert(!done, "trapezium mcp closed stdout");
+    const reply = JSON.parse(value);
+    if (reply.id === id) return reply.result;
+  }
+}
+const client = { name: "smoke", version: "1" };
+const init = await ask(1, "initialize", {
+  protocolVersion: "2025-06-18",
+  capabilities: {},
+  clientInfo: client,
+});
+assert.equal(init.serverInfo.name, "trapezium");
+server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+const shell = await ask(2, "tools/call", { name: "shell", arguments: { command: "echo 42" } });
+assert.equal(shell.structuredContent.stdout, "42\n");
+server.stdin.end();
+const code = await new Promise((resolve) => server.on("exit", resolve));
+assert.equal(code, 0);
+print("trapezium mcp answers");

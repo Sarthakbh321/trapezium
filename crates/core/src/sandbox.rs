@@ -62,7 +62,9 @@ const MAX_PROCESS_DEPTH: usize = 8;
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Why a sandbox call failed (`SandboxError.code` in Python and TypeScript).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     /// A configuration option that is valid but not implemented yet.
@@ -127,7 +129,7 @@ pub struct SandboxError {
 }
 
 impl SandboxError {
-    pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
             path: String::new(),
@@ -918,9 +920,19 @@ impl Sandbox {
         Ok(self.vfs_now()?.rename(&from, &to)?)
     }
 
-    /// A relative path is relative to the working directory, as it is for guest code; an empty
-    /// path is the working directory.
-    fn absolute(&self, path: &str) -> String {
+    /// Bytes that can still be written before `fs.max_bytes`.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Closed`].
+    pub fn fs_free_bytes(&self) -> Result<u64, SandboxError> {
+        Ok(self.worker()?.vfs().free_bytes())
+    }
+
+    /// The absolute sandbox path for `path`. A relative path is relative to the working directory,
+    /// as it is for guest code; an empty path is the working directory.
+    #[must_use]
+    pub fn absolute(&self, path: &str) -> String {
         let cwd = self.config.fs.cwd.trim_end_matches('/');
         match path {
             "" | "." => self.config.fs.cwd.clone(),

@@ -24,6 +24,14 @@ mod _native {
         envelope::resolve_config(options_json)
     }
 
+    /// Run the `trapezium` command line (`args` without the program name) and return its exit
+    /// code. `trapezium mcp` serves MCP on stdin and stdout until the client disconnects.
+    #[pyfunction]
+    #[pyo3(signature = (args, package_dir=None))]
+    fn cli_main(py: Python<'_>, args: Vec<String>, package_dir: Option<&str>) -> i32 {
+        py.detach(|| trapezium_mcp::cli::main(args, package_dir.map(std::path::Path::new)))
+    }
+
     /// A sandbox slot. Methods release the GIL while the sandbox works and return JSON envelopes.
     #[pyclass(frozen)]
     struct NativeSandbox {
@@ -97,6 +105,23 @@ mod _native {
         ) -> String {
             let handler = network_handler.map(python_handler);
             py.detach(|| self.handle.open_with(options_json, package_dir, handler))
+        }
+
+        /// The agent tools for this sandbox, as a JSON envelope. `host_json` is the host access
+        /// (`{"allow_read": [...], "output": ...}`).
+        fn tool_specs(&self, py: Python<'_>, host_json: &str) -> String {
+            py.detach(|| trapezium_tools::envelope::specs(&self.handle, host_json))
+        }
+
+        /// Call an agent tool with JSON arguments. Returns the JSON envelope of its output.
+        fn call_tool(
+            &self,
+            py: Python<'_>,
+            name: &str,
+            args_json: &str,
+            host_json: &str,
+        ) -> String {
+            py.detach(|| trapezium_tools::envelope::call(&self.handle, name, args_json, host_json))
         }
 
         /// Run one operation (`run`, `install`, `fs.*`, `info`, `close`) with JSON arguments.

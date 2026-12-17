@@ -1,0 +1,118 @@
+---
+title: MCP server
+description: Run trapezium mcp to give Claude Code, Claude Desktop, Cursor, VS Code or any MCP client a sandboxed shell, Python, JavaScript and files.
+---
+
+`trapezium mcp` is an MCP server that comes with the package. It talks to the client over stdin and
+stdout, and each connection gets its own sandbox. The sandbox's files and installed packages last
+until the client disconnects.
+
+Run it with `npx` or `uvx`. You need Node 20 or later, or Python 3.10 or later:
+
+```sh
+npx -y trapezium-sandbox mcp
+uvx --from trapezium-sandbox trapezium mcp
+```
+
+The examples below use `npx`. To use `uvx` instead, set the command to `uvx` and the arguments to
+`["--from", "trapezium-sandbox", "trapezium", "mcp"]`.
+
+## Add it to your client
+
+<Tabs items={["Claude Code", "Claude Desktop", "Cursor", "VS Code"]}>
+  <Tab value="Claude Code">
+```sh
+claude mcp add trapezium -- npx -y trapezium-sandbox mcp
+```
+  </Tab>
+  <Tab value="Claude Desktop">
+Add this to `claude_desktop_config.json` (Settings → Developer → Edit Config), then restart Claude
+Desktop:
+
+```json
+{
+  "mcpServers": {
+    "trapezium": { "command": "npx", "args": ["-y", "trapezium-sandbox", "mcp"] }
+  }
+}
+```
+
+If Claude Desktop can't find `npx`, use its full path, which `which npx` prints.
+  </Tab>
+  <Tab value="Cursor">
+Add this to `.cursor/mcp.json` in your project, or to `~/.cursor/mcp.json` for every project:
+
+```json
+{
+  "mcpServers": {
+    "trapezium": { "command": "npx", "args": ["-y", "trapezium-sandbox", "mcp"] }
+  }
+}
+```
+  </Tab>
+  <Tab value="VS Code">
+Add this to `.vscode/mcp.json` in your project:
+
+```json
+{
+  "servers": {
+    "trapezium": { "type": "stdio", "command": "npx", "args": ["-y", "trapezium-sandbox", "mcp"] }
+  }
+}
+```
+  </Tab>
+</Tabs>
+
+Then ask the agent to use it, for example: "In the sandbox, plot these numbers with matplotlib and show
+me the chart."
+
+## Options
+
+| Option | What it does |
+|---|---|
+| `--config <file>` | Sandbox options as JSON, the same as `Sandbox()` takes. See [Configuration](/docs/configuration) |
+| `--allow-read <dir>` | Adds `import_file`, which copies files from this folder into the sandbox. Repeat it for more folders |
+| `--output <dir>` | Adds `save_file`, which copies files from the sandbox into this folder |
+
+For example, to let code reach `api.github.com` and run for up to two minutes, write
+`trapezium.json`:
+
+```json
+{ "network": { "mode": "allowlist", "allow": ["api.github.com:443"] }, "limits": { "timeout_s": 120 } }
+```
+
+and add `"--config", "/path/to/trapezium.json"` to the arguments. Use absolute paths: clients start the
+server in a folder of their own choosing.
+
+## Files
+
+The sandbox has its own files and can't see your computer's. There are three ways to get files in and
+out:
+
+- **The model writes them.** `write_file` takes text, or base64 for binary files. This is fine for code,
+  data the model already has, and small files.
+- **Allowed folders.** With `--allow-read ~/Downloads`, you can ask "analyse ~/Downloads/sales.xlsx" and
+  the agent copies it in with `import_file`. Paths outside the allowed folders are refused, including
+  through symlinks. The copy is separate: changes in the sandbox don't touch the original.
+- **An output folder.** With `--output ~/trapezium-out`, the agent can hand you results, such as a report
+  or a chart, with `save_file`. It writes only inside that folder, and doesn't replace a file unless it
+  asks to.
+
+Without `--allow-read` and `--output`, the server never reads or writes your files.
+
+<Callout title="Files attached in a chat">
+A file you attach in Claude Desktop, claude.ai or ChatGPT goes to that app, not to the server: the model
+sees its text, but not the file itself. Save the file into an allowed folder and give the agent its
+path instead. MCP doesn't have a standard way to send files to a server yet.
+</Callout>
+
+Sandbox files are also MCP resources, at `trapezium:///workspace/<path>`, for clients that show them.
+When a tool writes or reads a file, its result links to it.
+
+## Security
+
+The server runs the same locked-down sandbox as the library: no access to your files, no network
+unless you allow it, and limits on time, memory and disk. Anything you pass in, through `--config`'s
+`env`, `--allow-read` or the chat, is visible to the code the agent runs. Don't point `--allow-read`
+at folders with keys or `.env` files, and treat files in the output folder as untrusted. See
+[Security](/docs/security).

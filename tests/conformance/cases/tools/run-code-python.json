@@ -1,0 +1,20 @@
+{
+  "description": "run_code keeps Python's names between calls and shares files with the shell",
+  "needs": ["python"],
+  "steps": [
+    {
+      "tool": "run_code",
+      "args": { "language": "python", "code": "x = 20\nopen('n.txt', 'w').write(str(x))" }
+    },
+    {
+      "tool": "run_code",
+      "args": { "language": "python", "code": "print(x + 1)" },
+      "expect": { "structured": { "stdout": "21\n" } }
+    },
+    {
+      "tool": "shell",
+      "args": { "command": "cat n.txt" },
+      "expect": { "structured": { "stdout": "20" } }
+    }
+  ]
+}

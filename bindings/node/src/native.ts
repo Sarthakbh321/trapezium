@@ -24,6 +24,8 @@ export interface NativeSandbox {
     handler?: ((call: HandlerCall) => void) | null,
   ): Promise<string>;
   call(op: string, argsJson: string, data?: Uint8Array | null): Promise<CallResult>;
+  toolSpecs(hostJson: string): Promise<string>;
+  callTool(name: string, argsJson: string, hostJson: string): Promise<string>;
   respond(
     id: number,
     responseJson?: string | null,
@@ -36,6 +38,7 @@ export interface NativeSandbox {
 export interface NativeBinding {
   version(): string;
   resolveConfig(optionsJson: string): string;
+  cliMain(args: string[], packageDir?: string | null): number;
   NativeSandbox: new () => NativeSandbox;
 }
 

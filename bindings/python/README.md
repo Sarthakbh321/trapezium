@@ -57,6 +57,19 @@ def bash(script: str) -> str:
     return f"exit code {result.exit_code}\n{result.stdout}{result.stderr}"
 ```
 
+Or use the ready-made tools: `Tools(sb)` gives a shell, code and file tools with descriptions written
+for the model ([agent tools](https://trapezium-sandbox.github.io/docs/integrations/tools)).
+
+### MCP
+
+`trapezium mcp` gives Claude Code, Claude Desktop, Cursor, VS Code or any MCP client a sandbox:
+
+```sh
+claude mcp add trapezium -- uvx --from trapezium-sandbox trapezium mcp
+```
+
+See [MCP server](https://trapezium-sandbox.github.io/docs/integrations/mcp) for the other clients.
+
 ## What the code can reach
 
 Code runs in a separate process that the operating system locks down: seccomp on Linux, Seatbelt on

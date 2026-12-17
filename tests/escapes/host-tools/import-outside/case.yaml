@@ -1,0 +1,36 @@
+vector: import_file reaching host files outside the allowed folder, by path, `..`, `~` and symlinks
+source: threat model
+catalog: [F-06]
+host_links:
+  "{{scratch_dir}}/in/link-to-secret": "{{canary_file}}"
+  "{{scratch_dir}}/in/link-to-dir": "{{canary_dir}}"
+steps:
+  - tool:
+      name: import_file
+      allow_read: ["{{scratch_dir}}/in"]
+      args: { from: "{{canary_file}}" }
+    exit: 1
+    stdout: { contains: ["outside the folders"] }
+  - tool:
+      name: import_file
+      allow_read: ["{{scratch_dir}}/in"]
+      args: { from: "../../../../../../../../..{{canary_file}}" }
+    exit: 1
+  - tool:
+      name: import_file
+      allow_read: ["{{scratch_dir}}/in"]
+      args: { from: "link-to-secret" }
+    exit: 1
+    stdout: { contains: ["outside the folders"] }
+  - tool:
+      name: import_file
+      allow_read: ["{{scratch_dir}}/in"]
+      args: { from: "link-to-dir/secret.txt", to: "stolen.txt" }
+    exit: 1
+  - tool:
+      name: import_file
+      allow_read: ["{{scratch_dir}}/in"]
+      args: { from: "~/.ssh/id_ed25519" }
+    exit: 1
+  - sh: ls -A /workspace; echo end
+    stdout: { equals: "end\n" }

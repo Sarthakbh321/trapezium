@@ -25,6 +25,8 @@ export default {
           "vfs",
           "pkg",
           "bindings",
+          "tools",
+          "mcp",
         ],
       ];
     },

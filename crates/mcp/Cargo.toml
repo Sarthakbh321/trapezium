@@ -1,0 +1,25 @@
+[package]
+name = "trapezium-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+rmcp = { version = "3.15.0", default-features = false, features = ["server", "transport-io"] }
+serde = "1.0.230"
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "io-std", "sync"] }
+trapezium-core = { version = "0.1.0-alpha.2", path = "../core" }
+trapezium-tools = { version = "0.1.0-alpha.2", path = "../tools" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rmcp = { version = "3.15.0", default-features = false, features = ["client", "server", "transport-io"] }
+tempfile = "3.27.0"
+trapezium-testkit = { path = "../testkit" }

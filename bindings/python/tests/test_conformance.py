@@ -143,3 +143,68 @@ def test_run_case(path: Path) -> None:
 
 def test_run_cases_exist() -> None:
     assert len(RUN_CASES) > 0
+
+
+# Tool cases: the agent tools through `Tools`, and through `trapezium mcp` with the official MCP
+# SDK, results compared as {text, structured, is_error}.
+
+TOOL_CASES = sorted((ROOT / "tests/conformance/cases/tools").glob("*.json"))
+
+
+def check_tool_step(step: dict[str, Any], got: dict[str, Any], where: str) -> None:
+    expect: dict[str, Any] = step.get("expect", {})
+    assert got["is_error"] == expect.get("is_error", False), f"{where}: {got!r}"
+    if "text" in expect:
+        assert contains(got["text"], expect["text"]), f"{where}: text {got['text']!r}"
+    if "structured" in expect:
+        assert contains(got["structured"], expect["structured"]), f"{where}: {got!r}"
+
+
+def skip_without_python(case: dict[str, Any]) -> None:
+    if "python" in case.get("needs", []) and not HAVE_PYTHON:
+        pytest.skip("Pyodide isn't in the package (pnpm build:native)")
+
+
+@pytest.mark.parametrize("path", TOOL_CASES, ids=[p.stem for p in TOOL_CASES])
+def test_tool_case(path: Path) -> None:
+    case = json.loads(path.read_text())
+    skip_without_python(case)
+    with Sandbox(**cast("SandboxOptions", host_options(case))) as sb:
+        tools = trapezium.Tools(sb)
+        for i, step in enumerate(case["steps"]):
+            r = tools.call(step["tool"], step["args"])
+            got = {"text": r.text, "structured": r.structured, "is_error": r.is_error}
+            check_tool_step(step, got, f"step {i} ({step['tool']})")
+
+
+@pytest.mark.parametrize("path", TOOL_CASES, ids=[p.stem for p in TOOL_CASES])
+def test_tool_case_through_mcp(path: Path, tmp_path: Path) -> None:
+    import anyio
+    from mcp import ClientSession, StdioServerParameters, types
+    from mcp.client.stdio import stdio_client
+
+    case = json.loads(path.read_text())
+    skip_without_python(case)
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps(host_options(case)))
+    server = StdioServerParameters(
+        command=sys.executable, args=["-m", "trapezium._cli", "mcp", "--config", str(config)]
+    )
+
+    async def run() -> None:
+        async with (
+            stdio_client(server) as (read, write),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            for i, step in enumerate(case["steps"]):
+                r = await session.call_tool(step["tool"], step["args"])
+                text = "\n".join(c.text for c in r.content if isinstance(c, types.TextContent))
+                got = {"text": text, "structured": r.structured_content, "is_error": r.is_error}
+                check_tool_step(step, got, f"step {i} ({step['tool']})")
+
+    anyio.run(run)
+
+
+def test_tool_cases_exist() -> None:
+    assert len(TOOL_CASES) > 0

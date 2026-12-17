@@ -1,0 +1,80 @@
+---
+title: "0036: Agent tools are defined once in Rust, and the MCP server and adapters map them"
+description: One crate holds the tools an agent gets (names, descriptions, schemas, behaviour); the MCP server and every framework adapter only translate them.
+---
+
+**Status:** Accepted · 2026-12-17
+
+## Context
+Phase 2b ([roadmap](/docs/roadmap#integrations)) puts trapezium where agents already work: an MCP server
+first, then adapters for LangChain/LangGraph (Python and TypeScript), the Vercel AI SDK and others. Each of
+them hands a model the same few tools. If every integration wrote its own tools, the descriptions (which are
+part of the product) and the behaviour (output limits, errors, binary files) would drift apart.
+
+The MCP spec at the time is revision 2026-07-28. Tool inputs are JSON. Tool results can hold text, images,
+audio, embedded resources (text or base64) and resource links. Roots, sampling and logging are deprecated.
+Sending files to a server is an experimental extension (`io.modelcontextprotocol/files`, SEP-3635, open) that
+needs a remote Streamable HTTP server; nothing lets a local stdio server receive a chat attachment.
+
+## Decision
+- **`crates/tools` (`trapezium-tools`) is the one definition of the agent tools.** For each tool: its name,
+  description, JSON input schema, and how a call runs on a `Sandbox` and what it returns (a framework-neutral
+  result: text parts, images, files, and whether it failed). It has no MCP or framework code. The tools:
+
+  | Tool | What it does |
+  |---|---|
+  | `shell` | Run a command in the sandbox's shell, in the working directory |
+  | `run_code` | Run Python, JavaScript or TypeScript. Python names persist between calls |
+  | `read_file` | Read a file: text as text, images as images, other files as base64 up to a limit |
+  | `write_file` | Write a file from text or base64, creating its folders |
+  | `import_file` | Copy a file from an allowed folder on the host into the sandbox |
+  | `save_file` | Copy a file from the sandbox into the host's output folder |
+
+  Each tool returns text for the model and a structured result (with an output schema) for code, such as
+  `{stdout, stderr, exit_code, duration_ms}` for `shell`.
+- **Host files cross only through `import_file` and `save_file`, and only where the host allows.** Both are
+  off unless the host names folders (`HostAccess`: folders to read from, one folder to write to), and then
+  they are the only tools that touch the host's disk. They run in the host process; guest code can't reach
+  them.
+  - Single files, not folders.
+  - Paths are resolved (symlinks included) before the folder check, so a link can't lead out of an allowed
+    folder. Only regular files are read, so a FIFO can't block the call.
+  - `import_file` checks the file's size against the sandbox's free space before reading it, and reads at
+    most that many bytes.
+  - `save_file` writes to a temporary name in the output folder and renames it, so nothing is left
+    half-written.
+  - Neither replaces an existing file unless the call asks to.
+- **`crates/mcp` (`trapezium-mcp`) is the MCP server**, on rmcp, the official Rust SDK, over stdio. It maps
+  the tools onto MCP tools, sandbox files onto a resource template (`trapezium:///workspace/...`), and links
+  the files a tool wrote as resource links. One sandbox per connection. No prompts. No roots, sampling or
+  logging (deprecated); diagnostics go to stderr.
+- **Both packages ship it as `trapezium mcp`.** The Python package gets a `trapezium` console script and the
+  npm package a `trapezium` bin. Each calls one function in its native library, so the server adds no Python
+  or npm dependency: `uvx --from trapezium-sandbox trapezium mcp`, `npx -y trapezium-sandbox mcp`. Options:
+  `--config <file>` (the same options as `Sandbox()`, with the same secure defaults), `--allow-read <dir>`
+  (repeatable, for `import_file`) and `--output <dir>` (for `save_file`).
+- **The bindings expose the tools** (list them, call one), so framework adapters are thin packages that map
+  the same tools onto their framework. They live in `integrations/` and are published separately.
+
+## Alternatives
+- **An MCP server per language** on the official Python and TypeScript SDKs. Both are good, but that is two
+  servers to keep identical and test twice, and the tool code would still need a shared home.
+- **Tools written in each adapter.** Simple per adapter, and certain to drift.
+- **One generic `execute` tool.** Fewer tools, but models handle files better with file tools, and shell
+  heredocs garble file contents.
+- **Roots for host folders.** Deprecated in the spec, which says to pass folders through tool arguments or
+  server configuration instead.
+- **A library API for host files** (`sb.fs.upload`, `sb.fs.download`, with folders). Not needed yet:
+  code can read a file itself and call `sb.fs.write`, or `write_file` with base64 through MCP.
+- **Mounting host folders.** Guest code would read and change real files while it runs.
+
+## Consequences
+- The native libraries gain tokio and rmcp, about a megabyte each. The 60 MB gate covers the worker and
+  Pyodide, not the native libraries.
+- rmcp's protocol versions decide which clients we support. A spec change is an rmcp update.
+- A file attached in a chat app (Claude Desktop, claude.ai, ChatGPT) with no copy on disk can't reach the
+  sandbox: the model sees its converted content, not its bytes. The docs say so and suggest saving it into an
+  allowed folder. The files extension can come with an HTTP transport once it is accepted, behind the same
+  tool layer.
+- A new tool, or a change to one, reaches every integration at once, so tool changes are reviewed as public
+  API changes.

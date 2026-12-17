@@ -28,6 +28,16 @@ pub fn resolve_config(options_json: String) -> String {
     envelope::resolve_config(&options_json)
 }
 
+/// Run the `trapezium` command line (`args` without the program name) and return its exit code.
+/// `trapezium mcp` serves MCP on stdin and stdout until the client disconnects; it blocks the
+/// thread, which is what the `trapezium` bin wants.
+#[napi]
+#[must_use]
+#[allow(clippy::needless_pass_by_value)] // napi passes owned values across the boundary.
+pub fn cli_main(args: Vec<String>, package_dir: Option<String>) -> i32 {
+    trapezium_mcp::cli::main(args, package_dir.as_deref().map(std::path::Path::new))
+}
+
 /// The result of [`NativeSandbox::call`]: the JSON envelope, and file bytes for `fs.read`.
 #[napi(object)]
 pub struct CallResult {
@@ -162,6 +172,29 @@ impl NativeSandbox {
         }
     }
 
+    /// The agent tools for this sandbox, as a JSON envelope. `hostJson` is the host access
+    /// (`{"allow_read": [...], "output": ...}`).
+    #[napi(ts_return_type = "Promise<string>")]
+    #[must_use]
+    pub fn tool_specs(&self, host_json: String) -> AsyncTask<Tool> {
+        AsyncTask::new(Tool {
+            handle: Arc::clone(&self.handle),
+            call: None,
+            host_json,
+        })
+    }
+
+    /// Call an agent tool with JSON arguments. Resolves to the JSON envelope of its output.
+    #[napi(ts_return_type = "Promise<string>")]
+    #[must_use]
+    pub fn call_tool(&self, name: String, args_json: String, host_json: String) -> AsyncTask<Tool> {
+        AsyncTask::new(Tool {
+            handle: Arc::clone(&self.handle),
+            call: Some((name, args_json)),
+            host_json,
+        })
+    }
+
     /// Run one operation (`run`, `install`, `fs.*`, `info`, `close`) with JSON arguments.
     #[napi(ts_return_type = "Promise<CallResult>")]
     #[must_use]
@@ -227,5 +260,30 @@ impl Task for Call {
             json: output.json,
             data: output.data.into(),
         })
+    }
+}
+
+/// [`NativeSandbox::tool_specs`] (no `call`) or [`NativeSandbox::call_tool`].
+pub struct Tool {
+    handle: Arc<Handle>,
+    call: Option<(String, String)>,
+    host_json: String,
+}
+
+impl Task for Tool {
+    type Output = String;
+    type JsValue = String;
+
+    fn compute(&mut self) -> napi::Result<String> {
+        Ok(match &self.call {
+            None => trapezium_tools::envelope::specs(&self.handle, &self.host_json),
+            Some((name, args)) => {
+                trapezium_tools::envelope::call(&self.handle, name, args, &self.host_json)
+            }
+        })
+    }
+
+    fn resolve(&mut self, _env: Env, output: String) -> napi::Result<String> {
+        Ok(output)
     }
 }

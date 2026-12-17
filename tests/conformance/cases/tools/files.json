@@ -1,0 +1,68 @@
+{
+  "description": "write_file and read_file: exact text, folders, binary files, images and missing files",
+  "steps": [
+    {
+      "tool": "write_file",
+      "args": { "path": "notes/a.txt", "content": "héllo \"quoted\" $HOME\n" },
+      "expect": {
+        "text": "Wrote 22 B to /workspace/notes/a.txt.",
+        "structured": { "path": "/workspace/notes/a.txt", "size": 22 }
+      }
+    },
+    {
+      "tool": "read_file",
+      "args": { "path": "/workspace/notes/a.txt" },
+      "expect": {
+        "text": "héllo \"quoted\" $HOME\n",
+        "structured": { "kind": "text", "mime_type": "text/plain", "size": 22, "truncated": false }
+      }
+    },
+    {
+      "tool": "read_file",
+      "args": { "path": "notes" },
+      "expect": {
+        "text": "/workspace/notes is a folder with 1 entry:\na.txt (22 B)",
+        "structured": { "kind": "directory" }
+      }
+    },
+    {
+      "tool": "write_file",
+      "args": {
+        "path": "dot.png",
+        "encoding": "base64",
+        "content": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+      },
+      "expect": { "structured": { "size": 70 } }
+    },
+    {
+      "tool": "read_file",
+      "args": { "path": "dot.png" },
+      "expect": {
+        "text": "/workspace/dot.png (image/png, 70 B)",
+        "structured": { "kind": "image", "mime_type": "image/png" }
+      }
+    },
+    {
+      "tool": "write_file",
+      "args": { "path": "blob.bin", "encoding": "base64", "content": "AAEC/w==" }
+    },
+    {
+      "tool": "read_file",
+      "args": { "path": "blob.bin" },
+      "expect": {
+        "text": { "$contains": "is a binary file" },
+        "structured": { "kind": "binary", "size": 4 }
+      }
+    },
+    {
+      "tool": "read_file",
+      "args": { "path": "missing.txt" },
+      "expect": { "is_error": true, "text": { "$contains": "Error (not_found)" } }
+    },
+    {
+      "tool": "write_file",
+      "args": { "path": "x", "content": "%%%", "encoding": "base64" },
+      "expect": { "is_error": true, "text": { "$contains": "base64" } }
+    }
+  ]
+}

@@ -19,11 +19,13 @@ PYODIDE_FILES = (
 )
 MODULE_FILES = (
     "__init__.py",
+    "_cli.py",
     "_config.py",
     "_config_types.py",
     "_native.abi3.so",
     "_native.pyi",
     "_sandbox.py",
+    "_tools.py",
     "py.typed",
 )
 #: Ours, and those of the software inside the wheel (``pnpm notices``).

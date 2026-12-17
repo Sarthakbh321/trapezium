@@ -1,10 +1,13 @@
 // Runs the shared conformance cases (tests/conformance) through the Node binding.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { describe, expect, it } from "vitest";
 import type { SandboxOptions } from "../src/index.ts";
-import { ConfigError, resolveConfig, Sandbox, SandboxError } from "../src/index.ts";
+import { ConfigError, resolveConfig, Sandbox, SandboxError, Tools } from "../src/index.ts";
 import { packageDir } from "../src/native.ts";
 
 const root = join(import.meta.dirname, "../../..");
@@ -105,7 +108,7 @@ function merge(into: Record<string, unknown>, from: Record<string, unknown>): vo
   }
 }
 
-function hostOptions(c: RunCase): SandboxOptions {
+function hostOptions(c: { options?: SandboxOptions | undefined }): SandboxOptions {
   const options: Record<string, unknown> = { deterministic: true };
   if (!["linux", "darwin"].includes(process.platform)) options.isolation = { minimum: "process" };
   if (c.options) merge(options, c.options as Record<string, unknown>);
@@ -192,4 +195,102 @@ describe("conformance run cases", () => {
     },
     120_000,
   );
+});
+
+// Tool cases: the agent tools through `Tools`, and through `trapezium mcp` with the official MCP
+// SDK, results compared as {text, structured, is_error}.
+
+const toolDir = join(root, "tests/conformance/cases/tools");
+
+interface ToolStep {
+  tool: string;
+  args: Record<string, unknown>;
+  expect?: { is_error?: boolean; text?: unknown; structured?: unknown };
+}
+
+interface ToolCase {
+  description: string;
+  options?: SandboxOptions;
+  needs?: string[];
+  steps: ToolStep[];
+}
+
+const toolCases = readdirSync(toolDir)
+  .filter((f) => f.endsWith(".json"))
+  .sort()
+  .map(
+    (f) =>
+      [
+        f.replace(/\.json$/, ""),
+        JSON.parse(readFileSync(join(toolDir, f), "utf8")) as ToolCase,
+      ] as const,
+  );
+
+interface ToolGot {
+  text: string;
+  structured: unknown;
+  is_error: boolean;
+}
+
+function checkToolStep(step: ToolStep, got: ToolGot, where: string): void {
+  const want = step.expect ?? {};
+  expect(got.is_error, `${where}: ${JSON.stringify(got)}`).toBe(want.is_error ?? false);
+  if (want.text !== undefined) {
+    expect(contains(got.text, want.text), `${where}: text ${JSON.stringify(got.text)}`).toBe(true);
+  }
+  if (want.structured !== undefined) {
+    expect(contains(got.structured, want.structured), `${where}: ${JSON.stringify(got)}`).toBe(
+      true,
+    );
+  }
+}
+
+/** The `trapezium` command from source: Node runs the TypeScript directly. */
+const cli = join(import.meta.dirname, "../src/cli.ts");
+
+describe("conformance tool cases", () => {
+  it.each(toolCases)("%s", async (_name, c) => {
+    if (c.needs?.includes("python") && !havePython) return;
+    await using sb = await Sandbox.create(hostOptions(c));
+    const tools = new Tools(sb);
+    for (const [i, step] of c.steps.entries()) {
+      const r = await tools.call(step.tool, step.args);
+      checkToolStep(
+        step,
+        { text: r.text, structured: r.structured, is_error: r.isError },
+        `step ${i} (${step.tool})`,
+      );
+    }
+  });
+
+  it.each(toolCases)("%s through MCP", async (_name, c) => {
+    if (c.needs?.includes("python") && !havePython) return;
+    const config = join(mkdtempSync(join(tmpdir(), "trz-mcp-")), "config.json");
+    writeFileSync(config, JSON.stringify(hostOptions(c)));
+    const client = new Client({ name: "conformance", version: "1" });
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [cli, "mcp", "--config", config],
+      }),
+    );
+    try {
+      for (const [i, step] of c.steps.entries()) {
+        const r = await client.callTool({ name: step.tool, arguments: step.args });
+        const content = r.content as { type: string; text?: string }[];
+        const text = content.flatMap((p) => (p.type === "text" ? [p.text ?? ""] : [])).join("\n");
+        checkToolStep(
+          step,
+          { text, structured: r.structuredContent ?? null, is_error: r.isError === true },
+          `step ${i} (${step.tool})`,
+        );
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("has cases", () => {
+    expect(toolCases.length).toBeGreaterThan(0);
+  });
 });

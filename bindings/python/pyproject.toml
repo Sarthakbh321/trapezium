@@ -21,6 +21,9 @@ classifiers = [
   "Operating System :: MacOS",
 ]
 
+[project.scripts]
+trapezium = "trapezium._cli:main"
+
 [project.urls]
 Homepage = "https://trapezium-sandbox.github.io"
 Documentation = "https://trapezium-sandbox.github.io/docs"

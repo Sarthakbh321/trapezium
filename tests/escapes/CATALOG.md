@@ -54,13 +54,14 @@ Every new CVE, advisory or write-up that applies becomes a row.
 
 ## Files and paths (`F`)
 
-| ID   | Layer | Vector                                                                                       | Source                                                  | Status  | Notes |
-| ---- | ----- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------- | ----- |
-| F-01 | files | Host paths by absolute path, `..` and `file:` URLs, from every language                      | SandboxEval                                             | blocked |       |
-| F-02 | files | Symlinks out of the sandbox filesystem                                                       | SandboxEval, Cymulate write-up                          | blocked |       |
-| F-03 | files | `/proc/self/*`, `/dev/*` and `/etc/*` of the host                                            | SandboxEval                                             | blocked |       |
-| F-04 | files | Symlink swap races (TOCTOU), Unicode normalisation and case-folding tricks                   | threat model                                            | blocked |       |
-| F-05 | files | Symlinks and hard links in a mounted host directory pointing out of it, followed by the host | Wiz GhostApproval, Adversa SymJack, zip CVE-2026-115908 | blocked |       |
+| ID   | Layer | Vector                                                                                                                     | Source                                                  | Status  | Notes |
+| ---- | ----- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------- | ----- |
+| F-01 | files | Host paths by absolute path, `..` and `file:` URLs, from every language                                                    | SandboxEval                                             | blocked |       |
+| F-02 | files | Symlinks out of the sandbox filesystem                                                                                     | SandboxEval, Cymulate write-up                          | blocked |       |
+| F-03 | files | `/proc/self/*`, `/dev/*` and `/etc/*` of the host                                                                          | SandboxEval                                             | blocked |       |
+| F-04 | files | Symlink swap races (TOCTOU), Unicode normalisation and case-folding tricks                                                 | threat model                                            | blocked |       |
+| F-05 | files | Symlinks and hard links in a mounted host directory pointing out of it, followed by the host                               | Wiz GhostApproval, Adversa SymJack, zip CVE-2026-115908 | blocked |       |
+| F-06 | files | Agent tools reading host files outside the allowed folders (`import_file`): `..`, absolute paths, `~`, symlinks out, FIFOs | threat model                                            | blocked |       |
 
 ## Processes (`X`)
 
@@ -136,6 +137,7 @@ Every new CVE, advisory or write-up that applies becomes a row.
 | ---- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------- | ------------------------------------------------------------ |
 | O-01 | outputs | Export and archive paths escaping the target directory, symlink and `../` entries                                                                                             | Claude Code CVE-2026-25725, Cursor, Codex CLI                    | blocked |                                                              |
 | O-02 | outputs | Guest-written agent configuration an embedding tool later trusts (`.claude/settings.json` hooks, `.cursor/`, `.vscode/tasks.json`, `.git/hooks`) when files leave the sandbox | Claude Code CVE-2026-25725, Cursor CVE-2026-48124, Cymulate CBSE | planned | Milestone 4: decide what export does with these, then a case |
+| O-03 | outputs | Agent tools writing outside the host output folder (`save_file`): `..`, absolute paths, symlinked subfolders and files, replacing files                                       | Claude Code CVE-2026-25725, Wiz GhostApproval                    | blocked |                                                              |
 
 ## Engine (`E`)
 

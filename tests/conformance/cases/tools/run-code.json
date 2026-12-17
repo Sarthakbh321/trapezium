@@ -1,0 +1,20 @@
+{
+  "description": "run_code runs JavaScript and TypeScript; an exception is a nonzero exit, not a failed call",
+  "steps": [
+    {
+      "tool": "run_code",
+      "args": { "language": "javascript", "code": "console.log(6 * 7)" },
+      "expect": { "structured": { "stdout": "42\n", "exit_code": 0 } }
+    },
+    {
+      "tool": "run_code",
+      "args": { "language": "typescript", "code": "const n: number = 2;\nconsole.log(n + 1)" },
+      "expect": { "structured": { "stdout": "3\n" } }
+    },
+    {
+      "tool": "run_code",
+      "args": { "language": "javascript", "code": "throw new Error('bad thing')" },
+      "expect": { "structured": { "exit_code": 1, "stderr": { "$contains": "bad thing" } } }
+    }
+  ]
+}
