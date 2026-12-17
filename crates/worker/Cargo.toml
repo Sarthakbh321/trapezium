@@ -37,5 +37,6 @@ tar = "0.4.46"
 trapezium-core = { path = "../core" }
 trapezium-pkg = { path = "../pkg" }
 trapezium-testkit = { path = "../testkit" }
+trapezium-tools = { path = "../tools" }
 trapezium-vfs = { path = "../vfs" }
 zip = { version = "9.9.0", default-features = false }

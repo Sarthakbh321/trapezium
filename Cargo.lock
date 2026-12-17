@@ -5027,6 +5027,7 @@ dependencies = [
  "trapezium-pkg",
  "trapezium-shell",
  "trapezium-testkit",
+ "trapezium-tools",
  "trapezium-vfs",
  "zip",
 ]

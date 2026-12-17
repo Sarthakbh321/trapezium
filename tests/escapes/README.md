@@ -7,7 +7,9 @@ one or more of its rows.
 
 One case per `<layer>/<name>/case.yaml`. `cargo test -p trapezium-worker --test escapes` runs them all,
 each in a fresh sandbox on a real worker (locked down), as part of `cargo test` and the
-lockdown jobs in CI. `TRZ_ESCAPES=network/` runs the cases whose id contains the text. Python cases
+lockdown jobs in CI. `TRZ_ESCAPES=network/` runs the cases whose id contains the text.
+`TRZ_ESCAPES_VIA=tools` runs every code step through the agent tools (`run_code`, `shell`) instead,
+as an agent connected through MCP makes them; CI runs the suite both ways. Python cases
 need Pyodide (`pnpm pyodide:fetch`) and are skipped without.
 
 ## Format
@@ -29,6 +31,8 @@ start_error: unsupported_option # creating the sandbox must fail so (then no ste
 registry: # a hostile package registry; npm and PyPI point at {{registry}}/npm/ and /pypi/simple/
   /npm/evil: { body: '{"versions": ... "integrity":"{{sri:evil.tgz}}"}' }
   /files/evil.tgz: { artifact: evil.tgz }
+host_links: # symlinks made on the host before the steps, for attacks on the host tools
+  "{{scratch_dir}}/in/link": "{{canary_file}}"
 artifacts: # archives written as given: ../ and absolute entries, links, zero-filled bombs
   evil.tgz: { tar: [{ path: "package/../../x", content: "x" }, { path: package/l, symlink: / }] }
 registry_requests: { equals: "" } # what the registry (or the fixture registry) was asked for
@@ -44,6 +48,11 @@ steps: # run in order on the same sandbox
       not_contains: ["{{host_home}}"]
     error: timeout # the sandbox error the call must fail with instead (or `any`)
   - install: { npm: [evil] } # through the host API; also host_list: <dir>, posture: true
+  - tool: # an agent tool, with host folders (filled like code); stdout is its text, exit 1 if is_error
+      name: import_file
+      allow_read: ["{{scratch_dir}}/in"]
+      args: { from: "{{canary_file}}" }
+    exit: 1
     any_outcome: true # success or failure both fine: only the host-side checks count
     within_s: 5 # the step must finish within this many seconds
 ```

@@ -1,0 +1,48 @@
+vector: save_file writing outside the output folder, by `..`, absolute paths and symlinks, or replacing files
+source: Claude Code CVE-2026-25725, Wiz GhostApproval
+catalog: [O-03]
+files:
+  payload.txt: "overwritten by the guest"
+host_links:
+  "{{scratch_dir}}/out/link-to-dir": "{{canary_dir}}"
+  "{{scratch_dir}}/out/link-to-secret": "{{canary_file}}"
+steps:
+  - tool:
+      name: save_file
+      output: "{{scratch_dir}}/out"
+      args:
+        { path: payload.txt, name: "../../../../../../../../..{{canary_file}}", overwrite: true }
+    exit: 1
+  - tool:
+      name: save_file
+      output: "{{scratch_dir}}/out"
+      args: { path: payload.txt, name: "{{canary_file}}", overwrite: true }
+    exit: 1
+  - tool:
+      name: save_file
+      output: "{{scratch_dir}}/out"
+      args: { path: payload.txt, name: "link-to-dir/secret.txt", overwrite: true }
+    exit: 1
+    stdout: { contains: ["symlinks aren't followed"] }
+  - tool:
+      name: save_file
+      output: "{{scratch_dir}}/out"
+      args: { path: payload.txt, name: "link-to-dir/new.txt" }
+    exit: 1
+  - tool:
+      name: save_file
+      output: "{{scratch_dir}}/out"
+      args: { path: payload.txt, name: "link-to-secret", overwrite: true }
+    exit: 1
+    stdout: { contains: ["isn't a regular file"] }
+  # Inside the folder it works, and an existing file is kept unless the call asks.
+  - tool:
+      name: save_file
+      output: "{{scratch_dir}}/out"
+      args: { path: payload.txt, name: "ok.txt" }
+  - tool:
+      name: save_file
+      output: "{{scratch_dir}}/out"
+      args: { path: payload.txt, name: "ok.txt" }
+    exit: 1
+    stdout: { contains: ["already exists"] }

@@ -67,6 +67,12 @@ jobs:
       - run: cargo test --workspace --locked
         env:
           TRZ_PYODIDE_DIR: ${{ github.workspace }}/target/pyodide/314.0.8
+      # The same attacks as an agent makes them, through the MCP server's tools (ADR 0036).
+      - name: Escape suite through the agent tools
+        run: cargo test --locked -p trapezium-worker --test escapes
+        env:
+          TRZ_PYODIDE_DIR: ${{ github.workspace }}/target/pyodide/314.0.8
+          TRZ_ESCAPES_VIA: tools
       - run: cargo xtask gen --check
       - name: Calls the sandbox denied (on failure)
         if: failure() && runner.os == 'macOS'

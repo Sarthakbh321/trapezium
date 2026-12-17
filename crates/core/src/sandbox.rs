@@ -62,7 +62,9 @@ const MAX_PROCESS_DEPTH: usize = 8;
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Why a sandbox call failed (`SandboxError.code` in Python and TypeScript).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     /// A configuration option that is valid but not implemented yet.

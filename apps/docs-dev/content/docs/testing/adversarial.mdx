@@ -23,6 +23,7 @@ fails every PR. The format is in `tests/escapes/README.md`, the milestones in `t
 | **Bridge / IPC** | Forged and oversized IPC frames, prototype pollution of op arguments, re-entrancy, use-after-close of handles, op calls after sandbox close |
 | **Resource exhaustion** | Memory bombs (JS heap, WASM memory, VFS quota), infinite loops, deep recursion, regex catastrophic backtracking, zip and tar bombs in packages, huge stdout, file-count exhaustion, many concurrent execs |
 | **Packages** | `postinstall` / `setup.py` must never run. Malicious tarball paths (`../`, absolute), hash mismatch, typosquat-name fixtures, dependency-confusion via a custom registry |
+| **Agent tools** | `import_file` reading outside the allowed folders (`..`, absolute paths, `~`, symlinks out), `save_file` writing outside the output folder or through symlinked folders, replacing files. CI also runs every code case through the tools (`TRZ_ESCAPES_VIA=tools`), as an agent using the MCP server makes them |
 | **Engine CVE regressions** | Public PoCs for patched V8 / Pyodide bugs, kept as tests once the engine is patched |
 
 ## Syscall lockdown verification

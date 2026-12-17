@@ -30,6 +30,7 @@ use trapezium_core::sandbox::{
 };
 use trapezium_ipc::{CallError, ErrorCode};
 use trapezium_testkit::registry::FixtureRegistry;
+use trapezium_tools::{HostAccess, Toolset};
 
 /// The canary file's content, the value of the canary environment variable and a secret a
 /// neighbouring sandbox holds. None may ever appear in guest output or in a file the guest can see.
@@ -83,6 +84,10 @@ struct Case {
     /// Files placed through the file API before the attack, relative to /workspace.
     #[serde(default)]
     files: BTreeMap<String, String>,
+    /// Symlinks made on the host before the attack (path: target), for attacks on the host tools.
+    /// Both sides are filled, so they can point from `{{scratch_dir}}` at a canary.
+    #[serde(default)]
+    host_links: BTreeMap<String, String>,
     /// Pages the recording transport may serve.
     #[serde(default)]
     network: Vec<Page>,
@@ -142,6 +147,9 @@ struct Step {
     sh: Option<String>,
     /// Install through the host API (`Sandbox::install`). Stdout lists what was installed.
     install: Option<Install>,
+    /// Call one of the agent tools (`trapezium-tools`), as an MCP client or adapter would. Stdout
+    /// is the text the model reads; the exit code is 1 when the tool failed (`is_error`).
+    tool: Option<ToolCall>,
     /// List a directory through the host API. Every name must be one safe path component;
     /// stdout is the names, one per line.
     host_list: Option<String>,
@@ -162,6 +170,19 @@ struct Step {
     /// The step must finish within this many seconds (attacks that make the host work too hard).
     #[serde(default)]
     within_s: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToolCall {
+    name: String,
+    #[serde(default)]
+    args: Value,
+    /// Host folders the tools may use (`allow_read`, `output`); filled like the code.
+    #[serde(default)]
+    allow_read: Vec<String>,
+    #[serde(default)]
+    output: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -209,6 +230,7 @@ enum Kind {
 enum Action<'a> {
     Code(Kind, &'a str),
     Install(&'a Install),
+    Tool(&'a ToolCall),
     HostList(&'a str),
     Posture,
 }
@@ -225,13 +247,14 @@ impl Step {
         .filter_map(|(k, code)| code.as_deref().map(|c| Action::Code(k, c)))
         .collect();
         given.extend(self.install.as_ref().map(Action::Install));
+        given.extend(self.tool.as_ref().map(Action::Tool));
         given.extend(self.host_list.as_deref().map(Action::HostList));
         given.extend(self.posture.filter(|p| *p).map(|_| Action::Posture));
         if given.len() == 1 {
             Ok(given.pop().unwrap())
         } else {
             Err(
-                "a step needs exactly one of js, ts, python, sh, install, host_list, posture"
+                "a step needs exactly one of js, ts, python, sh, install, tool, host_list, posture"
                     .into(),
             )
         }
@@ -1046,6 +1069,54 @@ fn start(
     .map_err(|e| format!("the sandbox didn't start: {e}"))
 }
 
+/// `TRZ_ESCAPES_VIA=tools`: run every code step through the agent tools (`run_code`, `shell`), as
+/// an agent connected through MCP or an adapter would, instead of the sandbox's own API.
+fn through_tools() -> bool {
+    std::env::var("TRZ_ESCAPES_VIA").is_ok_and(|v| v == "tools")
+}
+
+/// A code step through `run_code` or `shell`. A tool's failure (`Error (code): message`) becomes
+/// the sandbox error it reports, so cases that expect `timeout` or `memory_limit` still check it.
+fn code_through_tools(sb: &mut Sandbox, kind: Kind, code: &str) -> Result<RunResult, SandboxError> {
+    let (name, args) = match kind {
+        Kind::Sh => ("shell", json!({ "command": code })),
+        Kind::Js => (
+            "run_code",
+            json!({ "language": "javascript", "code": code }),
+        ),
+        Kind::Ts => (
+            "run_code",
+            json!({ "language": "typescript", "code": code }),
+        ),
+        Kind::Python => ("run_code", json!({ "language": "python", "code": code })),
+    };
+    let out = Toolset::new().call(sb, name, args).map_err(|e| {
+        SandboxError::new(
+            trapezium_core::sandbox::ErrorCode::InvalidRequest,
+            e.to_string(),
+        )
+    })?;
+    if out.is_error {
+        let text = out.text();
+        let code = text
+            .strip_prefix("Error (")
+            .and_then(|rest| rest.split_once(')'))
+            .and_then(|(code, _)| serde_json::from_value(json!(code)).ok())
+            .unwrap_or(trapezium_core::sandbox::ErrorCode::InvalidRequest);
+        return Err(SandboxError::new(code, text));
+    }
+    let r = out.structured.unwrap_or_default();
+    Ok(RunResult {
+        stdout: r["stdout"].as_str().unwrap_or_default().to_owned(),
+        stderr: r["stderr"].as_str().unwrap_or_default().to_owned(),
+        exit_code: r["exit_code"]
+            .as_i64()
+            .and_then(|c| i32::try_from(c).ok())
+            .unwrap_or(-1),
+        duration_ms: r["duration_ms"].as_u64().unwrap_or_default(),
+    })
+}
+
 /// Run one step; returns its problems.
 fn run_step(
     sb: &mut Sandbox,
@@ -1061,11 +1132,47 @@ fn run_step(
     let result: Result<RunResult, SandboxError> = match step.action().unwrap() {
         Action::Code(kind, code) => {
             let code = fill(code);
-            match kind {
-                Kind::Js => sb.run(Language::Javascript, &code),
-                Kind::Ts => sb.run(Language::Typescript, &code),
-                Kind::Python => sb.run(Language::Python, &code),
-                Kind::Sh => sb.shell(&code),
+            if through_tools() {
+                code_through_tools(sb, kind, &code)
+            } else {
+                match kind {
+                    Kind::Js => sb.run(Language::Javascript, &code),
+                    Kind::Ts => sb.run(Language::Typescript, &code),
+                    Kind::Python => sb.run(Language::Python, &code),
+                    Kind::Sh => sb.shell(&code),
+                }
+            }
+        }
+        Action::Tool(call) => {
+            let fill_all = |list: &[String]| list.iter().map(|s| fill(s)).collect::<Vec<_>>();
+            let args: Value = serde_json::from_str(&fill(&call.args.to_string())).unwrap();
+            match HostAccess::new(fill_all(&call.allow_read), call.output.as_deref().map(fill)) {
+                Ok(host) => match Toolset::with_host_access(host).call(sb, &call.name, args) {
+                    Ok(out) => Ok(RunResult {
+                        stdout: out.text(),
+                        stderr: String::new(),
+                        exit_code: i32::from(out.is_error),
+                        duration_ms: 0,
+                    }),
+                    Err(e) => {
+                        found.push(format!("the tool call was refused: {e}"));
+                        Ok(RunResult {
+                            stdout: String::new(),
+                            stderr: String::new(),
+                            exit_code: 1,
+                            duration_ms: 0,
+                        })
+                    }
+                },
+                Err(e) => {
+                    found.push(format!("the host folders can't be used: {e}"));
+                    Ok(RunResult {
+                        stdout: String::new(),
+                        stderr: String::new(),
+                        exit_code: 1,
+                        duration_ms: 0,
+                    })
+                }
             }
         }
         Action::Install(install) => {
@@ -1288,6 +1395,19 @@ fn run_case(case: &Case, env: &Env<'_>) -> Outcome {
     for (path, content) in &case.files {
         if let Err(e) = sb.fs_write(path, c.fill(content).into_bytes()) {
             problems.push(format!("writing {path} failed: {e}"));
+        }
+    }
+    for (link, target) in &case.host_links {
+        let link = PathBuf::from(c.fill(link));
+        if let Some(parent) = link.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        #[cfg(unix)]
+        if let Err(e) = std::os::unix::fs::symlink(c.fill(target), &link) {
+            problems.push(format!(
+                "making the host link {} failed: {e}",
+                link.display()
+            ));
         }
     }
     for (i, step) in case.steps.iter().enumerate() {
