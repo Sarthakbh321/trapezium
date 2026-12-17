@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 mod content;
+pub mod envelope;
 mod host;
 mod output;
 mod spec;

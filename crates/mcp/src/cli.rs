@@ -41,16 +41,17 @@ enum Command {
 }
 
 /// Run the command line: `args` without the program name; `package_dir` is the installed package,
-/// where the runtime is. Returns the exit code. Errors go to stderr: stdout is the protocol.
+/// where the runtime is. Returns the exit code. Help and the version go to stdout; errors go to
+/// stderr, since the server's stdout is the protocol.
 #[must_use]
 pub fn main(args: Vec<String>, package_dir: Option<&Path>) -> i32 {
     match parse(&args) {
         Ok(Command::Help) => {
-            eprint!("{USAGE}");
+            print!("{USAGE}");
             0
         }
         Ok(Command::Version) => {
-            eprintln!("trapezium {}", trapezium_core::VERSION);
+            println!("trapezium {}", trapezium_core::VERSION);
             0
         }
         Ok(Command::Mcp(options)) => match serve_stdio(&options, package_dir) {

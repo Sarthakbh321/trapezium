@@ -28,6 +28,9 @@
       "default": "./dist/index.js"
     }
   },
+  "bin": {
+    "trapezium": "./dist/cli.js"
+  },
   "files": [
     "dist"
   ],
@@ -49,6 +52,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "catalog:",
     "@napi-rs/cli": "catalog:",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",

@@ -33,6 +33,7 @@ skip_covered = false
 [dependency-groups]
 dev = [
     "maturin>=1.16.0",
+    "mcp>=2.3.0",
     "openpyxl>=3.1.5",
     "pip-audit>=2.10.1",
     "pypdf>=7.3.1",

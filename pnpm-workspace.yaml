@@ -12,6 +12,7 @@ catalog:
   "@commitlint/types": ^21.3.0
   "@fontsource-variable/hanken-grotesk": ^5.3.1
   "@fontsource/ibm-plex-mono": ^5.3.2
+  "@modelcontextprotocol/sdk": ^1.32.2
   "@napi-rs/cli": ^3.12.0
   "@noble/hashes": ^2.5.0
   "@react-router/dev": ^8.5.3

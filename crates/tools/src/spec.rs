@@ -46,5 +46,38 @@ pub(crate) fn schema_of<T: JsonSchema>() -> Value {
         object.remove("$schema");
         object.remove("title");
     }
+    drop_number_formats(&mut schema);
     schema
+}
+
+/// schemars marks integers with Rust's types (`"format": "uint64"`). Those aren't JSON Schema
+/// formats, and validators in MCP clients warn about them; `minimum` already says what matters.
+fn drop_number_formats(schema: &mut Value) {
+    match schema {
+        Value::Object(map) => {
+            let rust_number = map.get("format").and_then(Value::as_str).is_some_and(|f| {
+                matches!(
+                    f,
+                    "int8"
+                        | "int16"
+                        | "int32"
+                        | "int64"
+                        | "uint8"
+                        | "uint16"
+                        | "uint32"
+                        | "uint64"
+                        | "uint"
+                        | "int"
+                        | "float"
+                        | "double"
+                )
+            });
+            if rust_number {
+                map.remove("format");
+            }
+            map.values_mut().for_each(drop_number_formats);
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_number_formats),
+        _ => {}
+    }
 }

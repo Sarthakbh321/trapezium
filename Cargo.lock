@@ -4917,6 +4917,8 @@ dependencies = [
  "napi-build",
  "napi-derive",
  "trapezium-core",
+ "trapezium-mcp",
+ "trapezium-tools",
 ]
 
 [[package]]
@@ -4945,6 +4947,8 @@ version = "0.1.0-alpha.2"
 dependencies = [
  "pyo3",
  "trapezium-core",
+ "trapezium-mcp",
+ "trapezium-tools",
 ]
 
 [[package]]

@@ -176,26 +176,35 @@ impl Handle {
 
     /// Run one operation ([`sandbox_call`]). Before `open` succeeds, every call fails as `closed`.
     pub fn call(&self, op: &str, args_json: &str, data: Vec<u8>) -> CallOutput {
-        if self.answering.load(Ordering::SeqCst) > 0 {
-            return CallOutput {
-                json: sandbox_error(&SandboxError::new(
-                    ErrorCode::Busy,
-                    "the sandbox is waiting for its network handler; a handler can't call back \
-                     into its own sandbox",
-                )),
+        self.with_sandbox(|sb| sandbox_call(sb, op, args_json, data))
+            .unwrap_or_else(|json| CallOutput {
+                json,
                 data: Vec::new(),
-            };
+            })
+    }
+
+    /// Run `f` on the sandbox, serialized with every other call, for layers over the core (the
+    /// agent tools).
+    ///
+    /// # Errors
+    ///
+    /// The error envelope, as JSON: `busy` while a run waits for the network handler, `closed`
+    /// before `open` succeeds or after `close`.
+    pub fn with_sandbox<T>(&self, f: impl FnOnce(&mut Sandbox) -> T) -> Result<T, String> {
+        if self.answering.load(Ordering::SeqCst) > 0 {
+            return Err(sandbox_error(&SandboxError::new(
+                ErrorCode::Busy,
+                "the sandbox is waiting for its network handler; a handler can't call back \
+                 into its own sandbox",
+            )));
         }
         let mut slot = self.sandbox.lock().unwrap_or_else(PoisonError::into_inner);
         match slot.as_mut() {
-            Some(sb) => sandbox_call(sb, op, args_json, data),
-            None => CallOutput {
-                json: sandbox_error(&SandboxError::new(
-                    ErrorCode::Closed,
-                    "the sandbox is closed",
-                )),
-                data: Vec::new(),
-            },
+            Some(sb) => Ok(f(sb)),
+            None => Err(sandbox_error(&SandboxError::new(
+                ErrorCode::Closed,
+                "the sandbox is closed",
+            ))),
         }
     }
 }
@@ -349,7 +358,9 @@ fn parse<T: DeserializeOwned>(op: &str, args: &str) -> Result<T, SandboxError> {
     })
 }
 
-fn sandbox_error(e: &SandboxError) -> String {
+/// A sandbox error as the error envelope (`kind: "sandbox"`), in JSON.
+#[must_use]
+pub fn sandbox_error(e: &SandboxError) -> String {
     to_json(
         &json!({ "error": { "kind": "sandbox", "code": e.code, "path": e.path, "message": e.message } }),
     )

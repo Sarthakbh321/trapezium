@@ -23,6 +23,14 @@ export {
   SandboxError,
   SandboxFs,
 } from "./sandbox.ts";
+export {
+  type ToolAnnotations,
+  type ToolContent,
+  type ToolResult,
+  type ToolSpec,
+  Tools,
+  type ToolsOptions,
+} from "./tools.ts";
 
 /** The library version. */
 export const version: string = native.version();

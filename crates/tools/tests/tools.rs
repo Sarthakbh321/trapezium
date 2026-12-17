@@ -98,6 +98,11 @@ fn the_tools_depend_on_host_access_and_have_self_contained_schemas() {
         assert_eq!(spec.output_schema["type"], "object", "{}", spec.name);
         assert!(!has_ref(&spec.input_schema), "{}", spec.name);
         assert!(!has_ref(&spec.output_schema), "{}", spec.name);
+        assert!(
+            !spec.output_schema.to_string().contains("uint64"),
+            "{}",
+            spec.name
+        );
         assert!(spec.input_schema.get("$schema").is_none(), "{}", spec.name);
     }
     let shell = &both.specs(&config)[0];

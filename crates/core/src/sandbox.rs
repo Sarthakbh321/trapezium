@@ -127,7 +127,7 @@ pub struct SandboxError {
 }
 
 impl SandboxError {
-    pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
             path: String::new(),

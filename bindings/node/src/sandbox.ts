@@ -137,7 +137,7 @@ function describe(e: unknown): string {
 type ErrorBody = { kind: "config" | "sandbox"; code: string; path: string; message: string };
 type Envelope<T> = { ok: T } | { error: ErrorBody };
 
-function unwrap<T>(json: string): T {
+export function unwrap<T>(json: string): T {
   const result = JSON.parse(json) as Envelope<T>;
   if ("error" in result) {
     const { kind, code, path, message } = result.error;
@@ -162,6 +162,16 @@ type Call = (
  * const result = await sb.runPython("print(open('data.csv').read())");
  * ```
  */
+/** The native sandbox behind each {@link Sandbox}, for the tools ({@link Tools}). Not exported. */
+const natives = new WeakMap<Sandbox, NativeSandbox>();
+
+/** The native sandbox behind `sandbox`. Internal to the package. */
+export function nativeOf(sandbox: Sandbox): NativeSandbox {
+  const handle = natives.get(sandbox);
+  if (!handle) throw new TypeError("not a Sandbox");
+  return handle;
+}
+
 export class Sandbox implements AsyncDisposable {
   /** Files in and out. Relative paths are relative to the working directory (`/workspace`). */
   readonly fs: SandboxFs;
@@ -183,10 +193,12 @@ export class Sandbox implements AsyncDisposable {
     const handle = new native.NativeSandbox();
     const handler = networkHandler ? nativeHandler(handle, networkHandler) : null;
     unwrap<null>(await handle.open(JSON.stringify(config), packageDir, handler));
-    return new Sandbox(async (op, args = {}, data) => {
+    const sandbox = new Sandbox(async (op, args = {}, data) => {
       const out = await handle.call(op, JSON.stringify(args), data ?? null);
       return { ok: unwrap(out.json), data: out.data };
     });
+    natives.set(sandbox, handle);
+    return sandbox;
   }
 
   /** Run code in `language` and wait for it, and everything it scheduled, to finish. */

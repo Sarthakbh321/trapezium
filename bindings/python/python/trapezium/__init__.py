@@ -22,6 +22,7 @@ from trapezium._sandbox import (
     SandboxError,
     SandboxFs,
 )
+from trapezium._tools import ToolAnnotations, ToolContent, ToolResult, Tools, ToolSpec
 
 __version__: str = _native.version()
 
@@ -46,6 +47,11 @@ __all__ = [
     "SandboxErrorCode",
     "SandboxFs",
     "SandboxOptions",
+    "ToolAnnotations",
+    "ToolContent",
+    "ToolResult",
+    "ToolSpec",
+    "Tools",
     "__version__",
     "resolve_config",
 ]
